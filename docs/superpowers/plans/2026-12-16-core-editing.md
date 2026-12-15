@@ -470,7 +470,8 @@ test('在表格末行按 Enter 新建一行，内容写回为 Markdown 表格', 
   await page.keyboard.type('新的一行')
   const markdown = await page.evaluate(() => (window as any).__editor.getMarkdown() as string)
   expect(markdown).toContain('新的一行')
-  expect(markdown.match(/\|/g)?.length).toBeGreaterThanOrEqual(18)
+  // 原表格 3 行 × 3 个竖线 = 9；新增一行后至少 12
+  expect(markdown.match(/\|/g)?.length).toBeGreaterThanOrEqual(12)
   await app.close()
 })
 ```
