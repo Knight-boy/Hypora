@@ -1,0 +1,26 @@
+import { copyFileSync, mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, join, resolve } from 'node:path'
+import { _electron as electron, type ElectronApplication } from 'playwright'
+
+const projectRoot = resolve(__dirname, '../..')
+const mainEntry = join(projectRoot, 'out', 'main', 'index.js')
+const fixturesDir = join(projectRoot, 'tests', 'fixtures')
+
+export async function launchApp(...args: string[]): Promise<ElectronApplication> {
+  return electron.launch({
+    args: [mainEntry, ...args],
+    cwd: projectRoot,
+  })
+}
+
+export async function copyFixture(name: string): Promise<string> {
+  const dir = tmpDir()
+  const target = join(dir, basename(name))
+  copyFileSync(join(fixturesDir, name), target)
+  return target
+}
+
+export function tmpDir(): string {
+  return mkdtempSync(join(tmpdir(), 'hypora-e2e-'))
+}
