@@ -56,7 +56,7 @@ export function useDocument(): UseDocument {
   const initialOpenRef = useRef(false)
   const savingRef = useRef(false)
   const settingsRef = useRef<Settings>({ recentDocuments: [] })
-  const settingsVersionRef = useRef(0)
+  const settingsLoadRef = useRef<Promise<void> | null>(null)
 
   const mountContent = useCallback((markdown: string): void => {
     const key = nextEditorKeyRef.current
@@ -64,17 +64,37 @@ export function useDocument(): UseDocument {
     setEditorSession({ key, markdown })
   }, [])
 
-  const recordRecentDocument = useCallback((filePath: string): void => {
-    settingsVersionRef.current += 1
-    const next = addRecentDocument(settingsRef.current, filePath)
-    settingsRef.current = next
-    setRecentDocuments(next.recentDocuments)
-    void window.hypora
-      .updateSettings({ recentDocuments: next.recentDocuments })
-      .catch((error: unknown) => {
-        console.error('[Hypora] 保存最近文件列表失败', error)
-      })
+  // 设置只从主进程加载一次；记录最近文件必须等它完成，避免用默认空列表覆盖已保存的记录。
+  const ensureSettingsLoaded = useCallback((): Promise<void> => {
+    if (settingsLoadRef.current === null) {
+      settingsLoadRef.current = window.hypora
+        .getSettings()
+        .then((settings) => {
+          settingsRef.current = settings
+          setRecentDocuments(settings.recentDocuments)
+        })
+        .catch((error: unknown) => {
+          console.error('[Hypora] 读取设置失败', error)
+        })
+    }
+    return settingsLoadRef.current
   }, [])
+
+  const recordRecentDocument = useCallback(
+    (filePath: string): void => {
+      void ensureSettingsLoaded()
+        .then(() => {
+          const next = addRecentDocument(settingsRef.current, filePath)
+          settingsRef.current = next
+          setRecentDocuments(next.recentDocuments)
+          return window.hypora.updateSettings({ recentDocuments: next.recentDocuments })
+        })
+        .catch((error: unknown) => {
+          console.error('[Hypora] 保存最近文件列表失败', error)
+        })
+    },
+    [ensureSettingsLoaded],
+  )
 
   const openPath = useCallback(
     (filePath: string): void => {
@@ -197,23 +217,8 @@ export function useDocument(): UseDocument {
   )
 
   useEffect(() => {
-    let cancelled = false
-    const version = settingsVersionRef.current
-    window.hypora
-      .getSettings()
-      .then((settings) => {
-        // 读取期间如果已经记录了新的最近文件，就不能再用旧设置覆盖它。
-        if (cancelled || settingsVersionRef.current !== version) return
-        settingsRef.current = settings
-        setRecentDocuments(settings.recentDocuments)
-      })
-      .catch((error: unknown) => {
-        console.error('[Hypora] 读取设置失败', error)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
+    void ensureSettingsLoaded()
+  }, [ensureSettingsLoaded])
 
   useEffect(() => {
     const title = documentTitle(state)

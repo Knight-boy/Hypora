@@ -111,3 +111,42 @@ test('设置文件损坏或不存在时回退到默认设置', async () => {
   await page.evaluate(() => window.hypora.updateSettings({ recentDocuments: [] }))
   await app.close()
 })
+
+test('带文件启动时保留原有的最近文件，并把打开的文件排在最前', async () => {
+  const old = 'D:\\old.md'
+  const file = await copyFixture('basic.md')
+  const app = await launchApp(file)
+  const page = await app.firstWindow()
+  await expect(page).toHaveTitle('basic - Hypora')
+  const userData = await app.evaluate(({ app }) => app.getPath('userData'))
+  const settingsFile = path.join(userData, 'settings.json')
+  await fs.writeFile(settingsFile, JSON.stringify({ recentDocuments: [old] }), 'utf8')
+  // 让 settings:get 比 document:read 更晚返回，稳定复现带文件启动时两个请求的竞争。
+  await app.evaluate(
+    ({ ipcMain }, oldPath) => {
+      ipcMain.removeHandler('settings:get')
+      ipcMain.handle(
+        'settings:get',
+        () =>
+          new Promise((resolve) => {
+            setTimeout(() => resolve({ recentDocuments: [oldPath] }), 500)
+          }),
+      )
+    },
+    old,
+  )
+  await page.reload()
+  await expect(page).toHaveTitle('basic - Hypora')
+  const readRecent = async (): Promise<string[]> => {
+    try {
+      const parsed = JSON.parse(await fs.readFile(settingsFile, 'utf8')) as { recentDocuments?: unknown }
+      return Array.isArray(parsed.recentDocuments) ? (parsed.recentDocuments as string[]) : []
+    } catch {
+      return []
+    }
+  }
+  await expect.poll(readRecent, { timeout: 10_000 }).toContain(file)
+  expect(await readRecent()).toEqual([file, old])
+  await page.evaluate(() => window.hypora.updateSettings({ recentDocuments: [] }))
+  await app.close()
+})
