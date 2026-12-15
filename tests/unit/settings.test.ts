@@ -1,0 +1,55 @@
+import { expect, test } from 'vitest'
+import { addRecentDocument, DEFAULT_SETTINGS, mergeSettings, type Settings } from '../../src/shared/settings'
+
+test('最近文件放在最前，去重，最多 10 项', () => {
+  let s = DEFAULT_SETTINGS
+  for (const n of Array.from({ length: 12 }, (_, i) => `D:\\${i}.md`)) s = addRecentDocument(s, n)
+  s = addRecentDocument(s, 'D:\\5.md')
+  expect(s.recentDocuments).toHaveLength(10)
+  expect(s.recentDocuments[0]).toBe('D:\\5.md')
+  expect(new Set(s.recentDocuments).size).toBe(10)
+})
+
+test('打开已有的最近文件时移到最前，其余顺序不变', () => {
+  const s: Settings = { recentDocuments: ['D:\\a.md', 'D:\\b.md', 'D:\\c.md'] }
+  expect(addRecentDocument(s, 'D:\\c.md').recentDocuments).toEqual(['D:\\c.md', 'D:\\a.md', 'D:\\b.md'])
+})
+
+test('原有列表中的重复项会被去掉', () => {
+  const s: Settings = { recentDocuments: ['D:\\a.md', 'D:\\b.md', 'D:\\a.md', 'D:\\c.md'] }
+  expect(addRecentDocument(s, 'D:\\d.md').recentDocuments).toEqual(['D:\\d.md', 'D:\\a.md', 'D:\\b.md', 'D:\\c.md'])
+})
+
+test('不会修改传入的设置或默认设置', () => {
+  const s: Settings = { recentDocuments: ['D:\\a.md'] }
+  const next = addRecentDocument(s, 'D:\\b.md')
+  expect(s.recentDocuments).toEqual(['D:\\a.md'])
+  expect(next.recentDocuments).not.toBe(s.recentDocuments)
+  expect(DEFAULT_SETTINGS.recentDocuments).toEqual([])
+
+  const copy = mergeSettings(DEFAULT_SETTINGS, null)
+  expect(copy).toEqual(DEFAULT_SETTINGS)
+  expect(copy).not.toBe(DEFAULT_SETTINGS)
+  expect(copy.recentDocuments).not.toBe(DEFAULT_SETTINGS.recentDocuments)
+})
+
+test('合并设置时只接受字符串数组形式的 recentDocuments', () => {
+  const s: Settings = { recentDocuments: ['D:\\a.md'] }
+  const patch = ['D:\\b.md']
+  const merged = mergeSettings(s, { recentDocuments: patch })
+  expect(merged.recentDocuments).toEqual(['D:\\b.md'])
+  expect(merged.recentDocuments).not.toBe(patch)
+  expect(mergeSettings(s, { recentDocuments: 'D:\\b.md' }).recentDocuments).toEqual(['D:\\a.md'])
+  expect(mergeSettings(s, { recentDocuments: ['D:\\b.md', 42] }).recentDocuments).toEqual(['D:\\a.md'])
+  expect(mergeSettings(s, { recentDocuments: null }).recentDocuments).toEqual(['D:\\a.md'])
+  expect(mergeSettings(s, { recentDocuments: undefined }).recentDocuments).toEqual(['D:\\a.md'])
+  expect(mergeSettings(s, null).recentDocuments).toEqual(['D:\\a.md'])
+  expect(mergeSettings(s, 'bad').recentDocuments).toEqual(['D:\\a.md'])
+  expect(mergeSettings(s, []).recentDocuments).toEqual(['D:\\a.md'])
+})
+
+test('损坏的持久化内容回退到默认设置', () => {
+  expect(mergeSettings(DEFAULT_SETTINGS, { recentDocuments: [1, 2] })).toEqual(DEFAULT_SETTINGS)
+  expect(mergeSettings(DEFAULT_SETTINGS, { unknown: true })).toEqual(DEFAULT_SETTINGS)
+  expect(mergeSettings(DEFAULT_SETTINGS, 'not json')).toEqual(DEFAULT_SETTINGS)
+})

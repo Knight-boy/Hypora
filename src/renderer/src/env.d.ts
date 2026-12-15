@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 
+import type { Settings } from '../../shared/settings'
 import type {
   LineEnding,
   MenuAction,
@@ -23,6 +24,8 @@ declare global {
       pickDocument(): Promise<PickDocumentResult>
       pickSavePath(defaultName: string, directory?: string): Promise<PickSavePathResult>
       onMenu(callback: (action: MenuAction) => void): () => void
+      getSettings(): Promise<Settings>
+      updateSettings(patch: Partial<Settings>): Promise<Settings>
     }
   }
 }

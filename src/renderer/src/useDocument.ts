@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import type { MenuAction } from '../../shared/ipc'
+import { addRecentDocument, type Settings } from '../../shared/settings'
 import type { MarkdownEditorHandle } from './editor/MarkdownEditor'
 import {
   documentReducer,
@@ -16,6 +17,7 @@ export type UseDocument = {
   state: DocumentState
   editorRef: RefObject<MarkdownEditorHandle | null>
   openError: string | null
+  recentDocuments: string[]
   editorSession: EditorSession
   openPath: (filePath: string) => void
   openDialog: () => void
@@ -40,6 +42,7 @@ function errorMessage(error: unknown): string {
 export function useDocument(): UseDocument {
   const [state, dispatch] = useReducer(documentReducer, { kind: 'empty' })
   const [openError, setOpenError] = useState<string | null>(null)
+  const [recentDocuments, setRecentDocuments] = useState<string[]>([])
   const [editorSession, setEditorSession] = useState<EditorSession>({ key: 0, markdown: '' })
 
   const editorRef = useRef<MarkdownEditorHandle | null>(null)
@@ -52,11 +55,25 @@ export function useDocument(): UseDocument {
   const openRequestRef = useRef(0)
   const initialOpenRef = useRef(false)
   const savingRef = useRef(false)
+  const settingsRef = useRef<Settings>({ recentDocuments: [] })
+  const settingsVersionRef = useRef(0)
 
   const mountContent = useCallback((markdown: string): void => {
     const key = nextEditorKeyRef.current
     nextEditorKeyRef.current += 1
     setEditorSession({ key, markdown })
+  }, [])
+
+  const recordRecentDocument = useCallback((filePath: string): void => {
+    settingsVersionRef.current += 1
+    const next = addRecentDocument(settingsRef.current, filePath)
+    settingsRef.current = next
+    setRecentDocuments(next.recentDocuments)
+    void window.hypora
+      .updateSettings({ recentDocuments: next.recentDocuments })
+      .catch((error: unknown) => {
+        console.error('[Hypora] 保存最近文件列表失败', error)
+      })
   }, [])
 
   const openPath = useCallback(
@@ -82,13 +99,14 @@ export function useDocument(): UseDocument {
             encoding: result.encoding,
             lineEnding: result.lineEnding,
           })
+          recordRecentDocument(filePath)
         })
         .catch((error: unknown) => {
           if (requestId !== openRequestRef.current) return
           setOpenError(`无法打开文件：${errorMessage(error)}`)
         })
     },
-    [mountContent],
+    [mountContent, recordRecentDocument],
   )
 
   const createNew = useCallback((): void => {
@@ -156,6 +174,7 @@ export function useDocument(): UseDocument {
       }
       savedMarkdownRef.current = markdown
       dispatch({ type: 'saveSucceeded', filePath, encoding, lineEnding })
+      recordRecentDocument(filePath)
       if ((editorRef.current?.getMarkdown() ?? '') !== markdown) {
         // 写入期间内容又变了，文件里不是最新内容，仍保持未保存标记。
         dispatch({ type: 'edited' })
@@ -166,7 +185,7 @@ export function useDocument(): UseDocument {
     } finally {
       savingRef.current = false
     }
-  }, [])
+  }, [recordRecentDocument])
 
   const runMenuAction = useCallback(
     (action: MenuAction): void => {
@@ -176,6 +195,25 @@ export function useDocument(): UseDocument {
     },
     [createNew, openDialog, save],
   )
+
+  useEffect(() => {
+    let cancelled = false
+    const version = settingsVersionRef.current
+    window.hypora
+      .getSettings()
+      .then((settings) => {
+        // 读取期间如果已经记录了新的最近文件，就不能再用旧设置覆盖它。
+        if (cancelled || settingsVersionRef.current !== version) return
+        settingsRef.current = settings
+        setRecentDocuments(settings.recentDocuments)
+      })
+      .catch((error: unknown) => {
+        console.error('[Hypora] 读取设置失败', error)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   useEffect(() => {
     const title = documentTitle(state)
@@ -212,6 +250,7 @@ export function useDocument(): UseDocument {
     state,
     editorRef,
     openError,
+    recentDocuments,
     editorSession,
     openPath,
     openDialog,

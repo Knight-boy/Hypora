@@ -1,0 +1,49 @@
+import { app, ipcMain } from 'electron'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { IPC } from '../shared/ipc'
+import { DEFAULT_SETTINGS, mergeSettings, type Settings } from '../shared/settings'
+
+function settingsFilePath(): string {
+  return join(app.getPath('userData'), 'settings.json')
+}
+
+async function readSettings(): Promise<Settings> {
+  try {
+    const raw = await readFile(settingsFilePath(), 'utf8')
+    return mergeSettings(DEFAULT_SETTINGS, JSON.parse(raw) as unknown)
+  } catch {
+    // 文件不存在或内容损坏时使用默认设置的副本。
+    return mergeSettings(DEFAULT_SETTINGS, null)
+  }
+}
+
+async function writeSettings(settings: Settings): Promise<void> {
+  const filePath = settingsFilePath()
+  await mkdir(dirname(filePath), { recursive: true })
+  await writeFile(filePath, JSON.stringify(settings, null, 2), 'utf8')
+}
+
+// 串行执行更新，避免连续两次更新互相覆盖对方的写入。
+let updateQueue: Promise<void> = Promise.resolve()
+
+export function registerSettingsIpc(): void {
+  ipcMain.handle(IPC.getSettings, async (): Promise<Settings> => {
+    await updateQueue
+    return readSettings()
+  })
+
+  ipcMain.handle(IPC.updateSettings, async (_event, patch: unknown): Promise<Settings> => {
+    const update = updateQueue.then(async () => {
+      const current = await readSettings()
+      const next = mergeSettings(current, patch)
+      await writeSettings(next)
+      return next
+    })
+    updateQueue = update.then(
+      () => undefined,
+      () => undefined,
+    )
+    return update
+  })
+}

@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { registerDialogIpc } from './dialogs'
 import { registerDocumentIpc } from './documents'
 import { installMenu } from './menu'
+import { registerSettingsIpc } from './settings'
 
 const INITIAL_FILE_ARG = '--hypora-initial-file='
 
@@ -39,6 +40,7 @@ function createWindow(): void {
 app.whenReady().then(() => {
   registerDocumentIpc()
   registerDialogIpc()
+  registerSettingsIpc()
   createWindow()
 })
 

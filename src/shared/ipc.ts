@@ -17,4 +17,6 @@ export const IPC = {
   pickDocument: 'dialog:pick-document',
   pickSavePath: 'dialog:pick-save-path',
   menu: 'app:menu',
+  getSettings: 'settings:get',
+  updateSettings: 'settings:update',
 } as const

@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC } from '../shared/ipc'
+import type { Settings } from '../shared/settings'
 import type {
   LineEnding,
   MenuAction,
@@ -104,4 +105,7 @@ contextBridge.exposeInMainWorld('hypora', {
       if (menuCallback === callback) menuCallback = null
     }
   },
+  getSettings: (): Promise<Settings> => ipcRenderer.invoke(IPC.getSettings),
+  updateSettings: (patch: Partial<Settings>): Promise<Settings> =>
+    ipcRenderer.invoke(IPC.updateSettings, patch),
 })

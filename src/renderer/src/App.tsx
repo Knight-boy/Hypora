@@ -2,6 +2,7 @@ import { useCallback } from 'react'
 import type { CSSProperties } from 'react'
 import { MarkdownEditor, type MarkdownEditorHandle } from './editor/MarkdownEditor'
 import { useDocument } from './useDocument'
+import { WelcomePage } from './welcome/WelcomePage'
 
 declare global {
   interface Window {
@@ -50,14 +51,6 @@ const openErrorStyle: CSSProperties = {
   borderBottom: '1px solid #ffcecb',
 }
 
-const emptyHintStyle: CSSProperties = {
-  flexShrink: 0,
-  padding: '16px 16px 0',
-  color: '#57606a',
-  fontSize: 14,
-  textAlign: 'center',
-}
-
 const editorAreaStyle: CSSProperties = {
   flex: 1,
   minHeight: 0,
@@ -94,24 +87,28 @@ function App(): React.JSX.Element {
           </>
         )}
       </div>
-      {doc.openError !== null ? (
+      {doc.openError !== null && (
         <div className="open-error" role="alert" style={openErrorStyle}>
           {doc.openError}
         </div>
-      ) : state.kind === 'empty' ? (
-        <div className="empty-hint" style={emptyHintStyle}>
-          按 Ctrl+O 打开文件，或按 Ctrl+N 新建文档
-        </div>
-      ) : null}
-      {/* 空状态下也保留一个可输入的编辑器，启动后即可直接输入（Task 6 会换成欢迎页）。 */}
-      <div className="editor-area" style={editorAreaStyle} onInputCapture={doc.markEdited}>
-        <MarkdownEditor
-          key={doc.editorSession.key}
-          ref={setEditorRef}
-          markdown={doc.editorSession.markdown}
-          onChange={doc.onEditorChange}
+      )}
+      {state.kind === 'empty' ? (
+        <WelcomePage
+          recentDocuments={doc.recentDocuments}
+          onCreateNew={doc.createNew}
+          onOpenFile={doc.openDialog}
+          onOpenRecent={doc.openPath}
         />
-      </div>
+      ) : (
+        <div className="editor-area" style={editorAreaStyle} onInputCapture={doc.markEdited}>
+          <MarkdownEditor
+            key={doc.editorSession.key}
+            ref={setEditorRef}
+            markdown={doc.editorSession.markdown}
+            onChange={doc.onEditorChange}
+          />
+        </div>
+      )}
     </div>
   )
 }
