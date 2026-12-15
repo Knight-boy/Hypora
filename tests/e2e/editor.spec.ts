@@ -4,6 +4,8 @@ import { copyFixture, launchApp } from './helpers'
 test('输入 Markdown 语法后立即渲染', async () => {
   const app = await launchApp()
   const page = await app.firstWindow()
+  await expect(page.locator('#app')).toBeVisible()
+  await page.keyboard.press('Control+N')
   await page.locator('#app .ProseMirror').click()
   await page.keyboard.type('# 你好')
   await expect(page.locator('#app h1')).toHaveText('你好')
