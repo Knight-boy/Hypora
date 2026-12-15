@@ -1,0 +1,133 @@
+.markdown-editor {
+  height: 100%;
+  overflow-y: auto;
+  background: #ffffff;
+  color: #24292f;
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans GB',
+    'Noto Sans CJK SC', sans-serif;
+  font-size: 16px;
+  line-height: 1.75;
+}
+
+.markdown-editor .milkdown {
+  height: 100%;
+}
+
+.markdown-editor .ProseMirror {
+  box-sizing: border-box;
+  max-width: 860px;
+  min-height: 100%;
+  margin: 0 auto;
+  padding: 48px 56px 96px;
+  outline: none;
+  font-size: 16px;
+  line-height: 1.75;
+  --default-cell-min-width: 80px;
+}
+
+.markdown-editor .ProseMirror p {
+  margin: 0 0 0.85em;
+}
+
+.markdown-editor .ProseMirror h1,
+.markdown-editor .ProseMirror h2,
+.markdown-editor .ProseMirror h3,
+.markdown-editor .ProseMirror h4,
+.markdown-editor .ProseMirror h5,
+.markdown-editor .ProseMirror h6 {
+  margin: 1.2em 0 0.6em;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.markdown-editor .ProseMirror h1 {
+  font-size: 2em;
+  padding-bottom: 0.25em;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.markdown-editor .ProseMirror h2 {
+  font-size: 1.5em;
+}
+
+.markdown-editor .ProseMirror h3 {
+  font-size: 1.25em;
+}
+
+.markdown-editor .ProseMirror strong {
+  font-weight: 700;
+}
+
+.markdown-editor .ProseMirror em {
+  font-style: italic;
+}
+
+.markdown-editor .ProseMirror ul,
+.markdown-editor .ProseMirror ol {
+  margin: 0 0 0.85em;
+  padding-left: 1.6em;
+}
+
+.markdown-editor .ProseMirror blockquote {
+  margin: 0 0 0.85em;
+  padding: 0 1em;
+  color: #57606a;
+  border-left: 4px solid #d0d7de;
+}
+
+.markdown-editor .ProseMirror pre {
+  margin: 0 0 1em;
+  padding: 12px 16px;
+  overflow-x: auto;
+  background: #f6f8fa;
+  border-radius: 6px;
+  font-size: 0.9em;
+  line-height: 1.55;
+}
+
+.markdown-editor .ProseMirror code {
+  padding: 0.15em 0.35em;
+  background: #f6f8fa;
+  border-radius: 4px;
+  font-size: 0.9em;
+}
+
+.markdown-editor .ProseMirror pre code {
+  padding: 0;
+  background: transparent;
+}
+
+.markdown-editor .ProseMirror table {
+  width: 100%;
+  margin: 16px 0;
+  border-collapse: collapse;
+  table-layout: auto;
+}
+
+.markdown-editor .ProseMirror th,
+.markdown-editor .ProseMirror td {
+  min-width: 80px;
+  padding: 8px 12px;
+  vertical-align: top;
+  border: 1px solid #cfd6de;
+}
+
+.markdown-editor .ProseMirror th {
+  background: #f2f4f7;
+  font-weight: 600;
+  text-align: left;
+}
+
+.markdown-editor .ProseMirror .hypora-placeholder {
+  position: relative;
+}
+
+.markdown-editor .ProseMirror .hypora-placeholder::before {
+  position: absolute;
+  top: 0;
+  left: 0;
+  color: #9aa0a6;
+  pointer-events: none;
+  content: attr(data-placeholder);
+}
