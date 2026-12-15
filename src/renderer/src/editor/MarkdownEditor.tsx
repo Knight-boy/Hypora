@@ -6,9 +6,9 @@ import { history } from '@milkdown/kit/plugin/history'
 import { cursor } from '@milkdown/kit/plugin/cursor'
 import { listener, listenerCtx } from '@milkdown/kit/plugin/listener'
 import { $prose, $useKeymap, getMarkdown } from '@milkdown/kit/utils'
-import { Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state'
+import { Plugin, PluginKey, TextSelection, type Transaction } from '@milkdown/kit/prose/state'
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view'
-import { isInTable, selectedRect, TableMap } from '@milkdown/kit/prose/tables'
+import { addColumn, isInTable, selectedRect, TableMap } from '@milkdown/kit/prose/tables'
 import '@milkdown/kit/prose/view/style/prosemirror.css'
 import '@milkdown/kit/prose/tables/style/tables.css'
 import '@milkdown/kit/prose/gapcursor/style/gapcursor.css'
@@ -44,8 +44,12 @@ function createPlaceholderPlugin() {
   )
 }
 
-function createTableEnterKeymap() {
-  return $useKeymap('hyporaTableEnter', {
+function placeCaretInCell(tr: Transaction, tableStart: number, cellPos: number): void {
+  tr.setSelection(TextSelection.near(tr.doc.resolve(tableStart + cellPos + 2), 1)).scrollIntoView()
+}
+
+function createTableKeymap() {
+  return $useKeymap('hyporaTableKeymap', {
     AddRowOnEnter: {
       priority: 100,
       shortcuts: 'Enter',
@@ -61,8 +65,37 @@ function createTableEnterKeymap() {
         const nextTable = tr.doc.nodeAt(rect.tableStart - 1)
         if (!nextTable) return false
         const nextMap = TableMap.get(nextTable)
-        const cellPos = rect.tableStart + nextMap.positionAt(newRowIndex, 0, nextTable)
-        tr.setSelection(TextSelection.near(tr.doc.resolve(cellPos + 2), 1)).scrollIntoView()
+        placeCaretInCell(tr, rect.tableStart, nextMap.positionAt(newRowIndex, 0, nextTable))
+        dispatch(tr)
+        return true
+      },
+    },
+    AddColumnOnTab: {
+      priority: 101,
+      shortcuts: 'Tab',
+      command: () => (state, dispatch) => {
+        if (!isInTable(state)) return false
+        const rect = selectedRect(state)
+        // 只在最后一行的最后一格接管 Tab：追加一列并把光标放到该行的新单元格
+        if (rect.bottom < rect.map.height || rect.right < rect.map.width) return false
+        if (!dispatch) return true
+        const newColIndex = rect.map.width
+        const tr = addColumn(state.tr, rect, newColIndex)
+        const nextTable = tr.doc.nodeAt(rect.tableStart - 1)
+        if (!nextTable) return false
+        const nextMap = TableMap.get(nextTable)
+        // addColumn 新建的单元格使用默认对齐，这里沿用左侧列的对齐方式
+        for (let row = 0; row < nextMap.height; row++) {
+          const prevCell = nextTable.nodeAt(nextMap.positionAt(row, newColIndex - 1, nextTable))
+          const newCellPos = nextMap.positionAt(row, newColIndex, nextTable)
+          const newCell = nextTable.nodeAt(newCellPos)
+          if (!newCell) continue
+          tr.setNodeMarkup(rect.tableStart + newCellPos, null, {
+            ...newCell.attrs,
+            alignment: prevCell ? prevCell.attrs.alignment : newCell.attrs.alignment,
+          })
+        }
+        placeCaretInCell(tr, rect.tableStart, nextMap.positionAt(rect.top, newColIndex, nextTable))
         dispatch(tr)
         return true
       },
@@ -107,7 +140,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         .use(cursor)
         .use(listener)
         .use(createPlaceholderPlugin())
-        .use(createTableEnterKeymap())
+        .use(createTableKeymap())
 
       editorRef.current = editor
 
