@@ -25,6 +25,8 @@ export type UseDocument = {
   markEdited: () => void
 }
 
+const DISCARD_CONFIRM_MESSAGE = '当前文档有未保存的修改，确定要放弃吗？'
+
 function openErrorMessage(code: 'not-found' | 'not-utf8' | 'io', message: string): string {
   return code === 'not-utf8'
     ? '这个文件不是 UTF-8 编码，Hypora 暂不支持打开。'
@@ -50,7 +52,6 @@ export function useDocument(): UseDocument {
   const openRequestRef = useRef(0)
   const initialOpenRef = useRef(false)
   const savingRef = useRef(false)
-  const lastActionRef = useRef<{ action: MenuAction; at: number } | null>(null)
 
   const mountContent = useCallback((markdown: string): void => {
     const key = nextEditorKeyRef.current
@@ -60,6 +61,8 @@ export function useDocument(): UseDocument {
 
   const openPath = useCallback(
     (filePath: string): void => {
+      // 切换文档前先确认，避免静默丢失未保存的修改；取消时不读取新文件、当前文档保持不变。
+      if (shouldConfirmClose(stateRef.current) && !window.confirm(DISCARD_CONFIRM_MESSAGE)) return
       const requestId = ++openRequestRef.current
       void window.hypora
         .readDocument(filePath)
@@ -89,6 +92,8 @@ export function useDocument(): UseDocument {
   )
 
   const createNew = useCallback((): void => {
+    // 当前文档有未保存修改时先确认；取消时当前文档、内容、标题和状态都保持不变。
+    if (shouldConfirmClose(stateRef.current) && !window.confirm(DISCARD_CONFIRM_MESSAGE)) return
     openRequestRef.current += 1
     docSessionRef.current += 1
     savedMarkdownRef.current = ''
@@ -163,13 +168,8 @@ export function useDocument(): UseDocument {
     }
   }, [])
 
-  // 菜单加速器和键盘处理可能对同一次按键都作出响应，短时间内重复的同一动作只执行一次。
   const runMenuAction = useCallback(
     (action: MenuAction): void => {
-      const now = Date.now()
-      const last = lastActionRef.current
-      if (last !== null && last.action === action && now - last.at < 100) return
-      lastActionRef.current = { action, at: now }
       if (action === 'new') createNew()
       else if (action === 'open') openDialog()
       else void save()

@@ -48,13 +48,27 @@ function menuActionForKey(event: PreloadKeyboardEvent): MenuAction | null {
 let menuCallback: ((action: MenuAction) => void) | null = null
 const pendingMenuActions: MenuAction[] = []
 
-function dispatchMenuAction(action: MenuAction): void {
+type MenuActionSource = 'menu' | 'key'
+let lastDispatched: { action: MenuAction; source: MenuActionSource; at: number } | null = null
+
+function dispatchMenuAction(action: MenuAction, source: MenuActionSource): void {
+  // 同一次按键可能同时触发原生菜单加速器（IPC）和键盘监听；只跨来源去重，连续按键不受影响。
+  const now = Date.now()
+  if (
+    lastDispatched !== null &&
+    lastDispatched.action === action &&
+    lastDispatched.source !== source &&
+    now - lastDispatched.at < 100
+  ) {
+    return
+  }
+  lastDispatched = { action, source, at: now }
   if (menuCallback !== null) menuCallback(action)
   else pendingMenuActions.push(action)
 }
 
 ipcRenderer.on(IPC.menu, (_event, action: MenuAction) => {
-  dispatchMenuAction(action)
+  dispatchMenuAction(action, 'menu')
 })
 
 // 快捷键在预加载阶段就监听，避免页面尚未挂载时按下的 Ctrl+N / Ctrl+O / Ctrl+S 丢失。
@@ -65,7 +79,7 @@ preloadWindow.addEventListener(
     const action = menuActionForKey(event)
     if (action === null) return
     event.preventDefault()
-    dispatchMenuAction(action)
+    dispatchMenuAction(action, 'key')
   },
   true,
 )
