@@ -1,5 +1,6 @@
 import { app, BrowserWindow } from 'electron'
 import { join } from 'node:path'
+import { registerDocumentIpc } from './documents'
 
 function createWindow(): void {
   const mainWindow = new BrowserWindow({
@@ -22,6 +23,7 @@ function createWindow(): void {
 }
 
 app.whenReady().then(() => {
+  registerDocumentIpc()
   createWindow()
 })
 
