@@ -1,0 +1,223 @@
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
+import type { RefObject } from 'react'
+import type { MenuAction } from '../../shared/ipc'
+import type { MarkdownEditorHandle } from './editor/MarkdownEditor'
+import {
+  documentReducer,
+  documentTitle,
+  shouldConfirmClose,
+  shouldSave,
+  type DocumentState,
+} from './state/documentStore'
+
+export type EditorSession = { key: number; markdown: string }
+
+export type UseDocument = {
+  state: DocumentState
+  editorRef: RefObject<MarkdownEditorHandle | null>
+  openError: string | null
+  editorSession: EditorSession
+  openPath: (filePath: string) => void
+  openDialog: () => void
+  createNew: () => void
+  save: () => Promise<void>
+  onEditorChange: () => void
+  markEdited: () => void
+}
+
+function openErrorMessage(code: 'not-found' | 'not-utf8' | 'io', message: string): string {
+  return code === 'not-utf8'
+    ? '这个文件不是 UTF-8 编码，Hypora 暂不支持打开。'
+    : `无法打开文件：${message}`
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+export function useDocument(): UseDocument {
+  const [state, dispatch] = useReducer(documentReducer, { kind: 'empty' })
+  const [openError, setOpenError] = useState<string | null>(null)
+  const [editorSession, setEditorSession] = useState<EditorSession>({ key: 0, markdown: '' })
+
+  const editorRef = useRef<MarkdownEditorHandle | null>(null)
+  const stateRef = useRef(state)
+  stateRef.current = state
+
+  const nextEditorKeyRef = useRef(1)
+  const savedMarkdownRef = useRef('')
+  const docSessionRef = useRef(0)
+  const openRequestRef = useRef(0)
+  const initialOpenRef = useRef(false)
+  const savingRef = useRef(false)
+  const lastActionRef = useRef<{ action: MenuAction; at: number } | null>(null)
+
+  const mountContent = useCallback((markdown: string): void => {
+    const key = nextEditorKeyRef.current
+    nextEditorKeyRef.current += 1
+    setEditorSession({ key, markdown })
+  }, [])
+
+  const openPath = useCallback(
+    (filePath: string): void => {
+      const requestId = ++openRequestRef.current
+      void window.hypora
+        .readDocument(filePath)
+        .then((result) => {
+          if (requestId !== openRequestRef.current) return
+          if (!result.ok) {
+            setOpenError(openErrorMessage(result.code, result.message))
+            return
+          }
+          docSessionRef.current += 1
+          savedMarkdownRef.current = result.content
+          setOpenError(null)
+          mountContent(result.content)
+          dispatch({
+            type: 'loaded',
+            filePath,
+            encoding: result.encoding,
+            lineEnding: result.lineEnding,
+          })
+        })
+        .catch((error: unknown) => {
+          if (requestId !== openRequestRef.current) return
+          setOpenError(`无法打开文件：${errorMessage(error)}`)
+        })
+    },
+    [mountContent],
+  )
+
+  const createNew = useCallback((): void => {
+    openRequestRef.current += 1
+    docSessionRef.current += 1
+    savedMarkdownRef.current = ''
+    setOpenError(null)
+    mountContent('')
+    dispatch({ type: 'create' })
+  }, [mountContent])
+
+  const openDialog = useCallback((): void => {
+    void window.hypora
+      .pickDocument()
+      .then((result) => {
+        if (!result.canceled) openPath(result.filePath)
+      })
+      .catch((error: unknown) => {
+        setOpenError(`无法打开文件：${errorMessage(error)}`)
+      })
+  }, [openPath])
+
+  // MarkdownEditor 的 onChange 有防抖；输入时同步标记未保存，保证紧接着的 Ctrl+S 能保存刚输入的内容。
+  const markEdited = useCallback((): void => {
+    const current = stateRef.current
+    if (current.kind !== 'doc' || current.dirty) return
+    dispatch({ type: 'edited' })
+  }, [])
+
+  // 防抖后的变更通知：保存成功后迟到的通知不应把刚保存的文档重新标记为未保存。
+  const onEditorChange = useCallback((): void => {
+    const current = stateRef.current
+    if (current.kind !== 'doc' || current.dirty) return
+    const markdown = editorRef.current?.getMarkdown() ?? ''
+    if (markdown === savedMarkdownRef.current) return
+    dispatch({ type: 'edited' })
+  }, [])
+
+  const save = useCallback(async (): Promise<void> => {
+    const current = stateRef.current
+    if (!shouldSave(current) || current.kind !== 'doc') return
+    if (savingRef.current) return
+    const session = docSessionRef.current
+    savingRef.current = true
+    try {
+      let filePath = current.filePath
+      let encoding = current.encoding
+      let lineEnding = current.lineEnding
+      if (filePath === null) {
+        const picked = await window.hypora.pickSavePath('未命名')
+        if (docSessionRef.current !== session) return
+        if (picked.canceled) return
+        filePath = picked.filePath
+        encoding = 'utf8'
+        lineEnding = 'lf'
+      }
+      const markdown = editorRef.current?.getMarkdown() ?? ''
+      const result = await window.hypora.writeDocument(filePath, markdown, { encoding, lineEnding })
+      if (docSessionRef.current !== session) return
+      if (!result.ok) {
+        dispatch({ type: 'saveFailed', message: result.message })
+        return
+      }
+      savedMarkdownRef.current = markdown
+      dispatch({ type: 'saveSucceeded', filePath, encoding, lineEnding })
+      if ((editorRef.current?.getMarkdown() ?? '') !== markdown) {
+        // 写入期间内容又变了，文件里不是最新内容，仍保持未保存标记。
+        dispatch({ type: 'edited' })
+      }
+    } catch (error) {
+      if (docSessionRef.current !== session) return
+      dispatch({ type: 'saveFailed', message: errorMessage(error) })
+    } finally {
+      savingRef.current = false
+    }
+  }, [])
+
+  // 菜单加速器和键盘处理可能对同一次按键都作出响应，短时间内重复的同一动作只执行一次。
+  const runMenuAction = useCallback(
+    (action: MenuAction): void => {
+      const now = Date.now()
+      const last = lastActionRef.current
+      if (last !== null && last.action === action && now - last.at < 100) return
+      lastActionRef.current = { action, at: now }
+      if (action === 'new') createNew()
+      else if (action === 'open') openDialog()
+      else void save()
+    },
+    [createNew, openDialog, save],
+  )
+
+  useEffect(() => {
+    const title = documentTitle(state)
+    if (document.title !== title) document.title = title
+  }, [state])
+
+  useEffect(() => {
+    return window.hypora.onMenu(runMenuAction)
+  }, [runMenuAction])
+
+  useEffect(() => {
+    if (initialOpenRef.current) return
+    initialOpenRef.current = true
+    const file = window.hypora.initialFile
+    if (file) openPath(file)
+  }, [openPath])
+
+  useEffect(() => {
+    const handleBeforeUnload = (event: BeforeUnloadEvent): string | undefined => {
+      if (!shouldConfirmClose(stateRef.current)) return undefined
+      if (window.confirm('文档尚未保存，确定要关闭吗？')) return undefined
+      event.preventDefault()
+      event.returnValue = 'unsaved'
+      return 'unsaved'
+    }
+    const previous = window.onbeforeunload
+    window.onbeforeunload = handleBeforeUnload
+    return () => {
+      if (window.onbeforeunload === handleBeforeUnload) window.onbeforeunload = previous
+    }
+  }, [])
+
+  return {
+    state,
+    editorRef,
+    openError,
+    editorSession,
+    openPath,
+    openDialog,
+    createNew,
+    save,
+    onEditorChange,
+    markEdited,
+  }
+}

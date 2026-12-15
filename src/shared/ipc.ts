@@ -7,7 +7,14 @@ export type ReadDocumentResult =
 
 export type WriteDocumentResult = { ok: true } | { ok: false; code: 'io'; message: string }
 
+export type MenuAction = 'new' | 'open' | 'save'
+export type PickDocumentResult = { canceled: true } | { canceled: false; filePath: string }
+export type PickSavePathResult = { canceled: true } | { canceled: false; filePath: string }
+
 export const IPC = {
   readDocument: 'document:read',
   writeDocument: 'document:write',
+  pickDocument: 'dialog:pick-document',
+  pickSavePath: 'dialog:pick-save-path',
+  menu: 'app:menu',
 } as const

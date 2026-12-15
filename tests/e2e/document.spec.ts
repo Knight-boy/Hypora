@@ -1,0 +1,102 @@
+import { promises as fs } from 'node:fs'
+import * as path from 'node:path'
+import { expect, test } from '@playwright/test'
+import { copyFixture, launchApp, tmpDir } from './helpers'
+
+test('打开后不做修改直接保存，文件字节不变', async () => {
+  const file = await copyFixture('basic.md')
+  const before = await fs.readFile(file)
+  const app = await launchApp(file)
+  const page = await app.firstWindow()
+  await expect(page).toHaveTitle('basic - Hypora')
+  await page.keyboard.press('Control+S')
+  await page.waitForTimeout(1000)
+  expect(await fs.readFile(file)).toEqual(before)
+  await app.close()
+})
+
+test('修改后保存，文件内容更新，未保存标记消失', async () => {
+  const file = await copyFixture('basic.md')
+  const app = await launchApp(file)
+  const page = await app.firstWindow()
+  await expect(page.locator('#app .ProseMirror')).toBeVisible()
+  await page.locator('#app .ProseMirror').click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('新增的一段')
+  await expect(page).toHaveTitle('basic * - Hypora')
+  await page.keyboard.press('Control+S')
+  await expect(page).toHaveTitle('basic - Hypora')
+  expect(await fs.readFile(file, 'utf8')).toContain('新增的一段')
+  await app.close()
+})
+
+test('保存 CRLF 文件后不会出现混合换行', async () => {
+  const file = path.join(tmpDir(), 'crlf.md')
+  await fs.writeFile(file, '第一行\r\n第二行\r\n', 'utf8')
+  const app = await launchApp(file)
+  const page = await app.firstWindow()
+  await page.locator('#app .ProseMirror').click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('第三行')
+  await page.keyboard.press('Control+S')
+  await expect(page).toHaveTitle('crlf - Hypora')
+  const text = await fs.readFile(file, 'utf8')
+  expect(text).toContain('第三行')
+  expect(text.replace(/\r\n/g, '')).not.toContain('\n')
+  await app.close()
+})
+
+test('保存失败时显示错误并保持未保存标记', async () => {
+  const file = await copyFixture('basic.md')
+  const app = await launchApp(file)
+  const page = await app.firstWindow()
+  await app.evaluate(({ ipcMain }, f) => {
+    ipcMain.removeHandler('document:write')
+    ipcMain.handle('document:write', () => ({ ok: false, code: 'io', message: '文件被占用' }))
+  }, file)
+  await page.locator('#app .ProseMirror').click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.type('改动')
+  await page.keyboard.press('Control+S')
+  await expect(page.locator('#app')).toContainText('保存失败：文件被占用')
+  await expect(page).toHaveTitle('basic * - Hypora')
+  await app.close()
+})
+
+test('新建文档并首次保存', async () => {
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  const target = path.join(tmpDir(), '新建.md')
+  await app.evaluate(({ dialog }, t) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: t }) }, target)
+  await page.keyboard.press('Control+N')
+  await expect(page).toHaveTitle('未命名 - Hypora')
+  await page.locator('#app .ProseMirror').click()
+  await page.keyboard.type('第一篇')
+  await page.keyboard.press('Control+S')
+  await expect(page).toHaveTitle('新建 - Hypora')
+  expect(await fs.readFile(target, 'utf8')).toContain('第一篇')
+  await app.close()
+})
+
+test('打开非 UTF-8 文件时显示提示', async () => {
+  const file = path.join(tmpDir(), 'gbk.md')
+  await fs.writeFile(file, Buffer.from([0xd6, 0xd0]))
+  const app = await launchApp(file)
+  const page = await app.firstWindow()
+  await expect(page.locator('#app')).toContainText('不是 UTF-8')
+  await app.close()
+})
+
+test('有未保存修改时关闭窗口会先询问', async () => {
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await page.keyboard.press('Control+N')
+  await page.locator('#app .ProseMirror').click()
+  await page.keyboard.type('没保存的内容')
+  await page.evaluate(() => { window.confirm = () => false })
+  await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].close() })
+  await expect(page.locator('#app .ProseMirror')).toBeVisible()
+  await app.close()
+})
