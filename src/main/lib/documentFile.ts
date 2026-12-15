@@ -1,4 +1,5 @@
-import { readFile, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { open, readFile, rename, unlink } from 'node:fs/promises'
 import type {
   LineEnding,
   ReadDocumentResult,
@@ -44,10 +45,24 @@ export async function writeDocumentFile(
   content: string,
   options: { encoding: TextEncoding; lineEnding: LineEnding },
 ): Promise<WriteDocumentResult> {
+  const data = encodeDocument(content, options.encoding, options.lineEnding)
+  const tempPath = `${filePath}.hypora-tmp-${randomUUID()}`
   try {
-    await writeFile(filePath, encodeDocument(content, options.encoding, options.lineEnding))
+    const handle = await open(tempPath, 'wx')
+    try {
+      await handle.writeFile(data)
+      await handle.sync()
+    } finally {
+      await handle.close()
+    }
+    await rename(tempPath, filePath)
     return { ok: true }
   } catch (err) {
+    try {
+      await unlink(tempPath)
+    } catch {
+      // 临时文件可能尚未创建或已被清理。
+    }
     return { ok: false, code: 'io', message: errorMessage(err) }
   }
 }

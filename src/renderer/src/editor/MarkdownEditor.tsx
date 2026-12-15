@@ -1,11 +1,11 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
-import { defaultValueCtx, Editor, EditorStatus, rootCtx } from '@milkdown/kit/core'
+import { defaultValueCtx, editorViewCtx, Editor, EditorStatus, rootCtx } from '@milkdown/kit/core'
 import { commonmark } from '@milkdown/kit/preset/commonmark'
-import { addRowWithAlignment, gfm } from '@milkdown/kit/preset/gfm'
+import { addRowWithAlignment, gfm, insertTableCommand } from '@milkdown/kit/preset/gfm'
 import { history } from '@milkdown/kit/plugin/history'
 import { cursor } from '@milkdown/kit/plugin/cursor'
 import { listener, listenerCtx } from '@milkdown/kit/plugin/listener'
-import { $prose, $useKeymap, getMarkdown } from '@milkdown/kit/utils'
+import { $prose, $useKeymap, callCommand, getMarkdown } from '@milkdown/kit/utils'
 import { Plugin, PluginKey, TextSelection, type Transaction } from '@milkdown/kit/prose/state'
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view'
 import { addColumn, isInTable, selectedRect, TableMap } from '@milkdown/kit/prose/tables'
@@ -14,7 +14,7 @@ import '@milkdown/kit/prose/tables/style/tables.css'
 import '@milkdown/kit/prose/gapcursor/style/gapcursor.css'
 import './index.css'
 
-export type MarkdownEditorHandle = { getMarkdown(): string }
+export type MarkdownEditorHandle = { getMarkdown(): string; insertTable(): void }
 export type MarkdownEditorProps = {
   markdown: string // 初始内容
   onChange: () => void // 用户的编辑导致内容变化时调用
@@ -119,6 +119,15 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
           const editor = editorRef.current
           if (!editor || editor.status !== EditorStatus.Created) return initialMarkdownRef.current
           return editor.action(getMarkdown())
+        },
+        insertTable: () => {
+          const editor = editorRef.current
+          if (!editor || editor.status !== EditorStatus.Created) return
+          editor.action((ctx) => {
+            if (callCommand(insertTableCommand.key, { row: 3, col: 3 })(ctx)) {
+              ctx.get(editorViewCtx).focus()
+            }
+          })
         },
       }),
       [],

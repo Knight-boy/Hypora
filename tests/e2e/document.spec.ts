@@ -95,9 +95,50 @@ test('有未保存修改时关闭窗口会先询问', async () => {
   await page.keyboard.press('Control+N')
   await page.locator('#app .ProseMirror').click()
   await page.keyboard.type('没保存的内容')
-  await page.evaluate(() => { window.confirm = () => false })
-  await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].close() })
+  await expect(page).toHaveTitle('未命名 * - Hypora')
+  await app.evaluate(({ BrowserWindow, dialog }) => {
+    const g = globalThis as unknown as { __msgCalls: unknown[]; __msgChoice: number }
+    g.__msgCalls = []
+    g.__msgChoice = 0
+    dialog.showMessageBoxSync = ((_win: unknown, options: unknown) => {
+      g.__msgCalls.push(options)
+      return g.__msgChoice
+    }) as typeof dialog.showMessageBoxSync
+    BrowserWindow.getAllWindows()[0].close()
+  })
   await expect(page.locator('#app .ProseMirror')).toBeVisible()
+  await expect(page).toHaveTitle('未命名 * - Hypora')
+  const cancelled = await app.evaluate(({ BrowserWindow }) => {
+    const g = globalThis as unknown as { __msgCalls: Array<{ message?: string }> }
+    return { calls: g.__msgCalls, windowCount: BrowserWindow.getAllWindows().length }
+  })
+  expect(cancelled.calls).toHaveLength(1)
+  expect(cancelled.calls[0]?.message).toContain('尚未保存')
+  expect(cancelled.windowCount).toBe(1)
+
+  // 取消 app.quit() 时窗口同样保持打开。
+  await app.evaluate(({ app }) => {
+    app.quit()
+  })
+  await page.waitForTimeout(300)
+  await expect(page.locator('#app .ProseMirror')).toBeVisible()
+  const afterQuitCancel = await app.evaluate(({ BrowserWindow }) => {
+    const g = globalThis as unknown as { __msgCalls: Array<{ message?: string }> }
+    return { count: g.__msgCalls.length, windowCount: BrowserWindow.getAllWindows().length }
+  })
+  expect(afterQuitCancel.count).toBe(2)
+  expect(afterQuitCancel.windowCount).toBe(1)
+
+  const closed = page.waitForEvent('close')
+  await app.evaluate(({ BrowserWindow }) => {
+    const g = globalThis as unknown as { __msgCalls: unknown[]; __msgChoice: number }
+    g.__msgChoice = 1
+    BrowserWindow.getAllWindows()[0].close()
+  })
+  await closed
+  await expect
+    .poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length))
+    .toBe(0)
   await app.close()
 })
 

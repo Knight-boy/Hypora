@@ -30,6 +30,16 @@ export function installMenu(win: BrowserWindow): void {
         },
       ],
     },
+    {
+      label: '插入',
+      submenu: [
+        {
+          label: '表格',
+          id: 'insert-table',
+          click: () => sendMenuAction(win, 'insertTable'),
+        },
+      ],
+    },
   ]
 
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))

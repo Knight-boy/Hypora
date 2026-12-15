@@ -1,4 +1,4 @@
-import { app, BrowserWindow } from 'electron'
+import { app, BrowserWindow, dialog } from 'electron'
 import { join } from 'node:path'
 import { registerDialogIpc } from './dialogs'
 import { registerDocumentIpc } from './documents'
@@ -27,6 +27,19 @@ function createWindow(): void {
     },
   })
 
+  mainWindow.webContents.on('will-prevent-unload', (event) => {
+    const choice = dialog.showMessageBoxSync(mainWindow, {
+      type: 'question',
+      buttons: ['取消', '关闭'],
+      defaultId: 0,
+      cancelId: 0,
+      title: 'Hypora',
+      message: '文档尚未保存，确定要关闭吗？',
+      detail: '关闭后未保存的修改将丢失。',
+    })
+    if (choice === 1) event.preventDefault()
+  })
+
   installMenu(mainWindow)
 
   const load = process.env['ELECTRON_RENDERER_URL']
@@ -42,14 +55,6 @@ app.whenReady().then(() => {
   registerDialogIpc()
   registerSettingsIpc()
   createWindow()
-})
-
-app.on('before-quit', () => {
-  // app.quit()（系统关机、程序主动退出）不再逐个等待渲染进程的 beforeunload 确认，
-  // 避免关闭流程被阻塞；用户关闭窗口仍会经过 beforeunload 的未保存确认。
-  for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) win.destroy()
-  }
 })
 
 app.on('window-all-closed', () => {

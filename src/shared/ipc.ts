@@ -7,7 +7,7 @@ export type ReadDocumentResult =
 
 export type WriteDocumentResult = { ok: true } | { ok: false; code: 'io'; message: string }
 
-export type MenuAction = 'new' | 'open' | 'save'
+export type MenuAction = 'new' | 'open' | 'save' | 'insertTable'
 export type PickDocumentResult = { canceled: true } | { canceled: false; filePath: string }
 export type PickSavePathResult = { canceled: true } | { canceled: false; filePath: string }
 

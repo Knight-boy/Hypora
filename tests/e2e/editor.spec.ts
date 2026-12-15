@@ -47,6 +47,36 @@ test('在表格末行按 Enter 新建一行，内容写回为 Markdown 表格', 
   await app.close()
 })
 
+test('通过插入菜单插入表格并编辑', async () => {
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await expect(page.getByRole('heading', { name: 'Hypora' })).toBeVisible()
+  // 欢迎页（没有打开文档）时忽略菜单动作，不崩溃。
+  await app.evaluate(({ Menu }) => {
+    Menu.getApplicationMenu()?.getMenuItemById('insert-table')?.click()
+  })
+  await page.waitForTimeout(200)
+  await expect(page.getByRole('heading', { name: 'Hypora' })).toBeVisible()
+
+  await page.keyboard.press('Control+N')
+  await expect(page).toHaveTitle('未命名 - Hypora')
+  await app.evaluate(({ Menu }) => {
+    Menu.getApplicationMenu()?.getMenuItemById('insert-table')?.click()
+  })
+  const table = page.locator('#app table')
+  await expect(table).toBeVisible()
+  const rows = table.locator('tr')
+  expect(await rows.count()).toBeGreaterThanOrEqual(2)
+  expect(await rows.first().locator('th, td').count()).toBeGreaterThanOrEqual(2)
+  await page.keyboard.type('名称')
+  const markdown = await page.evaluate(() => (window as any).__editor.getMarkdown() as string)
+  expect(markdown).toContain('名称')
+  const tableLines = markdown.split('\n').filter((line) => line.includes('|'))
+  expect(tableLines.length).toBeGreaterThanOrEqual(2)
+  expect(tableLines[1]).toMatch(/^\s*\|(?:\s*:?-+:?\s*\|)+\s*$/)
+  await app.close()
+})
+
 test('在表格最后一格按 Tab 新增一列，光标停在新单元格', async () => {
   const app = await launchApp(await copyFixture('table.md'))
   const page = await app.firstWindow()

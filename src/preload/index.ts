@@ -29,6 +29,7 @@ interface PreloadKeyboardEvent {
   altKey: boolean
   shiftKey: boolean
   metaKey: boolean
+  repeat: boolean
   preventDefault(): void
 }
 
@@ -77,6 +78,7 @@ const preloadWindow = globalThis as unknown as PreloadWindow
 preloadWindow.addEventListener(
   'keydown',
   (event) => {
+    if (event.repeat) return
     const action = menuActionForKey(event)
     if (action === null) return
     event.preventDefault()

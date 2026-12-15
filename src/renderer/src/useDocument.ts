@@ -171,6 +171,10 @@ export function useDocument(): UseDocument {
     const current = stateRef.current
     if (!shouldSave(current) || current.kind !== 'doc') return
     if (savingRef.current) return
+    if (editorRef.current === null) {
+      dispatch({ type: 'saveFailed', message: '编辑器尚未就绪' })
+      return
+    }
     const session = docSessionRef.current
     savingRef.current = true
     try {
@@ -211,7 +215,8 @@ export function useDocument(): UseDocument {
     (action: MenuAction): void => {
       if (action === 'new') createNew()
       else if (action === 'open') openDialog()
-      else void save()
+      else if (action === 'save') void save()
+      else editorRef.current?.insertTable()
     },
     [createNew, openDialog, save],
   )
@@ -237,12 +242,11 @@ export function useDocument(): UseDocument {
   }, [openPath])
 
   useEffect(() => {
-    const handleBeforeUnload = (event: BeforeUnloadEvent): string | undefined => {
-      if (!shouldConfirmClose(stateRef.current)) return undefined
-      if (window.confirm('文档尚未保存，确定要关闭吗？')) return undefined
+    const handleBeforeUnload = (event: BeforeUnloadEvent): void => {
+      if (!shouldConfirmClose(stateRef.current)) return
+      // 由主进程监听 will-prevent-unload 弹出原生确认框；这里只阻止卸载。
       event.preventDefault()
-      event.returnValue = 'unsaved'
-      return 'unsaved'
+      event.returnValue = ''
     }
     const previous = window.onbeforeunload
     window.onbeforeunload = handleBeforeUnload

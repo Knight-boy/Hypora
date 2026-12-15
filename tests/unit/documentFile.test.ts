@@ -46,3 +46,19 @@ test('写入失败时返回 io 错误而不是抛出异常', async () => {
   const result = await writeDocumentFile(path.join(dir, 'no-such-dir', 'a.md'), 'x', { encoding: 'utf8', lineEnding: 'lf' })
   expect(result).toMatchObject({ ok: false, code: 'io' })
 })
+
+test('替换失败时保留原文件并清理临时文件', async () => {
+  const file = path.join(dir, 'a.md')
+  await fs.writeFile(file, '原始内容', 'utf8')
+  // Windows 上覆盖只读目标文件会让 rename 稳定失败，原文件保持不变。
+  await fs.chmod(file, 0o444)
+  try {
+    const result = await writeDocumentFile(file, '新内容', { encoding: 'utf8', lineEnding: 'lf' })
+    expect(result).toMatchObject({ ok: false, code: 'io' })
+    expect(await fs.readFile(file, 'utf8')).toBe('原始内容')
+    const entries = await fs.readdir(dir)
+    expect(entries.filter((name) => name.includes('.hypora-tmp-'))).toEqual([])
+  } finally {
+    await fs.chmod(file, 0o666)
+  }
+})
