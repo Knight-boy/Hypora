@@ -33,6 +33,9 @@ export type UseDocument = {
   recoveries: RecoveryEntry[]
   restoreRecovery: (entry: RecoveryEntry) => Promise<void>
   discardRecovery: (entry: RecoveryEntry) => Promise<void>
+  tableDialogOpen: boolean
+  closeTableDialog: () => void
+  confirmInsertTable: (row: number, col: number) => void
   vault: VaultListing | null
   headings: Heading[]
   editorSession: EditorSession
@@ -90,6 +93,7 @@ export function useDocument(): UseDocument {
   const [notice, setNotice] = useState<string | null>(null)
   const [externalChange, setExternalChange] = useState<ExternalChange | null>(null)
   const [recoveries, setRecoveries] = useState<RecoveryEntry[]>([])
+  const [tableDialogOpen, setTableDialogOpen] = useState(false)
 
   const editorRef = useRef<MarkdownEditorHandle | null>(null)
   const stateRef = useRef(state)
@@ -762,6 +766,15 @@ export function useDocument(): UseDocument {
     [showNotice],
   )
 
+  const closeTableDialog = useCallback((): void => {
+    setTableDialogOpen(false)
+  }, [])
+
+  const confirmInsertTable = useCallback((row: number, col: number): void => {
+    setTableDialogOpen(false)
+    editorRef.current?.insertTable(row, col)
+  }, [])
+
   const runMenuAction = useCallback(
     (action: MenuAction): void => {
       if (action === 'new') createNew()
@@ -769,8 +782,9 @@ export function useDocument(): UseDocument {
       else if (action === 'openFolder') openFolder()
       else if (action === 'save') void save()
       else if (action === 'toggleAutoSave') toggleAutoSave()
-      else if (action === 'insertTable') editorRef.current?.insertTable()
-      else if (action === 'themeLight') changeTheme('light')
+      else if (action === 'insertTable') {
+        if (stateRef.current.kind === 'doc') setTableDialogOpen(true)
+      } else if (action === 'themeLight') changeTheme('light')
       else if (action === 'themeDark') changeTheme('dark')
       else if (action === 'themeSystem') changeTheme('system')
       else if (action === 'fontSizeIncrease') changeFontSize('increase')
@@ -882,6 +896,9 @@ export function useDocument(): UseDocument {
     recoveries,
     restoreRecovery,
     discardRecovery,
+    tableDialogOpen,
+    closeTableDialog,
+    confirmInsertTable,
     vault,
     headings,
     editorSession,

@@ -34,9 +34,23 @@ import '@milkdown/kit/prose/tables/style/tables.css'
 import '@milkdown/kit/prose/gapcursor/style/gapcursor.css'
 import './index.css'
 
+export const TABLE_DEFAULT_ROWS = 3
+export const TABLE_DEFAULT_COLS = 3
+export const TABLE_ROW_MIN = 1
+export const TABLE_ROW_MAX = 50
+export const TABLE_COL_MIN = 1
+export const TABLE_COL_MAX = 50
+
+export function clampTableSize(value: number | undefined, min: number, max: number): number {
+  if (value === undefined || !Number.isFinite(value)) {
+    return Math.min(max, Math.max(min, TABLE_DEFAULT_ROWS))
+  }
+  return Math.min(max, Math.max(min, Math.trunc(value)))
+}
+
 export type MarkdownEditorHandle = {
   getMarkdown(): string
-  insertTable(): void
+  insertTable(row?: number, col?: number): void
   insertImage(relativePath: string, alt?: string): void
   rewritePendingImageRefs(fileNames: ReadonlySet<string>): void
   scrollToHeading(level: number, text: string, index: number): void
@@ -259,11 +273,13 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
           }
           return joinFrontMatter(frontMatterRef.current, editor.action(getMarkdown()))
         },
-        insertTable: () => {
+        insertTable: (row?: number, col?: number) => {
           const editor = editorRef.current
           if (!editor || editor.status !== EditorStatus.Created) return
+          const rows = clampTableSize(row, TABLE_ROW_MIN, TABLE_ROW_MAX)
+          const cols = clampTableSize(col, TABLE_COL_MIN, TABLE_COL_MAX)
           editor.action((ctx) => {
-            if (callCommand(insertTableCommand.key, { row: 3, col: 3 })(ctx)) {
+            if (callCommand(insertTableCommand.key, { row: rows, col: cols })(ctx)) {
               ctx.get(editorViewCtx).focus()
             }
           })

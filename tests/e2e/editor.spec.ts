@@ -57,12 +57,16 @@ test('通过插入菜单插入表格并编辑', async () => {
   })
   await page.waitForTimeout(200)
   await expect(page.getByRole('heading', { name: 'Hypora' })).toBeVisible()
+  await expect(page.locator('.insert-table-dialog')).toHaveCount(0)
 
   await page.keyboard.press('Control+N')
   await expect(page).toHaveTitle('未命名 - Hypora')
   await app.evaluate(({ Menu }) => {
     Menu.getApplicationMenu()?.getMenuItemById('insert-table')?.click()
   })
+  const dialog = page.locator('.insert-table-dialog')
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: '插入' }).click()
   const table = page.locator('#app table')
   await expect(table).toBeVisible()
   const rows = table.locator('tr')
@@ -74,6 +78,46 @@ test('通过插入菜单插入表格并编辑', async () => {
   const tableLines = markdown.split('\n').filter((line) => line.includes('|'))
   expect(tableLines.length).toBeGreaterThanOrEqual(2)
   expect(tableLines[1]).toMatch(/^\s*\|(?:\s*:?-+:?\s*\|)+\s*$/)
+  await app.close()
+})
+
+test('通过插入菜单可选择表格行数与列数，取消不插入', async () => {
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await expect(page.locator('#app')).toBeVisible()
+  await page.keyboard.press('Control+N')
+  await expect(page.locator('#app .ProseMirror')).toBeVisible()
+
+  await app.evaluate(({ Menu }) => {
+    Menu.getApplicationMenu()?.getMenuItemById('insert-table')?.click()
+  })
+  const dialog = page.locator('.insert-table-dialog')
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: '取消' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.locator('#app table')).toHaveCount(0)
+
+  await app.evaluate(({ Menu }) => {
+    Menu.getApplicationMenu()?.getMenuItemById('insert-table')?.click()
+  })
+  await expect(dialog).toBeVisible()
+  await dialog.getByLabel('行数（含表头）').fill('5')
+  await dialog.getByLabel('列数').fill('2')
+  await dialog.getByRole('button', { name: '插入' }).click()
+  await expect(dialog).toHaveCount(0)
+  const table = page.locator('#app table')
+  await expect(table).toBeVisible()
+  await expect(table.locator('tr')).toHaveCount(5)
+  await expect(table.locator('tr').first().locator('th')).toHaveCount(2)
+  for (const row of await table.locator('tr').all()) {
+    await expect(row.locator('th, td')).toHaveCount(2)
+  }
+  const markdown = await page.evaluate(() => (window as any).__editor.getMarkdown() as string)
+  const tableLines = markdown.split('\n').filter((line) => line.includes('|'))
+  expect(tableLines).toHaveLength(6)
+  for (const line of tableLines) {
+    expect(line.match(/\|/g)?.length ?? 0).toBeGreaterThanOrEqual(3)
+  }
   await app.close()
 })
 

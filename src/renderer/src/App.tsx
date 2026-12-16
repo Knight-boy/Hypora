@@ -1,5 +1,6 @@
 import { useCallback, useEffect } from 'react'
 import type { CSSProperties } from 'react'
+import { InsertTableDialog } from './editor/InsertTableDialog'
 import { MarkdownEditor, type MarkdownEditorHandle } from './editor/MarkdownEditor'
 import { Outline } from './outline/Outline'
 import { useDocument } from './useDocument'
@@ -283,6 +284,9 @@ function App(): React.JSX.Element {
         </div>
         {state.kind === 'doc' && <Outline headings={doc.headings} onSelect={scrollToHeading} />}
       </div>
+      {doc.tableDialogOpen && (
+        <InsertTableDialog onCancel={doc.closeTableDialog} onConfirm={doc.confirmInsertTable} />
+      )}
     </div>
   )
 }
