@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { copyFixture, launchApp } from './helpers'
+import { copyFixture, copyFixtureDir, launchApp } from './helpers'
 
 test('大纲列出标题，点击后滚动到对应位置', async () => {
   const app = await launchApp(await copyFixture('outline.md'))
@@ -35,5 +35,30 @@ test('同名标题按同级别出现顺序滚动', async () => {
   const box = await headings.nth(2).boundingBox()
   expect(box!.y).toBeGreaterThanOrEqual(0)
   expect(box!.y).toBeLessThan(800)
+  await app.close()
+})
+
+test('打开文件夹时大纲与文件列表都在左侧', async () => {
+  const dir = await copyFixtureDir('vault')
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await app.evaluate(({ dialog }, d) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [d] })
+  }, dir)
+  await page.keyboard.press('Control+Shift+O')
+  await page.getByText('笔记一.md').click()
+  await expect(page).toHaveTitle('笔记一 - Hypora')
+  const outline = page.locator('#outline')
+  await expect(outline.getByText('笔记一', { exact: true })).toBeVisible()
+  const vaultBox = await page.locator('.vault-sidebar').boundingBox()
+  const outlineBox = await outline.boundingBox()
+  const editorBox = await page.locator('.editor-area').boundingBox()
+  expect(vaultBox).not.toBeNull()
+  expect(outlineBox).not.toBeNull()
+  expect(editorBox).not.toBeNull()
+  expect(Math.abs(outlineBox!.x - vaultBox!.x)).toBeLessThanOrEqual(1)
+  expect(outlineBox!.y).toBeGreaterThanOrEqual(vaultBox!.y + vaultBox!.height - 1)
+  expect(outlineBox!.x + outlineBox!.width).toBeLessThanOrEqual(editorBox!.x + 1)
+  expect(vaultBox!.x + vaultBox!.width).toBeLessThanOrEqual(editorBox!.x + 1)
   await app.close()
 })

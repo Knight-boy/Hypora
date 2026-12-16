@@ -121,6 +121,19 @@ const workspaceStyle: CSSProperties = {
   overflow: 'hidden',
 }
 
+const leftSidebarStyle: CSSProperties = {
+  boxSizing: 'border-box',
+  display: 'flex',
+  flex: '0 0 240px',
+  flexDirection: 'column',
+  width: 240,
+  minHeight: 0,
+  overflow: 'hidden',
+  borderRight: '1px solid var(--hypora-border)',
+  background: 'var(--hypora-surface)',
+  color: 'var(--hypora-fg)',
+}
+
 const mainColumnStyle: CSSProperties = {
   display: 'flex',
   flex: 1,
@@ -253,14 +266,19 @@ function App(): React.JSX.Element {
         </div>
       )}
       <div className="workspace" style={workspaceStyle}>
-        {doc.vault !== null && (
-          <aside className="vault-sidebar">
-            <VaultTree
-              tree={doc.vault.entries}
-              currentPath={state.kind === 'doc' ? state.filePath : null}
-              onOpen={doc.openPath}
-            />
-          </aside>
+        {(doc.vault !== null || state.kind === 'doc') && (
+          <div className="left-sidebar" style={leftSidebarStyle}>
+            {doc.vault !== null && (
+              <aside className="vault-sidebar">
+                <VaultTree
+                  tree={doc.vault.entries}
+                  currentPath={state.kind === 'doc' ? state.filePath : null}
+                  onOpen={doc.openPath}
+                />
+              </aside>
+            )}
+            {state.kind === 'doc' && <Outline headings={doc.headings} onSelect={scrollToHeading} />}
+          </div>
         )}
         <div className="main-column" style={mainColumnStyle}>
           {state.kind === 'empty' ? (
@@ -282,7 +300,6 @@ function App(): React.JSX.Element {
             </div>
           )}
         </div>
-        {state.kind === 'doc' && <Outline headings={doc.headings} onSelect={scrollToHeading} />}
       </div>
       {doc.tableDialogOpen && (
         <InsertTableDialog onCancel={doc.closeTableDialog} onConfirm={doc.confirmInsertTable} />
