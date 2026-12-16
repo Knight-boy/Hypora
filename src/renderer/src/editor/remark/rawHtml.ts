@@ -243,8 +243,9 @@ function handleInlineElement(node: MdastNode, _parent: unknown, state: ToMarkdow
   const exit = state.enter('html_inline_element')
   const open = typeof node.open === 'string' ? node.open : ''
   const close = typeof node.close === 'string' ? node.close : ''
+  const safeNode = Array.isArray(node.children) ? node : { ...node, children: [] }
   let value = tracker.move(open)
-  value += state.containerPhrasing(node, { ...tracker.current(), before: value, after: close })
+  value += state.containerPhrasing(safeNode, { ...tracker.current(), before: value, after: close })
   value += tracker.move(close)
   exit()
   return value

@@ -126,8 +126,13 @@ function handleDetails(node: DetailsNode, _parent: unknown, state: ToMarkdownSta
   const children = node.children ?? []
   const summaryNode = children.find((child) => child.type === 'html_summary')
   const body = children.filter((child) => child.type !== 'html_summary')
-  const summaryText = summaryNode
-    ? state.containerPhrasing(summaryNode, { ...tracker.current(), before: '<summary>', after: '</summary>' })
+  const safeSummary = summaryNode
+    ? Array.isArray(summaryNode.children)
+      ? summaryNode
+      : { ...summaryNode, children: [] }
+    : null
+  const summaryText = safeSummary
+    ? state.containerPhrasing(safeSummary, { ...tracker.current(), before: '<summary>', after: '</summary>' })
     : ''
   let value = tracker.move(`<details>\n<summary>${summaryText}</summary>`)
   if (body.length > 0) {

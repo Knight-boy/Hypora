@@ -6,7 +6,7 @@ import { history } from '@milkdown/kit/plugin/history'
 import { cursor } from '@milkdown/kit/plugin/cursor'
 import { listener, listenerCtx } from '@milkdown/kit/plugin/listener'
 import { clipboard } from '@milkdown/kit/plugin/clipboard'
-import { $prose, $useKeymap, $view, callCommand, getMarkdown } from '@milkdown/kit/utils'
+import { $prose, $remark, $useKeymap, $view, callCommand, getMarkdown } from '@milkdown/kit/utils'
 import { Plugin, PluginKey, TextSelection, type Transaction } from '@milkdown/kit/prose/state'
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view'
 import { addColumn, isInTable, selectedRect, TableMap } from '@milkdown/kit/prose/tables'
@@ -17,6 +17,7 @@ import {
 } from '../../../shared/images'
 import { joinFrontMatter, splitFrontMatter } from '../frontMatter'
 import { imageDisplayFor } from './imageDisplay'
+import { remarkCjkFriendly } from './remark/cjkFriendly'
 import { highlightInputRule, highlightSchema, remarkHighlightPlugin } from './plugins/highlight'
 import {
   createMathNodeViews,
@@ -371,6 +372,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         })
         .use(commonmark)
         .use(gfm)
+        .use($remark('remarkCjkFriendly', () => remarkCjkFriendly))
         .use(imageInputRule)
         .use(remarkMathPlugin)
         .use(mathInlineSchema)

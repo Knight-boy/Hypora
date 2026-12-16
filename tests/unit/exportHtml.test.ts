@@ -46,6 +46,16 @@ test('导出正文：高亮、白名单内嵌 HTML 与 details 展开', async ()
   expect(html).toContain('折叠内容')
 })
 
+test('导出正文：CJK 相邻的粗体与行内代码正常解析', async () => {
+  const html = await renderExportBody(
+    '- **`tree`**以树状图的形式列出目录的组织形式; **粗体**中文\n',
+    stubAssets,
+  )
+  expect(html).toContain('<strong><code>tree</code></strong>以树状图的形式列出目录的组织形式')
+  expect(html).toContain('<strong>粗体</strong>中文')
+  expect(html).not.toContain('**')
+})
+
 test('导出正文：代码块按语言高亮，未知语言不抛错', async () => {
   const html = await renderExportBody('```js\nconst x = 1\n```\n\n```foo\n未知内容\n```\n', stubAssets)
   expect(html).toContain('<pre><code class="hljs language-js">')

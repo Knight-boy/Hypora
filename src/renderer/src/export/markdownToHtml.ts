@@ -8,6 +8,7 @@ import { unified } from 'unified'
 import { highlightCode } from '../editor/highlightLoader'
 import type { HighlightSpan } from '../editor/highlightTokens'
 import type { MermaidRenderResult } from '../editor/mermaidLoader'
+import { remarkCjkFriendly } from '../editor/remark/cjkFriendly'
 import { remarkDetails } from '../editor/remark/details'
 import { remarkHighlight } from '../editor/remark/highlight'
 import { remarkInlineHtml } from '../editor/remark/htmlTags'
@@ -34,6 +35,8 @@ type MdastNode = {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Handler = (state: any, node: any) => unknown
+
+
 
 function safeClassNames(className: string): string {
   return className
@@ -75,6 +78,7 @@ export async function renderExportBody(markdown: string, assets: ExportAssets): 
   const processor = unified()
     .use(remarkParse)
     .use(remarkGfm)
+    .use(remarkCjkFriendly)
     .use(remarkMath)
     .use(remarkHighlight)
     .use(remarkInlineHtml)
