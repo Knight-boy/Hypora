@@ -38,6 +38,7 @@ vi.mock('electron', () => ({
 
 vi.mock('../../src/main/documents', () => ({ registerDocumentIpc: vi.fn() }))
 vi.mock('../../src/main/dialogs', () => ({ registerDialogIpc: vi.fn() }))
+vi.mock('../../src/main/export', () => ({ registerExportIpc: vi.fn() }))
 vi.mock('../../src/main/images', () => ({
   getPendingAssetsDir: () => 'C:\\HyporaPending',
   registerImageIpc: vi.fn(),
