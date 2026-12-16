@@ -11,6 +11,11 @@ function syncAutoSaveMenuItem(enabled: boolean): void {
   if (item) item.checked = enabled
 }
 
+function syncSidebarMenuItem(visible: boolean): void {
+  const item = Menu.getApplicationMenu?.()?.getMenuItemById('toggle-sidebar')
+  if (item) item.checked = visible
+}
+
 function syncAppearance(settings: Settings): void {
   nativeTheme.themeSource = settings.theme
   for (const theme of THEMES) {
@@ -46,6 +51,7 @@ export async function loadSettings(): Promise<Settings> {
   await updateQueue
   const settings = await readSettings()
   syncAutoSaveMenuItem(settings.autoSave)
+  syncSidebarMenuItem(settings.sidebarVisible)
   syncAppearance(settings)
   return settings
 }
@@ -56,6 +62,7 @@ export function updateSettings(patch: unknown): Promise<Settings> {
     const next = mergeSettings(current, patch)
     await writeSettings(next)
     syncAutoSaveMenuItem(next.autoSave)
+    syncSidebarMenuItem(next.sidebarVisible)
     syncAppearance(next)
     return next
   })

@@ -68,6 +68,23 @@ export function installMenu(win: BrowserWindow): void {
       label: '视图',
       submenu: [
         {
+          label: '源码模式',
+          id: 'toggle-source-mode',
+          type: 'checkbox',
+          checked: false,
+          accelerator: 'CommandOrControl+/',
+          click: () => sendMenuAction(win, 'toggleSourceMode'),
+        },
+        {
+          label: '显示侧边栏',
+          id: 'toggle-sidebar',
+          type: 'checkbox',
+          checked: true,
+          accelerator: 'CommandOrControl+Shift+L',
+          click: () => sendMenuAction(win, 'toggleSidebar'),
+        },
+        { type: 'separator' },
+        {
           label: '主题',
           submenu: [
             {

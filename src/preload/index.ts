@@ -62,10 +62,15 @@ interface PreloadWindow {
 function menuActionForKey(event: PreloadKeyboardEvent): MenuAction | null {
   if (!event.ctrlKey || event.altKey || event.metaKey) return null
   const key = event.key.toLowerCase()
-  if (event.shiftKey) return key === 'o' ? 'openFolder' : null
+  if (event.shiftKey) {
+    if (key === 'o') return 'openFolder'
+    if (key === 'l') return 'toggleSidebar'
+    return null
+  }
   if (key === 'n') return 'new'
   if (key === 'o') return 'open'
   if (key === 's') return 'save'
+  if (key === '/') return 'toggleSourceMode'
   return null
 }
 

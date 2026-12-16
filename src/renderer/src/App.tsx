@@ -1,8 +1,9 @@
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import type { CSSProperties } from 'react'
 import { InsertTableDialog } from './editor/InsertTableDialog'
 import { MarkdownEditor, type MarkdownEditorHandle } from './editor/MarkdownEditor'
 import { Outline } from './outline/Outline'
+import { SourceEditor, type SourceEditorHandle } from './source/SourceEditor'
 import { useDocument } from './useDocument'
 import { VaultTree } from './vault/VaultTree'
 import { WelcomePage } from './welcome/WelcomePage'
@@ -46,6 +47,10 @@ const statusErrorStyle: CSSProperties = {
 }
 
 const statusNoticeStyle: CSSProperties = {
+  color: 'var(--hypora-accent)',
+}
+
+const statusModeStyle: CSSProperties = {
   color: 'var(--hypora-accent)',
 }
 
@@ -145,6 +150,7 @@ const mainColumnStyle: CSSProperties = {
 function App(): React.JSX.Element {
   const doc = useDocument()
   const { state, editorRef } = doc
+  const sourceRef = useRef<SourceEditorHandle>(null)
 
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)')
@@ -172,9 +178,10 @@ function App(): React.JSX.Element {
 
   const scrollToHeading = useCallback(
     (level: number, text: string, index: number) => {
-      editorRef.current?.scrollToHeading(level, text, index)
+      if (doc.sourceMode) sourceRef.current?.scrollToHeading(level, text, index)
+      else editorRef.current?.scrollToHeading(level, text, index)
     },
-    [editorRef],
+    [doc.sourceMode, editorRef],
   )
 
   return (
@@ -183,6 +190,11 @@ function App(): React.JSX.Element {
         {state.kind === 'doc' && (
           <>
             <span className="status-file">{state.filePath ?? '未命名'}</span>
+            {doc.sourceMode && (
+              <span className="status-mode" style={statusModeStyle}>
+                源码模式
+              </span>
+            )}
             {state.dirty && (
               <span className="status-dirty" style={statusDirtyStyle}>
                 未保存
@@ -266,7 +278,7 @@ function App(): React.JSX.Element {
         </div>
       )}
       <div className="workspace" style={workspaceStyle}>
-        {(doc.vault !== null || state.kind === 'doc') && (
+        {doc.sidebarVisible && (doc.vault !== null || state.kind === 'doc') && (
           <div className="left-sidebar" style={leftSidebarStyle}>
             {doc.vault !== null && (
               <aside className="vault-sidebar">
@@ -288,6 +300,15 @@ function App(): React.JSX.Element {
               onOpenFile={doc.openDialog}
               onOpenRecent={doc.openPath}
             />
+          ) : doc.sourceMode ? (
+            <div className="editor-area" style={editorAreaStyle}>
+              <SourceEditor
+                ref={sourceRef}
+                sessionKey={doc.sourceSession.key}
+                markdown={doc.sourceSession.markdown}
+                onChange={doc.onSourceChange}
+              />
+            </div>
           ) : (
             <div className="editor-area" style={editorAreaStyle} onInputCapture={doc.markEdited}>
               <MarkdownEditor

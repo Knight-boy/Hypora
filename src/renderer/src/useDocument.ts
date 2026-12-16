@@ -36,6 +36,12 @@ export type UseDocument = {
   tableDialogOpen: boolean
   closeTableDialog: () => void
   confirmInsertTable: (row: number, col: number) => void
+  sourceMode: boolean
+  sidebarVisible: boolean
+  sourceSession: EditorSession
+  toggleSourceMode: () => void
+  toggleSidebar: () => void
+  onSourceChange: (markdown: string) => void
   vault: VaultListing | null
   headings: Heading[]
   editorSession: EditorSession
@@ -94,14 +100,22 @@ export function useDocument(): UseDocument {
   const [externalChange, setExternalChange] = useState<ExternalChange | null>(null)
   const [recoveries, setRecoveries] = useState<RecoveryEntry[]>([])
   const [tableDialogOpen, setTableDialogOpen] = useState(false)
+  const [sourceMode, setSourceMode] = useState(false)
+  const [sidebarVisible, setSidebarVisible] = useState(DEFAULT_SETTINGS.sidebarVisible)
+  const [sourceSession, setSourceSession] = useState<EditorSession>({ key: 0, markdown: '' })
 
   const editorRef = useRef<MarkdownEditorHandle | null>(null)
   const stateRef = useRef(state)
   stateRef.current = state
+  const editorSessionRef = useRef(editorSession)
+  editorSessionRef.current = editorSession
+  const sourceModeRef = useRef(false)
+  const sourceMarkdownRef = useRef('')
   const externalChangeRef = useRef<ExternalChange | null>(null)
   const recoveryUntitledIdRef = useRef<string | null>(null)
 
   const nextEditorKeyRef = useRef(1)
+  const nextSourceKeyRef = useRef(1)
   const savedMarkdownRef = useRef('')
   const diskBaselineRef = useRef('')
   const docSessionRef = useRef(0)
@@ -127,6 +141,13 @@ export function useDocument(): UseDocument {
     return current.kind === 'doc' && current.filePath === change.filePath
   }, [])
 
+  const readCurrentMarkdown = useCallback((): string | null => {
+    if (sourceModeRef.current) return sourceMarkdownRef.current
+    const editor = editorRef.current
+    if (editor === null) return null
+    return editor.getMarkdown()
+  }, [])
+
   const clearRecoveryForState = useCallback((current: DocumentState): void => {
     if (current.kind !== 'doc') return
     if (current.filePath !== null) {
@@ -147,9 +168,8 @@ export function useDocument(): UseDocument {
   const writeRecoverySnapshot = useCallback((): void => {
     const current = stateRef.current
     if (current.kind !== 'doc' || !current.dirty) return
-    const editor = editorRef.current
-    if (editor === null) return
-    const markdown = editor.getMarkdown()
+    const markdown = readCurrentMarkdown()
+    if (markdown === null) return
     if (current.filePath !== null) {
       void window.hypora
         .writeRecovery({
@@ -177,12 +197,16 @@ export function useDocument(): UseDocument {
         lineEnding: current.lineEnding,
       })
       .catch((error: unknown) => console.error('[Hypora] 写入恢复副本失败', error))
-  }, [])
+  }, [readCurrentMarkdown])
 
   const mountContent = useCallback((markdown: string): void => {
     const key = nextEditorKeyRef.current
     nextEditorKeyRef.current += 1
     setEditorSession({ key, markdown })
+    sourceMarkdownRef.current = markdown
+    const sourceKey = nextSourceKeyRef.current
+    nextSourceKeyRef.current += 1
+    setSourceSession({ key: sourceKey, markdown })
     // 编辑器创建前（以及创建期间）大纲直接取自即将挂载的 Markdown，避免等待首次变更通知。
     setHeadings(extractHeadings(markdown))
   }, [])
@@ -206,6 +230,7 @@ export function useDocument(): UseDocument {
           setRecentDocuments(settings.recentDocuments)
           setTheme(settings.theme)
           setFontSize(settings.fontSize)
+          setSidebarVisible(settings.sidebarVisible)
         })
         .catch((error: unknown) => {
           console.error('[Hypora] 读取设置失败', error)
@@ -270,7 +295,7 @@ export function useDocument(): UseDocument {
       if (current.kind !== 'doc') return 'clean'
       if (!forcePicker && !shouldSave(current)) return 'clean'
       if (savingRef.current) return 'busy'
-      if (editorRef.current === null) {
+      if (!sourceModeRef.current && editorRef.current === null) {
         dispatch({ type: 'saveFailed', message: '编辑器尚未就绪' })
         return 'failed'
       }
@@ -294,7 +319,11 @@ export function useDocument(): UseDocument {
             lineEnding = 'lf'
           }
         }
-        const markdown = editorRef.current?.getMarkdown() ?? ''
+        const markdown = readCurrentMarkdown()
+        if (markdown === null) {
+          dispatch({ type: 'saveFailed', message: '编辑器尚未就绪' })
+          return 'failed'
+        }
         const result = await window.hypora.writeDocument(filePath, markdown, { encoding, lineEnding })
         if (docSessionRef.current !== session) return 'stale'
         if (!result.ok) {
@@ -313,6 +342,12 @@ export function useDocument(): UseDocument {
           if (rewrittenFiles.length > 0) {
             // 只改写主进程实际改写的引用，避免编辑器与磁盘内容不一致。
             editorRef.current?.rewritePendingImageRefs(new Set(rewrittenFiles))
+          }
+          if (sourceModeRef.current && sourceMarkdownRef.current === markdown) {
+            sourceMarkdownRef.current = finalMarkdown
+            const sourceKey = nextSourceKeyRef.current
+            nextSourceKeyRef.current += 1
+            setSourceSession({ key: sourceKey, markdown: finalMarkdown })
           }
         }
         // 自动保存在写入期间若收到外部修改，不要把用户还没处理的提示横幅关掉；手动保存仍正常清除提示。
@@ -340,7 +375,7 @@ export function useDocument(): UseDocument {
               ) && item.id !== clearedUntitledId,
           ),
         )
-        if ((editorRef.current?.getMarkdown() ?? '') !== finalMarkdown) {
+        if ((readCurrentMarkdown() ?? '') !== finalMarkdown) {
           // 写入期间内容又变了，文件里不是最新内容，仍保持未保存标记。
           newerEdits = true
           dispatch({ type: 'edited' })
@@ -362,7 +397,7 @@ export function useDocument(): UseDocument {
         for (const resolve of waiters) resolve()
       }
     },
-    [clearAutosaveTimer, hasPendingExternalChange, recordRecentDocument, scheduleAutosave, updateExternalChange],
+    [clearAutosaveTimer, hasPendingExternalChange, readCurrentMarkdown, recordRecentDocument, scheduleAutosave, updateExternalChange],
   )
 
   const autosave = useCallback((): Promise<void> => {
@@ -398,6 +433,56 @@ export function useDocument(): UseDocument {
     scheduleAutosave()
   }, [scheduleAutosave])
 
+  const onSourceChange = useCallback(
+    (markdown: string): void => {
+      sourceMarkdownRef.current = markdown
+      const current = stateRef.current
+      if (current.kind !== 'doc') return
+      setHeadings(extractHeadings(markdown))
+      if (markdown === savedMarkdownRef.current) return
+      if (!current.dirty) dispatch({ type: 'edited' })
+      scheduleAutosave()
+    },
+    [scheduleAutosave],
+  )
+
+  const toggleSourceMode = useCallback((): void => {
+    if (stateRef.current.kind !== 'doc') return
+    if (sourceModeRef.current) {
+      const markdown = sourceMarkdownRef.current
+      sourceModeRef.current = false
+      setSourceMode(false)
+      mountContent(markdown)
+      return
+    }
+    const markdown = editorRef.current !== null ? editorRef.current.getMarkdown() : editorSessionRef.current.markdown
+    sourceMarkdownRef.current = markdown
+    const sourceKey = nextSourceKeyRef.current
+    nextSourceKeyRef.current += 1
+    setSourceSession({ key: sourceKey, markdown })
+    sourceModeRef.current = true
+    setSourceMode(true)
+    setHeadings(extractHeadings(markdown))
+    setTableDialogOpen(false)
+  }, [mountContent])
+
+  const toggleSidebar = useCallback((): void => {
+    void ensureSettingsLoaded()
+      .then(() => {
+        const visible = !settingsRef.current.sidebarVisible
+        settingsRef.current = { ...settingsRef.current, sidebarVisible: visible }
+        setSidebarVisible(visible)
+        return window.hypora.updateSettings({ sidebarVisible: visible })
+      })
+      .then((settings) => {
+        settingsRef.current = settings
+        setSidebarVisible(settings.sidebarVisible)
+      })
+      .catch((error: unknown) => {
+        console.error('[Hypora] 更新侧边栏设置失败', error)
+      })
+  }, [ensureSettingsLoaded])
+
   const prepareToLeaveDocument = useCallback((): Promise<boolean> => {
     const first = stateRef.current
     if (first.kind !== 'doc' || !shouldConfirmClose(first)) return Promise.resolve(true)
@@ -418,7 +503,7 @@ export function useDocument(): UseDocument {
           })
           // 等待中的保存若已写入最新内容，直接继续切换；否则再冲刷一次最新内容。
           if (stateRef.current.kind === 'doc' && stateRef.current.filePath !== null) {
-            if ((editorRef.current?.getMarkdown() ?? '') === savedMarkdownRef.current) return true
+            if ((readCurrentMarkdown() ?? '') === savedMarkdownRef.current) return true
           }
           continue
         }
@@ -427,7 +512,7 @@ export function useDocument(): UseDocument {
         return outcome === 'saved' || outcome === 'clean'
       }
     })()
-  }, [clearAutosaveTimer, hasPendingExternalChange, performSave])
+  }, [clearAutosaveTimer, hasPendingExternalChange, performSave, readCurrentMarkdown])
 
   const openPath = useCallback(
     (filePath: string): void => {
@@ -739,7 +824,7 @@ export function useDocument(): UseDocument {
     async (format: ExportFormat): Promise<void> => {
       const current = stateRef.current
       if (current.kind !== 'doc') return
-      const markdown = editorRef.current?.getMarkdown() ?? ''
+      const markdown = readCurrentMarkdown() ?? ''
       const filePath = current.filePath
       const name = filePath ? (filePath.split(/[\\/]/).pop() ?? '') : ''
       const title = filePath ? name.replace(/\.md$/i, '') : '未命名'
@@ -763,7 +848,7 @@ export function useDocument(): UseDocument {
         showNotice('导出失败')
       }
     },
-    [showNotice],
+    [readCurrentMarkdown, showNotice],
   )
 
   const closeTableDialog = useCallback((): void => {
@@ -783,17 +868,30 @@ export function useDocument(): UseDocument {
       else if (action === 'save') void save()
       else if (action === 'toggleAutoSave') toggleAutoSave()
       else if (action === 'insertTable') {
-        if (stateRef.current.kind === 'doc') setTableDialogOpen(true)
+        if (stateRef.current.kind === 'doc' && !sourceModeRef.current) setTableDialogOpen(true)
       } else if (action === 'themeLight') changeTheme('light')
       else if (action === 'themeDark') changeTheme('dark')
       else if (action === 'themeSystem') changeTheme('system')
       else if (action === 'fontSizeIncrease') changeFontSize('increase')
       else if (action === 'fontSizeDecrease') changeFontSize('decrease')
       else if (action === 'fontSizeReset') changeFontSize('reset')
+      else if (action === 'toggleSourceMode') toggleSourceMode()
+      else if (action === 'toggleSidebar') toggleSidebar()
       else if (action === 'exportHtml') void exportDocument('html')
       else if (action === 'exportPdf') void exportDocument('pdf')
     },
-    [changeFontSize, changeTheme, createNew, exportDocument, openDialog, openFolder, save, toggleAutoSave],
+    [
+      changeFontSize,
+      changeTheme,
+      createNew,
+      exportDocument,
+      openDialog,
+      openFolder,
+      save,
+      toggleAutoSave,
+      toggleSidebar,
+      toggleSourceMode,
+    ],
   )
 
   useEffect(() => {
@@ -899,6 +997,12 @@ export function useDocument(): UseDocument {
     tableDialogOpen,
     closeTableDialog,
     confirmInsertTable,
+    sourceMode,
+    sidebarVisible,
+    sourceSession,
+    toggleSourceMode,
+    toggleSidebar,
+    onSourceChange,
     vault,
     headings,
     editorSession,

@@ -24,6 +24,8 @@ export type MenuAction =
   | 'fontSizeIncrease'
   | 'fontSizeDecrease'
   | 'fontSizeReset'
+  | 'toggleSourceMode'
+  | 'toggleSidebar'
   | 'exportHtml'
   | 'exportPdf'
 

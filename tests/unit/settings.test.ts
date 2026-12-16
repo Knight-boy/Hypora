@@ -75,6 +75,13 @@ test('合并设置校验 theme 与 fontSize', () => {
   expect(mergeSettings(base, { fontSize: 16.5 })).toMatchObject({ fontSize: 16 })
 })
 
+test('合并设置校验 sidebarVisible', () => {
+  const base = { ...DEFAULT_SETTINGS }
+  expect(DEFAULT_SETTINGS.sidebarVisible).toBe(true)
+  expect(mergeSettings(base, { sidebarVisible: false })).toMatchObject({ sidebarVisible: false })
+  expect(mergeSettings(base, { sidebarVisible: 'no' })).toMatchObject({ sidebarVisible: true })
+})
+
 test('合并设置校验 windowBounds', () => {
   const base = { ...DEFAULT_SETTINGS }
   const bounds = { x: 10, y: 20, width: 800, height: 600, maximized: false }

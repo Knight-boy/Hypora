@@ -38,6 +38,7 @@ export type Settings = {
   theme: ThemeSetting
   fontSize: number
   windowBounds: WindowBounds | null
+  sidebarVisible: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -48,6 +49,7 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'light',
   fontSize: FONT_SIZE_DEFAULT,
   windowBounds: null,
+  sidebarVisible: true,
 }
 
 const MAX_RECENT_DOCUMENTS = 10
@@ -82,10 +84,8 @@ export function mergeSettings(base: Settings, patch: unknown): Settings {
     lastFileByFolder: { ...base.lastFileByFolder },
   }
   if (typeof patch !== 'object' || patch === null) return merged
-  const { recentDocuments, lastFolder, lastFileByFolder, autoSave, theme, fontSize, windowBounds } = patch as Record<
-    string,
-    unknown
-  >
+  const { recentDocuments, lastFolder, lastFileByFolder, autoSave, theme, fontSize, windowBounds, sidebarVisible } =
+    patch as Record<string, unknown>
   if (windowBounds === null) {
     merged.windowBounds = null
   } else {
@@ -102,5 +102,6 @@ export function mergeSettings(base: Settings, patch: unknown): Settings {
   if (typeof fontSize === 'number' && Number.isInteger(fontSize) && fontSize >= FONT_SIZE_MIN && fontSize <= FONT_SIZE_MAX) {
     merged.fontSize = fontSize
   }
+  if (typeof sidebarVisible === 'boolean') merged.sidebarVisible = sidebarVisible
   return merged
 }
