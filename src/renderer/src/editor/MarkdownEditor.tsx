@@ -17,6 +17,12 @@ import {
 import { joinFrontMatter, splitFrontMatter } from '../frontMatter'
 import { imageDisplayFor } from './imageDisplay'
 import { highlightInputRule, highlightSchema, remarkHighlightPlugin } from './plugins/highlight'
+import {
+  createMathNodeViews,
+  mathBlockSchema,
+  mathInlineSchema,
+  remarkMathPlugin,
+} from './plugins/math'
 import { htmlDetailsSchema, htmlSummarySchema, remarkDetailsPlugin } from './plugins/details'
 import { createFootnotePlugins } from './plugins/footnotes'
 import { htmlBrSchema, htmlTagMarks, remarkInlineHtmlPlugin } from './plugins/htmlTags'
@@ -327,6 +333,10 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         })
         .use(commonmark)
         .use(gfm)
+        .use(remarkMathPlugin)
+        .use(mathInlineSchema)
+        .use(mathBlockSchema)
+        .use(createMathNodeViews())
         .use(highlightSchema)
         .use(highlightInputRule)
         .use(remarkHighlightPlugin)

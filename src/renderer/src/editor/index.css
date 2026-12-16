@@ -262,3 +262,38 @@
 .markdown-editor .ProseMirror dl[data-type='footnote_definition'] dd {
   margin: 0 0 0.4em;
 }
+
+.markdown-editor .ProseMirror .hypora-math-inline {
+  display: inline;
+  cursor: pointer;
+}
+
+.markdown-editor .ProseMirror .hypora-math-block {
+  margin: 0 0 1em;
+  overflow-x: auto;
+  cursor: pointer;
+}
+
+.markdown-editor .ProseMirror .hypora-math-input {
+  min-width: 80px;
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 0.9em;
+}
+
+.markdown-editor .ProseMirror .hypora-math-textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 64px;
+  padding: 8px 10px;
+  border: 1px solid #0969da;
+  border-radius: 4px;
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 0.9em;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.markdown-editor .ProseMirror .katex-error {
+  color: #cf222e;
+}

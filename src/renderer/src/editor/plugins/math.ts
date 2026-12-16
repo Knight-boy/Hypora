@@ -1,0 +1,335 @@
+import type { MilkdownPlugin } from '@milkdown/kit/ctx'
+import { NodeSelection, TextSelection } from '@milkdown/kit/prose/state'
+import { $nodeSchema, $remark, $view } from '@milkdown/kit/utils'
+import remarkMath from 'remark-math'
+import { renderMathHtml } from '../mathLoader'
+
+export const remarkMathPlugin = $remark('remarkMath', () => remarkMath)
+
+const valueAttr = {
+  value: { default: '', validate: 'string' as const },
+}
+
+export const mathInlineSchema = $nodeSchema('math_inline', () => ({
+  inline: true,
+  group: 'inline',
+  atom: true,
+  attrs: valueAttr,
+  parseDOM: [
+    {
+      tag: 'span[data-type="math_inline"]',
+      getAttrs: (dom) => ({ value: (dom as HTMLElement).dataset.value ?? '' }),
+    },
+  ],
+  toDOM: (node) => ['span', { 'data-type': 'math_inline', 'data-value': node.attrs.value }],
+  parseMarkdown: {
+    match: ({ type }) => type === 'inlineMath',
+    runner: (state, node, type) => {
+      state.addNode(type, { value: node.value })
+    },
+  },
+  toMarkdown: {
+    match: (node) => node.type.name === 'math_inline',
+    runner: (state, node) => {
+      state.addNode('inlineMath', void 0, node.attrs.value)
+    },
+  },
+}))
+
+export const mathBlockSchema = $nodeSchema('math_block', () => ({
+  group: 'block',
+  atom: true,
+  attrs: valueAttr,
+  parseDOM: [
+    {
+      tag: 'div[data-type="math_block"]',
+      getAttrs: (dom) => ({ value: (dom as HTMLElement).dataset.value ?? '' }),
+    },
+  ],
+  toDOM: (node) => ['div', { 'data-type': 'math_block', 'data-value': node.attrs.value }],
+  parseMarkdown: {
+    match: ({ type }) => type === 'math',
+    runner: (state, node, type) => {
+      state.addNode(type, { value: node.value })
+    },
+  },
+  toMarkdown: {
+    match: (node) => node.type.name === 'math_block',
+    runner: (state, node) => {
+      state.addNode('math', void 0, node.attrs.value)
+    },
+  },
+}))
+
+function createInlineMathView() {
+  return $view(mathInlineSchema.node, () => (node, view, getPos) => {
+    let currentNode = node
+    let destroyed = false
+    let renderToken = 0
+    let editing = false
+    let finished = false
+    let input: HTMLInputElement | null = null
+
+    const dom = document.createElement('span')
+    dom.className = 'hypora-math-inline'
+    dom.contentEditable = 'false'
+    const renderHost = document.createElement('span')
+    renderHost.className = 'hypora-math-render'
+    dom.appendChild(renderHost)
+
+    const render = (value: string): void => {
+      const token = ++renderToken
+      void renderMathHtml(value, false).then((html) => {
+        if (destroyed || token !== renderToken || editing) return
+        renderHost.innerHTML = html
+      })
+    }
+
+    const stop = (event: Event): void => event.stopPropagation()
+
+    const cleanupInput = (): void => {
+      if (input) {
+        input.remove()
+        input = null
+      }
+    }
+
+    const finish = (): void => {
+      if (!editing || finished) return
+      finished = true
+      const next = input ? input.value : currentNode.attrs.value
+      const previousValue = currentNode.attrs.value
+      cleanupInput()
+      editing = false
+      renderHost.style.display = ''
+      if (next !== previousValue) {
+        const pos = typeof getPos === 'function' ? getPos() : undefined
+        if (typeof pos === 'number') {
+          const tr = view.state.tr.setNodeMarkup(pos, undefined, { ...currentNode.attrs, value: next })
+          tr.setSelection(TextSelection.near(tr.doc.resolve(pos + currentNode.nodeSize)))
+          view.dispatch(tr)
+        }
+      } else {
+        render(previousValue)
+      }
+      view.focus()
+    }
+
+    const cancel = (): void => {
+      if (!editing || finished) return
+      finished = true
+      cleanupInput()
+      editing = false
+      renderHost.style.display = ''
+      render(currentNode.attrs.value)
+      view.focus()
+    }
+
+    const beginEditing = (): void => {
+      if (editing) return
+      editing = true
+      finished = false
+      renderToken += 1
+      renderHost.style.display = 'none'
+      const el = document.createElement('input')
+      el.type = 'text'
+      el.className = 'hypora-math-input'
+      el.value = typeof currentNode.attrs.value === 'string' ? currentNode.attrs.value : ''
+      input = el
+      el.addEventListener('keydown', (event) => {
+        event.stopPropagation()
+        if (event.isComposing) return
+        if (event.key === 'Enter') {
+          event.preventDefault()
+          finish()
+        } else if (event.key === 'Escape') {
+          event.preventDefault()
+          cancel()
+        }
+      })
+      el.addEventListener('mousedown', stop)
+      el.addEventListener('click', stop)
+      el.addEventListener('blur', () => {
+        finish()
+      })
+      dom.appendChild(el)
+      el.focus()
+      el.select()
+    }
+
+    const activate = (event: MouseEvent): void => {
+      if (editing) return
+      event.preventDefault()
+      event.stopPropagation()
+      const pos = typeof getPos === 'function' ? getPos() : undefined
+      if (typeof pos === 'number') {
+        const tr = view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos))
+        view.dispatch(tr)
+      }
+      beginEditing()
+    }
+    dom.addEventListener('mousedown', activate)
+
+    render(typeof currentNode.attrs.value === 'string' ? currentNode.attrs.value : '')
+
+    return {
+      dom,
+      selectNode: beginEditing,
+      deselectNode: () => {
+        if (editing) finish()
+      },
+      update: (updatedNode) => {
+        if (updatedNode.type !== currentNode.type) return false
+        currentNode = updatedNode
+        if (!editing) {
+          render(typeof currentNode.attrs.value === 'string' ? currentNode.attrs.value : '')
+        }
+        return true
+      },
+      ignoreMutation: () => true,
+      destroy: () => {
+        destroyed = true
+        dom.removeEventListener('mousedown', activate)
+        cleanupInput()
+      },
+    }
+  })
+}
+
+function createBlockMathView() {
+  return $view(mathBlockSchema.node, () => (node, view, getPos) => {
+    let currentNode = node
+    let destroyed = false
+    let renderToken = 0
+    let editing = false
+    let finished = false
+    let textarea: HTMLTextAreaElement | null = null
+
+    const dom = document.createElement('div')
+    dom.className = 'hypora-math-block'
+    dom.contentEditable = 'false'
+    const renderHost = document.createElement('div')
+    renderHost.className = 'hypora-math-render'
+    dom.appendChild(renderHost)
+
+    const render = (value: string): void => {
+      const token = ++renderToken
+      void renderMathHtml(value, true).then((html) => {
+        if (destroyed || token !== renderToken || editing) return
+        renderHost.innerHTML = html
+      })
+    }
+
+    const stop = (event: Event): void => event.stopPropagation()
+
+    const cleanupTextarea = (): void => {
+      if (textarea) {
+        textarea.remove()
+        textarea = null
+      }
+    }
+
+    const finish = (): void => {
+      if (!editing || finished) return
+      finished = true
+      const next = textarea ? textarea.value : currentNode.attrs.value
+      const previousValue = currentNode.attrs.value
+      cleanupTextarea()
+      editing = false
+      renderHost.style.display = ''
+      if (next !== previousValue) {
+        const pos = typeof getPos === 'function' ? getPos() : undefined
+        if (typeof pos === 'number') {
+          const tr = view.state.tr.setNodeMarkup(pos, undefined, { ...currentNode.attrs, value: next })
+          tr.setSelection(TextSelection.near(tr.doc.resolve(pos + currentNode.nodeSize)))
+          view.dispatch(tr)
+        }
+      } else {
+        render(previousValue)
+      }
+      view.focus()
+    }
+
+    const cancel = (): void => {
+      if (!editing || finished) return
+      finished = true
+      cleanupTextarea()
+      editing = false
+      renderHost.style.display = ''
+      render(currentNode.attrs.value)
+      view.focus()
+    }
+
+    const beginEditing = (): void => {
+      if (editing) return
+      editing = true
+      finished = false
+      renderToken += 1
+      renderHost.style.display = 'none'
+      const el = document.createElement('textarea')
+      el.className = 'hypora-math-textarea'
+      el.value = typeof currentNode.attrs.value === 'string' ? currentNode.attrs.value : ''
+      textarea = el
+      el.addEventListener('keydown', (event) => {
+        event.stopPropagation()
+        if (event.isComposing) return
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          cancel()
+        } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+          event.preventDefault()
+          finish()
+        }
+      })
+      el.addEventListener('mousedown', stop)
+      el.addEventListener('click', stop)
+      el.addEventListener('blur', () => {
+        finish()
+      })
+      dom.appendChild(el)
+      el.focus()
+      el.select()
+    }
+
+    const activate = (event: MouseEvent): void => {
+      if (editing) return
+      event.preventDefault()
+      event.stopPropagation()
+      const pos = typeof getPos === 'function' ? getPos() : undefined
+      if (typeof pos === 'number') {
+        const tr = view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos))
+        view.dispatch(tr)
+      }
+      beginEditing()
+    }
+    dom.addEventListener('mousedown', activate)
+
+    render(typeof currentNode.attrs.value === 'string' ? currentNode.attrs.value : '')
+
+    return {
+      dom,
+      selectNode: beginEditing,
+      deselectNode: () => {
+        if (editing) finish()
+      },
+      update: (updatedNode) => {
+        if (updatedNode.type !== currentNode.type) return false
+        currentNode = updatedNode
+        if (!editing) {
+          render(typeof currentNode.attrs.value === 'string' ? currentNode.attrs.value : '')
+        }
+        return true
+      },
+      ignoreMutation: () => true,
+      destroy: () => {
+        destroyed = true
+        dom.removeEventListener('mousedown', activate)
+        cleanupTextarea()
+      },
+    }
+  })
+}
+
+export function createMathNodeViews(): MilkdownPlugin[] {
+  return [createInlineMathView(), createBlockMathView()] as unknown as MilkdownPlugin[]
+}
