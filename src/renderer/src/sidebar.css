@@ -1,0 +1,40 @@
+.sidebar-tabs {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: stretch;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--hypora-border);
+  background: var(--hypora-surface);
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans GB',
+    'Noto Sans CJK SC', sans-serif;
+}
+
+.sidebar-tab {
+  flex: 1 1 0;
+  padding: 8px 12px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--hypora-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  text-align: center;
+}
+
+.sidebar-tab:hover {
+  background: var(--hypora-surface-hover);
+  color: var(--hypora-fg);
+}
+
+.sidebar-tab[aria-selected='true'] {
+  border-bottom-color: var(--hypora-accent);
+  color: var(--hypora-accent);
+  font-weight: 600;
+}
+
+.sidebar-tab:focus-visible {
+  outline: 2px solid var(--hypora-accent);
+  outline-offset: -2px;
+}

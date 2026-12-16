@@ -10,19 +10,6 @@
     'Noto Sans CJK SC', sans-serif;
 }
 
-.vault-sidebar + .outline-sidebar {
-  flex: 0 1 auto;
-  max-height: 50%;
-  border-top: 1px solid var(--hypora-border);
-}
-
-.outline-title {
-  padding: 4px 12px 8px;
-  color: var(--hypora-muted);
-  font-size: 12px;
-  font-weight: 600;
-}
-
 .outline-list {
   margin: 0;
   padding: 0;

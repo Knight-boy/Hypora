@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { InsertTableDialog } from './editor/InsertTableDialog'
 import { MarkdownEditor, type MarkdownEditorHandle } from './editor/MarkdownEditor'
 import { Outline } from './outline/Outline'
 import { SourceEditor, type SourceEditorHandle } from './source/SourceEditor'
+import './sidebar.css'
 import { useDocument } from './useDocument'
 import { VaultTree } from './vault/VaultTree'
 import { WelcomePage } from './welcome/WelcomePage'
@@ -151,6 +152,17 @@ function App(): React.JSX.Element {
   const doc = useDocument()
   const { state, editorRef } = doc
   const sourceRef = useRef<SourceEditorHandle>(null)
+  const [sidebarTab, setSidebarTab] = useState<'files' | 'outline'>('files')
+  const hasFiles = doc.vault !== null
+  const hasOutline = state.kind === 'doc'
+  const activeSidebarTab: 'files' | 'outline' =
+    sidebarTab === 'files'
+      ? hasFiles
+        ? 'files'
+        : 'outline'
+      : hasOutline
+        ? 'outline'
+        : 'files'
 
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)')
@@ -280,7 +292,31 @@ function App(): React.JSX.Element {
       <div className="workspace" style={workspaceStyle}>
         {doc.sidebarVisible && (doc.vault !== null || state.kind === 'doc') && (
           <div className="left-sidebar" style={leftSidebarStyle}>
-            {doc.vault !== null && (
+            <div className="sidebar-tabs" role="tablist" aria-label="侧边栏">
+              {hasFiles && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeSidebarTab === 'files'}
+                  className="sidebar-tab"
+                  onClick={() => setSidebarTab('files')}
+                >
+                  文件
+                </button>
+              )}
+              {hasOutline && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeSidebarTab === 'outline'}
+                  className="sidebar-tab"
+                  onClick={() => setSidebarTab('outline')}
+                >
+                  大纲
+                </button>
+              )}
+            </div>
+            {activeSidebarTab === 'files' && doc.vault !== null && (
               <aside className="vault-sidebar">
                 <VaultTree
                   tree={doc.vault.entries}
@@ -289,7 +325,9 @@ function App(): React.JSX.Element {
                 />
               </aside>
             )}
-            {state.kind === 'doc' && <Outline headings={doc.headings} onSelect={scrollToHeading} />}
+            {activeSidebarTab === 'outline' && state.kind === 'doc' && (
+              <Outline headings={doc.headings} onSelect={scrollToHeading} />
+            )}
           </div>
         )}
         <div className="main-column" style={mainColumnStyle}>

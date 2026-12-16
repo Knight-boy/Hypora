@@ -79,14 +79,14 @@ test('菜单与快捷键可隐藏和显示侧边栏', async () => {
   await page.getByText('笔记一.md').click()
   await expect(page.locator('.left-sidebar')).toBeVisible()
   await expect(page.locator('.vault-sidebar')).toBeVisible()
-  await expect(page.locator('#outline')).toBeVisible()
+  await expect(page.locator('.sidebar-tabs')).toBeVisible()
 
   await app.evaluate(({ Menu }) => {
     Menu.getApplicationMenu()?.getMenuItemById('toggle-sidebar')?.click()
   })
   await expect(page.locator('.left-sidebar')).toHaveCount(0)
   await expect(page.locator('.vault-sidebar')).toHaveCount(0)
-  await expect(page.locator('#outline')).toHaveCount(0)
+  await expect(page.locator('.sidebar-tabs')).toHaveCount(0)
   await expect(page.locator('#app .ProseMirror')).toBeVisible()
   await expect
     .poll(() => page.evaluate(() => window.hypora.getSettings().then((settings) => settings.sidebarVisible)))
@@ -97,6 +97,8 @@ test('菜单与快捷键可隐藏和显示侧边栏', async () => {
   await page.keyboard.press('Control+Shift+L')
   await expect(page.locator('.left-sidebar')).toBeVisible()
   await expect(page.locator('.vault-sidebar')).toBeVisible()
+  await expect(page.locator('.sidebar-tabs')).toBeVisible()
+  await page.locator('.sidebar-tabs').getByRole('tab', { name: '大纲' }).click()
   await expect(page.locator('#outline')).toBeVisible()
   await expect
     .poll(() => page.evaluate(() => window.hypora.getSettings().then((settings) => settings.sidebarVisible)))

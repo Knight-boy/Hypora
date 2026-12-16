@@ -19,7 +19,6 @@ export function Outline({ headings, onSelect }: OutlineProps): React.JSX.Element
 
   return (
     <aside id="outline" className="outline-sidebar" aria-label="大纲">
-      <div className="outline-title">大纲</div>
       {items.length === 0 ? (
         <div className="outline-empty">暂无标题</div>
       ) : (
