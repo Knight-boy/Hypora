@@ -166,3 +166,29 @@
   background: #fff3a3;
   color: inherit;
 }
+
+.markdown-editor .ProseMirror u {
+  text-decoration: underline;
+}
+
+.markdown-editor .ProseMirror sub,
+.markdown-editor .ProseMirror sup {
+  font-size: 0.75em;
+  line-height: 0;
+}
+
+.markdown-editor .ProseMirror kbd {
+  padding: 0.1em 0.4em;
+  border: 1px solid #d0d7de;
+  border-radius: 4px;
+  background: #f6f8fa;
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 0.85em;
+}
+
+.markdown-editor .ProseMirror mark[data-type='html-mark'] {
+  padding: 0 1px;
+  border-radius: 2px;
+  background: #fff3a3;
+  color: inherit;
+}

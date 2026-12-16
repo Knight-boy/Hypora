@@ -16,6 +16,7 @@ import {
 } from '../../../shared/images'
 import { imageDisplayFor } from './imageDisplay'
 import { highlightInputRule, highlightSchema, remarkHighlightPlugin } from './plugins/highlight'
+import { htmlBrSchema, htmlTagMarks, remarkInlineHtmlPlugin } from './plugins/htmlTags'
 import '@milkdown/kit/prose/view/style/prosemirror.css'
 import '@milkdown/kit/prose/tables/style/tables.css'
 import '@milkdown/kit/prose/gapcursor/style/gapcursor.css'
@@ -321,6 +322,9 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         .use(highlightSchema)
         .use(highlightInputRule)
         .use(remarkHighlightPlugin)
+        .use(htmlTagMarks)
+        .use(htmlBrSchema)
+        .use(remarkInlineHtmlPlugin)
         .use(history)
         .use(cursor)
         .use(listener)
