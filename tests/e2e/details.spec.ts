@@ -1,0 +1,35 @@
+import { readFileSync } from 'node:fs'
+import { expect, test } from '@playwright/test'
+import { copyFixture, launchApp } from './helpers'
+
+test('打开含 details 的文件时渲染折叠块，修改后写回规范形式', async () => {
+  const filePath = await copyFixture('details.md')
+  const app = await launchApp(filePath)
+  const page = await app.firstWindow()
+  const editor = page.locator('#app .ProseMirror')
+  const details = editor.locator('details')
+  await expect(details).toBeVisible()
+  await expect(details.locator('summary')).toHaveText('点击展开')
+  await expect(details).toContainText('折叠的内容')
+  await expect(editor.locator('p').filter({ hasText: '后面的正文' })).toBeVisible()
+
+  await editor.locator('p').filter({ hasText: '后面的正文' }).click()
+  await page.keyboard.press('End')
+  await page.keyboard.type('改动')
+  await page.keyboard.press('Control+S')
+  await expect.poll(() => readFileSync(filePath, 'utf8')).toContain('后面的正文改动')
+  const saved = readFileSync(filePath, 'utf8')
+  expect(saved).toContain('<details>\n<summary>点击展开</summary>')
+  expect(saved).toContain('折叠的内容')
+  const open = saved.indexOf('<details>')
+  const summary = saved.indexOf('<summary>点击展开</summary>')
+  const body = saved.indexOf('折叠的内容')
+  const close = saved.indexOf('</details>')
+  const after = saved.indexOf('后面的正文改动')
+  expect(open).toBeGreaterThanOrEqual(0)
+  expect(open).toBeLessThan(summary)
+  expect(summary).toBeLessThan(body)
+  expect(body).toBeLessThan(close)
+  expect(close).toBeLessThan(after)
+  await app.close()
+})

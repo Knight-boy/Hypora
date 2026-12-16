@@ -192,3 +192,16 @@
   background: #fff3a3;
   color: inherit;
 }
+
+.markdown-editor .ProseMirror details {
+  margin: 0 0 1em;
+  padding: 8px 14px;
+  border: 1px solid #d0d7de;
+  border-radius: 6px;
+  background: #fafbfc;
+}
+
+.markdown-editor .ProseMirror details summary {
+  cursor: pointer;
+  font-weight: 600;
+}

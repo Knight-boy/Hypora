@@ -16,6 +16,7 @@ import {
 } from '../../../shared/images'
 import { imageDisplayFor } from './imageDisplay'
 import { highlightInputRule, highlightSchema, remarkHighlightPlugin } from './plugins/highlight'
+import { htmlDetailsSchema, htmlSummarySchema, remarkDetailsPlugin } from './plugins/details'
 import { htmlBrSchema, htmlTagMarks, remarkInlineHtmlPlugin } from './plugins/htmlTags'
 import '@milkdown/kit/prose/view/style/prosemirror.css'
 import '@milkdown/kit/prose/tables/style/tables.css'
@@ -325,6 +326,9 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         .use(htmlTagMarks)
         .use(htmlBrSchema)
         .use(remarkInlineHtmlPlugin)
+        .use(htmlSummarySchema)
+        .use(htmlDetailsSchema)
+        .use(remarkDetailsPlugin)
         .use(history)
         .use(cursor)
         .use(listener)
