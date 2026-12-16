@@ -1,3 +1,4 @@
+import { sanitizeLinkHref } from '@milkdown/kit/preset/commonmark'
 import rehypeStringify from 'rehype-stringify'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
@@ -22,6 +23,7 @@ type MdastNode = {
   value?: string
   lang?: string | null
   url?: string
+  identifier?: string
   alt?: string | null
   title?: string | null
   children?: MdastNode[]
@@ -87,6 +89,21 @@ export async function renderExportBody(markdown: string, assets: ExportAssets): 
 
   let mermaidSeq = 0
 
+  const definitions = new Map<string, string>()
+  const collectDefinitions = (node: MdastNode): void => {
+    if (
+      node.type === 'definition' &&
+      typeof node.identifier === 'string' &&
+      typeof node.url === 'string'
+    ) {
+      definitions.set(node.identifier, node.url)
+    }
+    if (Array.isArray(node.children)) {
+      for (const child of node.children) collectDefinitions(child)
+    }
+  }
+  collectDefinitions(tree)
+
   const convertNode = async (node: MdastNode): Promise<MdastNode | null> => {
     if (node.type === 'code') {
       const lang = (node.lang ?? '').trim().toLowerCase()
@@ -112,8 +129,13 @@ export async function renderExportBody(markdown: string, assets: ExportAssets): 
         value: displayMode ? `<div class="math-block">${html}</div>` : `<span class="math-inline">${html}</span>`,
       }
     }
-    if (node.type === 'image') {
-      const src = typeof node.url === 'string' ? node.url : ''
+    if (node.type === 'image' || node.type === 'imageReference') {
+      const src =
+        node.type === 'image'
+          ? typeof node.url === 'string'
+            ? node.url
+            : ''
+          : (definitions.get(typeof node.identifier === 'string' ? node.identifier : '') ?? '')
       const alt = typeof node.alt === 'string' ? node.alt : ''
       const title = typeof node.title === 'string' ? node.title : ''
       const dataUrl = src === '' ? null : await assets.resolveImage(src, alt)
@@ -143,6 +165,16 @@ export async function renderExportBody(markdown: string, assets: ExportAssets): 
     node.children = next
   }
   await transformChildren(tree)
+
+  const sanitizeLinks = (node: MdastNode): void => {
+    if ((node.type === 'link' || node.type === 'definition') && typeof node.url === 'string') {
+      node.url = sanitizeLinkHref(node.url)
+    }
+    if (Array.isArray(node.children)) {
+      for (const child of node.children) sanitizeLinks(child)
+    }
+  }
+  sanitizeLinks(tree)
 
   const handlers: Record<string, Handler> = {
     export_raw_html: (_state, node) => ({ type: 'raw', value: String(node.value ?? '') }),

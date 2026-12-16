@@ -100,3 +100,20 @@ test('独立 HTML 文档：标题转义、样式内嵌与打印分页规则', ()
   expect(html).toContain('@page')
   expect(escapeHtml(`<a href="x">&'`)).toBe('&lt;a href=&quot;x&quot;&gt;&amp;&#39;')
 })
+
+test('导出正文：危险链接协议被清除，安全链接保留', async () => {
+  const html = await renderExportBody(
+    '[a](javascript:alert(1)) [b](vbscript:msgbox(1)) [c](data:text/html,x) [r][ref] [d](https://example.com) [e](mailto:a@b.c)\n\n[ref]: javascript:alert(2)\n',
+    stubAssets,
+  )
+  expect(html).not.toMatch(/javascript:|vbscript:|data:text\/html/i)
+  expect(html).toContain('href="https://example.com"')
+  expect(html).toContain('href="mailto:a@b.c"')
+  expect(html).toContain('r')
+})
+
+test('导出正文：引用式图片同样内嵌为 data URL', async () => {
+  const html = await renderExportBody('![图][pic]\n\n[pic]: assets/a.png\n', stubAssets)
+  expect(html).toContain('<img src="data:image/png;base64,AAAA" alt="图"')
+  expect(html).not.toContain('src="assets/a.png"')
+})
