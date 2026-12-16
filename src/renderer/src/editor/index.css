@@ -205,3 +205,29 @@
   cursor: pointer;
   font-weight: 600;
 }
+
+.markdown-editor .ProseMirror sup.hypora-footnote-ref {
+  padding: 0 1px;
+  color: #0969da;
+  font-size: 0.75em;
+  vertical-align: super;
+  cursor: default;
+}
+
+.markdown-editor .ProseMirror dl[data-type='footnote_definition'] {
+  margin: 1.4em 0 0;
+  padding-top: 0.6em;
+  border-top: 1px solid #e5e7eb;
+  color: #57606a;
+  font-size: 0.9em;
+}
+
+.markdown-editor .ProseMirror dl[data-type='footnote_definition'] dt {
+  float: left;
+  margin-right: 0.5em;
+  font-weight: 600;
+}
+
+.markdown-editor .ProseMirror dl[data-type='footnote_definition'] dd {
+  margin: 0 0 0.4em;
+}

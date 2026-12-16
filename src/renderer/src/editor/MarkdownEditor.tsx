@@ -17,6 +17,7 @@ import {
 import { imageDisplayFor } from './imageDisplay'
 import { highlightInputRule, highlightSchema, remarkHighlightPlugin } from './plugins/highlight'
 import { htmlDetailsSchema, htmlSummarySchema, remarkDetailsPlugin } from './plugins/details'
+import { createFootnotePlugins } from './plugins/footnotes'
 import { htmlBrSchema, htmlTagMarks, remarkInlineHtmlPlugin } from './plugins/htmlTags'
 import '@milkdown/kit/prose/view/style/prosemirror.css'
 import '@milkdown/kit/prose/tables/style/tables.css'
@@ -208,6 +209,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     const editorRef = useRef<Editor | null>(null)
     const documentPathRef = useRef(documentPath)
     const imageRefreshersRef = useRef<Set<() => void>>(new Set())
+    const footnoteRefreshersRef = useRef<Set<() => void>>(new Set())
 
     onChangeRef.current = onChange
     documentPathRef.current = documentPath
@@ -329,6 +331,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         .use(htmlSummarySchema)
         .use(htmlDetailsSchema)
         .use(remarkDetailsPlugin)
+        .use(createFootnotePlugins({ refreshers: footnoteRefreshersRef.current }))
         .use(history)
         .use(cursor)
         .use(listener)
