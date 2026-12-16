@@ -35,6 +35,7 @@ import { createCodeBlockPlugins } from './plugins/codeBlock'
 import { htmlDetailsSchema, htmlSummarySchema, remarkDetailsPlugin } from './plugins/details'
 import { createFootnotePlugins } from './plugins/footnotes'
 import { htmlBrSchema, htmlTagMarks, remarkInlineHtmlPlugin } from './plugins/htmlTags'
+import { imageInputRule } from './plugins/image'
 import {
   createRawHtmlNodeViews,
   htmlBlockSchema,
@@ -370,6 +371,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         })
         .use(commonmark)
         .use(gfm)
+        .use(imageInputRule)
         .use(remarkMathPlugin)
         .use(mathInlineSchema)
         .use(mathBlockSchema)

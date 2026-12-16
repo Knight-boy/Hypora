@@ -1,4 +1,4 @@
-import { promises as fs } from 'node:fs'
+import { promises as fs, readFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { expect, test } from '@playwright/test'
 import { copyFixture, launchApp, tmpDir } from './helpers'
@@ -241,5 +241,49 @@ test('保存后以主进程实际写入内容为准，未迁移的引用不会�
   expect(md).toContain('](pending-assets/missing.png)')
   expect(md).not.toContain('](assets/missing.png)')
   expect(md).toBe(disk)
+  await app.close()
+})
+
+test('输入 Markdown 图片语法 ![alt](src) 后渲染为图片并写回 Markdown', async () => {
+  const file = await copyFixture('basic.md')
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+    'base64',
+  )
+  await fs.mkdir(path.join(path.dirname(file), 'assets'), { recursive: true })
+  await fs.writeFile(path.join(path.dirname(file), 'assets', 'p.png'), png)
+  const app = await launchApp(file)
+  const page = await app.firstWindow()
+  const editor = page.locator('#app .ProseMirror')
+  await expect(editor).toBeVisible()
+  await editor.click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('![图](assets/p.png)')
+  const img = page.locator('#app img:not(.ProseMirror-separator)')
+  await expect(img).toBeVisible()
+  await expect(img).toHaveAttribute('src', /^hypora-file:/)
+  expect(await img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0)
+  let markdown = await page.evaluate(() => (window as any).__editor.getMarkdown() as string)
+  expect(markdown).toContain('![图](assets/p.png)')
+  expect(markdown).not.toContain('!\\[')
+
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('![标题图](assets/p.png "说明")')
+  await expect(editor.locator('.hypora-image-node')).toHaveCount(2)
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('![](assets/p.png)')
+  await expect(editor.locator('.hypora-image-node')).toHaveCount(3)
+  markdown = await page.evaluate(() => (window as any).__editor.getMarkdown() as string)
+  expect(markdown).toContain('![图](assets/p.png)')
+  expect(markdown).toContain('![标题图](assets/p.png "说明")')
+  expect(markdown).toContain('![](assets/p.png)')
+
+  await page.keyboard.press('Control+S')
+  await expect.poll(() => readFileSync(file, 'utf8')).toContain('![图](assets/p.png)')
+  const saved = readFileSync(file, 'utf8')
+  expect(saved).toContain('![标题图](assets/p.png "说明")')
+  expect(saved).toContain('![](assets/p.png)')
+  expect(saved).not.toContain('!\\[')
   await app.close()
 })
