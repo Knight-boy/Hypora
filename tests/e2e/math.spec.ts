@@ -76,6 +76,92 @@ test('输入 $...$ 与 $$...$$ 后立即渲染为公式', async () => {
   await app.close()
 })
 
+test('输入带空格的 $...$、\\(...\\) 与多行 $$ / \\[...\\] 块级公式时立即渲染', async () => {
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await expect(page.locator('#app')).toBeVisible()
+  await page.keyboard.press('Control+N')
+  const editor = page.locator('#app .ProseMirror')
+  await expect(editor).toBeVisible()
+  const markdownOf = (): Promise<string> =>
+    page.evaluate(() => (window as any).__editor.getMarkdown() as string)
+  await editor.click()
+
+  await page.keyboard.type('先输入 $ a + b $ 结束')
+  await expect(editor.locator('.hypora-math-inline .katex')).toHaveCount(1)
+  expect(await markdownOf()).toContain('$a + b$')
+
+  await page.keyboard.press('Control+End')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('\\(x^2\\)')
+  await expect(editor.locator('.hypora-math-inline .katex')).toHaveCount(2)
+  expect(await markdownOf()).toContain('$x^2$')
+
+  await page.keyboard.press('Control+End')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('$$')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('E = mc^2')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('$$')
+  await expect(editor.locator('.hypora-math-block .katex-display')).toHaveCount(1)
+  expect(await markdownOf()).toContain('$$\nE = mc^2\n$$')
+  await page.keyboard.type('后文')
+  await expect(editor).toContainText('后文')
+  expect(await markdownOf()).toContain('$$\nE = mc^2\n$$\n\n后文')
+
+  await page.keyboard.press('Control+End')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('\\[')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('a^2 + b^2 = c^2')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('\\]')
+  await expect(editor.locator('.hypora-math-block .katex-display')).toHaveCount(2)
+  expect(await markdownOf()).toContain('$$\na^2 + b^2 = c^2\n$$')
+  await app.close()
+})
+
+test('粘贴行内与块级公式后立即渲染', async () => {
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await expect(page.locator('#app')).toBeVisible()
+  await page.keyboard.press('Control+N')
+  const editor = page.locator('#app .ProseMirror')
+  await expect(editor).toBeVisible()
+  const markdownOf = (): Promise<string> =>
+    page.evaluate(() => (window as any).__editor.getMarkdown() as string)
+  const paste = async (text: string): Promise<void> => {
+    await app.evaluate(({ clipboard }, value) => clipboard.writeText(value), text)
+    await page.keyboard.press('Control+V')
+  }
+
+  await editor.click()
+  await paste('前文 $x^2$ 后文')
+  await expect(editor.locator('.hypora-math-inline .katex')).toHaveCount(1)
+  await expect(editor).toContainText('前文')
+  await expect(editor).toContainText('后文')
+  expect(await markdownOf()).toContain('$x^2$')
+
+  await page.keyboard.press('Control+End')
+  await page.keyboard.press('Enter')
+  await paste('$$\nE = mc^2\n$$')
+  await expect(editor.locator('.hypora-math-block .katex-display')).toHaveCount(1)
+  expect(await markdownOf()).toContain('$$\nE = mc^2\n$$')
+
+  await page.keyboard.press('Control+End')
+  await page.keyboard.press('Enter')
+  await paste('\\[a^2 + b^2 = c^2\\]')
+  await expect(editor.locator('.hypora-math-block .katex-display')).toHaveCount(2)
+
+  await page.keyboard.press('Control+End')
+  await page.keyboard.press('Enter')
+  await paste('其中 \\(c\\) 是光速')
+  await expect(editor.locator('.hypora-math-inline .katex')).toHaveCount(2)
+  expect(await markdownOf()).toContain('$c$')
+  await app.close()
+})
+
 test('用方向键经过行内公式不会打开源码输入框', async () => {
   const filePath = await copyFixture('math.md')
   const app = await launchApp(filePath)

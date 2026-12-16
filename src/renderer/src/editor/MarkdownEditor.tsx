@@ -19,10 +19,15 @@ import { imageDisplayFor } from './imageDisplay'
 import { highlightInputRule, highlightSchema, remarkHighlightPlugin } from './plugins/highlight'
 import {
   createMathNodeViews,
+  latexBlockCloseInputRule,
+  latexBlockInputRule,
+  latexInlineInputRule,
+  mathBlockCloseInputRule,
   mathBlockInputRule,
   mathBlockSchema,
   mathInlineInputRule,
   mathInlineSchema,
+  mathPastePlugin,
   remarkMathPlugin,
 } from './plugins/math'
 import { createCodeBlockPlugins } from './plugins/codeBlock'
@@ -357,7 +362,12 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         .use(mathInlineSchema)
         .use(mathBlockSchema)
         .use(mathInlineInputRule)
+        .use(latexInlineInputRule)
         .use(mathBlockInputRule)
+        .use(latexBlockInputRule)
+        .use(mathBlockCloseInputRule)
+        .use(latexBlockCloseInputRule)
+        .use(mathPastePlugin)
         .use(createMathNodeViews())
         .use(highlightSchema)
         .use(highlightInputRule)
