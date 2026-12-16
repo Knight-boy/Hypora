@@ -159,3 +159,10 @@
   pointer-events: none;
   content: attr(data-placeholder);
 }
+
+.markdown-editor .ProseMirror mark[data-type='highlight'] {
+  padding: 0 1px;
+  border-radius: 2px;
+  background: #fff3a3;
+  color: inherit;
+}

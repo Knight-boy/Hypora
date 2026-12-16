@@ -15,8 +15,12 @@
   },
   "dependencies": {
     "@milkdown/kit": "^7.25.0",
+    "micromark-util-chunked": "^2.0.1",
+    "micromark-util-classify-character": "^2.0.1",
+    "micromark-util-resolve-all": "^2.0.1",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "unist-util-visit": "^5.2.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",
@@ -26,8 +30,13 @@
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.7.0",
     "electron-vite": "^6.0.0",
+    "micromark-util-types": "^2.0.3",
     "playwright": "^1.66.0",
+    "remark-gfm": "^4.0.1",
+    "remark-parse": "^11.0.0",
+    "remark-stringify": "^11.0.0",
     "typescript": "^5.9.3",
+    "unified": "^11.0.5",
     "vite": "^8.4.4",
     "vitest": "^5.1.2"
   }
