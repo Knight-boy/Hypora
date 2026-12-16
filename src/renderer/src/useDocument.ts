@@ -4,6 +4,7 @@ import type { ExternalChange, MenuAction, VaultListing } from '../../shared/ipc'
 import { rewritePendingImageRefs } from '../../shared/images'
 import { addRecentDocument, type Settings } from '../../shared/settings'
 import type { MarkdownEditorHandle } from './editor/MarkdownEditor'
+import { extractHeadings, type Heading } from './outline/extractHeadings'
 import {
   documentReducer,
   documentTitle,
@@ -20,6 +21,7 @@ export type UseDocument = {
   openError: string | null
   recentDocuments: string[]
   vault: VaultListing | null
+  headings: Heading[]
   editorSession: EditorSession
   notice: string | null
   externalChange: ExternalChange | null
@@ -67,6 +69,7 @@ export function useDocument(): UseDocument {
   const [openError, setOpenError] = useState<string | null>(null)
   const [recentDocuments, setRecentDocuments] = useState<string[]>([])
   const [vault, setVault] = useState<VaultListing | null>(null)
+  const [headings, setHeadings] = useState<Heading[]>([])
   const [editorSession, setEditorSession] = useState<EditorSession>({ key: 0, markdown: '' })
   const [notice, setNotice] = useState<string | null>(null)
   const [externalChange, setExternalChange] = useState<ExternalChange | null>(null)
@@ -106,6 +109,8 @@ export function useDocument(): UseDocument {
     const key = nextEditorKeyRef.current
     nextEditorKeyRef.current += 1
     setEditorSession({ key, markdown })
+    // 编辑器创建前（以及创建期间）大纲直接取自即将挂载的 Markdown，避免等待首次变更通知。
+    setHeadings(extractHeadings(markdown))
   }, [])
 
   const showNotice = useCallback((message: string): void => {
@@ -291,6 +296,7 @@ export function useDocument(): UseDocument {
     const current = stateRef.current
     if (current.kind !== 'doc') return
     const markdown = editorRef.current?.getMarkdown() ?? ''
+    setHeadings(extractHeadings(markdown))
     if (markdown === savedMarkdownRef.current) return
     if (!current.dirty) dispatch({ type: 'edited' })
     scheduleAutosave()
@@ -489,6 +495,7 @@ export function useDocument(): UseDocument {
       setOpenError(null)
       setNotice(null)
       updateExternalChange(null)
+      setHeadings([])
       dispatch({ type: 'closed' })
     })()
   }, [clearAutosaveTimer, prepareToLeaveDocument, updateExternalChange])
@@ -599,6 +606,7 @@ export function useDocument(): UseDocument {
     openError,
     recentDocuments,
     vault,
+    headings,
     editorSession,
     notice,
     externalChange,

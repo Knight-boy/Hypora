@@ -25,6 +25,7 @@ export type MarkdownEditorHandle = {
   insertTable(): void
   insertImage(relativePath: string, alt?: string): void
   rewritePendingImageRefs(fileNames: ReadonlySet<string>): void
+  scrollToHeading(level: number, text: string, index: number): void
 }
 export type MarkdownEditorProps = {
   markdown: string // 初始内容
@@ -265,6 +266,33 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
               tr.setMeta('addToHistory', false)
               view.dispatch(tr)
             }
+          })
+        },
+        scrollToHeading: (level: number, text: string, index: number) => {
+          const editor = editorRef.current
+          if (!editor || editor.status !== EditorStatus.Created) return
+          editor.action((ctx) => {
+            const view = ctx.get(editorViewCtx)
+            const headingType = view.state.schema.nodes.heading
+            if (!headingType) return
+            const match = { textPos: null as number | null, levelPos: null as number | null }
+            let textCount = 0
+            let levelCount = 0
+            view.state.doc.descendants((node, pos) => {
+              if (node.type !== headingType) return true
+              if (Number(node.attrs.level) !== level) return true
+              if (node.textContent === text) {
+                if (textCount === index) match.textPos = pos
+                textCount += 1
+              }
+              if (levelCount === index) match.levelPos = pos
+              levelCount += 1
+              return false
+            })
+            const targetPos = match.textPos ?? match.levelPos
+            if (targetPos === null) return
+            const dom = view.nodeDOM(targetPos)
+            if (dom instanceof HTMLElement) dom.scrollIntoView({ block: 'start' })
           })
         },
       }),

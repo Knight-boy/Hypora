@@ -1,6 +1,7 @@
 import { useCallback } from 'react'
 import type { CSSProperties } from 'react'
 import { MarkdownEditor, type MarkdownEditorHandle } from './editor/MarkdownEditor'
+import { Outline } from './outline/Outline'
 import { useDocument } from './useDocument'
 import { VaultTree } from './vault/VaultTree'
 import { WelcomePage } from './welcome/WelcomePage'
@@ -110,6 +111,13 @@ function App(): React.JSX.Element {
     [editorRef],
   )
 
+  const scrollToHeading = useCallback(
+    (level: number, text: string, index: number) => {
+      editorRef.current?.scrollToHeading(level, text, index)
+    },
+    [editorRef],
+  )
+
   return (
     <div id="app" style={appStyle}>
       <div className="status-bar" style={statusBarStyle}>
@@ -200,6 +208,7 @@ function App(): React.JSX.Element {
             </div>
           )}
         </div>
+        {state.kind === 'doc' && <Outline headings={doc.headings} onSelect={scrollToHeading} />}
       </div>
     </div>
   )
