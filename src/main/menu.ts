@@ -35,6 +35,17 @@ export function installMenu(win: BrowserWindow): void {
         },
         { type: 'separator' },
         {
+          label: '导出为 HTML…',
+          id: 'export-html',
+          click: () => sendMenuAction(win, 'exportHtml'),
+        },
+        {
+          label: '导出为 PDF…',
+          id: 'export-pdf',
+          click: () => sendMenuAction(win, 'exportPdf'),
+        },
+        { type: 'separator' },
+        {
           label: '自动保存',
           id: 'toggle-autosave',
           type: 'checkbox',

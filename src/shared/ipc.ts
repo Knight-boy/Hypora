@@ -24,6 +24,14 @@ export type MenuAction =
   | 'fontSizeIncrease'
   | 'fontSizeDecrease'
   | 'fontSizeReset'
+  | 'exportHtml'
+  | 'exportPdf'
+
+export type ExportFormat = 'html' | 'pdf'
+export type ExportResult =
+  | { canceled: true }
+  | { ok: true; filePath: string }
+  | { ok: false; message: string }
 export type PickDocumentResult = { canceled: true } | { canceled: false; filePath: string }
 export type PickSavePathResult = { canceled: true } | { canceled: false; filePath: string }
 export type PickFolderResult =
@@ -50,4 +58,5 @@ export const IPC = {
   menu: 'app:menu',
   getSettings: 'settings:get',
   updateSettings: 'settings:update',
+  exportDocument: 'export:document',
 } as const

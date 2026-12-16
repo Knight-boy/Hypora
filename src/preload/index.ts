@@ -3,6 +3,8 @@ import type { IpcRendererEvent } from 'electron'
 import { IPC } from '../shared/ipc'
 import type { Settings } from '../shared/settings'
 import type {
+  ExportFormat,
+  ExportResult,
   ExternalChange,
   ImageSaveResult,
   LineEnding,
@@ -149,4 +151,11 @@ contextBridge.exposeInMainWorld('hypora', {
   getSettings: (): Promise<Settings> => ipcRenderer.invoke(IPC.getSettings),
   updateSettings: (patch: Partial<Settings>): Promise<Settings> =>
     ipcRenderer.invoke(IPC.updateSettings, patch),
+  exportDocument: (
+    format: ExportFormat,
+    html: string,
+    defaultName: string,
+    directory?: string,
+  ): Promise<ExportResult> =>
+    ipcRenderer.invoke(IPC.exportDocument, { format, html, defaultName, directory }),
 })

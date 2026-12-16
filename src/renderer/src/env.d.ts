@@ -2,6 +2,8 @@
 
 import type { Settings } from '../../shared/settings'
 import type {
+  ExportFormat,
+  ExportResult,
   ExternalChange,
   ImageSaveResult,
   LineEnding,
@@ -39,6 +41,12 @@ declare global {
       onMenu(callback: (action: MenuAction) => void): () => void
       getSettings(): Promise<Settings>
       updateSettings(patch: Partial<Settings>): Promise<Settings>
+      exportDocument(
+        format: ExportFormat,
+        html: string,
+        defaultName: string,
+        directory?: string,
+      ): Promise<ExportResult>
     }
   }
 }

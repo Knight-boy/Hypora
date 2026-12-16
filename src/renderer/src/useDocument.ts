@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import type { RefObject } from 'react'
-import type { ExternalChange, MenuAction, VaultListing } from '../../shared/ipc'
+import type { ExportFormat, ExternalChange, MenuAction, VaultListing } from '../../shared/ipc'
 import { rewritePendingImageRefs } from '../../shared/images'
 import {
   addRecentDocument,
@@ -572,6 +572,37 @@ export function useDocument(): UseDocument {
     [ensureSettingsLoaded],
   )
 
+  const exportDocument = useCallback(
+    async (format: ExportFormat): Promise<void> => {
+      const current = stateRef.current
+      if (current.kind !== 'doc') return
+      const markdown = editorRef.current?.getMarkdown() ?? ''
+      const filePath = current.filePath
+      const name = filePath ? (filePath.split(/[\\/]/).pop() ?? '') : ''
+      const title = filePath ? name.replace(/\.md$/i, '') : '未命名'
+      const defaultName = `${title}.${format}`
+      const directory =
+        filePath && /[\\/]/.test(filePath) ? filePath.replace(/[\\/][^\\/]*$/, '') : undefined
+      try {
+        const { buildExportDocument } = await import('./export/buildExportDocument')
+        const html = await buildExportDocument({
+          markdown,
+          title,
+          documentPath: filePath,
+          pendingAssetsDir: window.hypora.pendingAssetsDir,
+        })
+        const result = await window.hypora.exportDocument(format, html, defaultName, directory)
+        if ('canceled' in result) return
+        if (result.ok) showNotice(`已导出：${result.filePath}`)
+        else showNotice(`导出失败：${result.message}`)
+      } catch (error) {
+        console.error('[Hypora] 导出失败', error)
+        showNotice('导出失败')
+      }
+    },
+    [showNotice],
+  )
+
   const runMenuAction = useCallback(
     (action: MenuAction): void => {
       if (action === 'new') createNew()
@@ -586,8 +617,10 @@ export function useDocument(): UseDocument {
       else if (action === 'fontSizeIncrease') changeFontSize('increase')
       else if (action === 'fontSizeDecrease') changeFontSize('decrease')
       else if (action === 'fontSizeReset') changeFontSize('reset')
+      else if (action === 'exportHtml') void exportDocument('html')
+      else if (action === 'exportPdf') void exportDocument('pdf')
     },
-    [changeFontSize, changeTheme, createNew, openDialog, openFolder, save, toggleAutoSave],
+    [changeFontSize, changeTheme, createNew, exportDocument, openDialog, openFolder, save, toggleAutoSave],
   )
 
   useEffect(() => {

@@ -1,0 +1,98 @@
+import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { IPC, type ExportFormat, type ExportResult } from '../shared/ipc'
+
+export type ExportRequest = {
+  format: ExportFormat
+  html: string
+  defaultName: string
+  directory?: string
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+export function parseExportRequest(value: unknown): ExportRequest | null {
+  if (typeof value !== 'object' || value === null) return null
+  const record = value as Record<string, unknown>
+  const { format, html, defaultName, directory } = record
+  if (format !== 'html' && format !== 'pdf') return null
+  if (typeof html !== 'string') return null
+  if (typeof defaultName !== 'string' || defaultName.length === 0) return null
+  if (directory !== undefined && typeof directory !== 'string') return null
+  return { format, html, defaultName, directory }
+}
+
+function withExportExtension(name: string, format: ExportFormat): string {
+  const ext = `.${format}`
+  return name.toLowerCase().endsWith(ext) ? name : `${name}${ext}`
+}
+
+async function printPdf(html: string, filePath: string): Promise<ExportResult> {
+  const tempDir = await mkdtemp(join(app.getPath('temp'), 'hypora-export-'))
+  const tempFile = join(tempDir, 'export.html')
+  let win: BrowserWindow | null = null
+  try {
+    await writeFile(tempFile, html, 'utf8')
+    win = new BrowserWindow({
+      show: false,
+      width: 900,
+      height: 1200,
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        javascript: false,
+      },
+    })
+    await win.loadFile(tempFile)
+    const pdf = await win.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true })
+    await writeFile(filePath, pdf)
+    return { ok: true, filePath }
+  } catch (error) {
+    return { ok: false, message: errorMessage(error) }
+  } finally {
+    if (win && !win.isDestroyed()) win.destroy()
+    try {
+      await rm(tempDir, { recursive: true, force: true })
+    } catch {
+      // 忽略临时目录清理失败
+    }
+  }
+}
+
+export function registerExportIpc(): void {
+  ipcMain.handle(IPC.exportDocument, async (event, payload: unknown): Promise<ExportResult> => {
+    const request = parseExportRequest(payload)
+    if (request === null) return { ok: false, message: '无效的导出请求' }
+
+    const fileName = withExportExtension(request.defaultName, request.format)
+    const parent =
+      BrowserWindow.getFocusedWindow() ?? BrowserWindow.fromWebContents(event.sender) ?? undefined
+    const options = {
+      title: request.format === 'html' ? '导出为 HTML' : '导出为 PDF',
+      defaultPath: request.directory ? join(request.directory, fileName) : fileName,
+      filters: [
+        { name: request.format === 'html' ? 'HTML' : 'PDF', extensions: [request.format] },
+        { name: '所有文件', extensions: ['*'] },
+      ],
+    }
+    const dialogResult = parent
+      ? await dialog.showSaveDialog(parent, options)
+      : await dialog.showSaveDialog(options)
+    const filePath = dialogResult.filePath
+    if (dialogResult.canceled || !filePath) return { canceled: true }
+
+    if (request.format === 'html') {
+      try {
+        await writeFile(filePath, request.html, 'utf8')
+        return { ok: true, filePath }
+      } catch (error) {
+        return { ok: false, message: errorMessage(error) }
+      }
+    }
+    return printPdf(request.html, filePath)
+  })
+}

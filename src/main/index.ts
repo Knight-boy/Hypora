@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog } from 'electron'
 import { join } from 'node:path'
 import { registerDialogIpc } from './dialogs'
 import { registerDocumentIpc } from './documents'
+import { registerExportIpc } from './export'
 import { getPendingAssetsDir, registerImageIpc, registerImageScheme } from './images'
 import { installMenu } from './menu'
 import { registerSettingsIpc } from './settings'
@@ -63,6 +64,7 @@ app.whenReady().then(() => {
   registerImageIpc()
   registerSettingsIpc()
   registerVaultIpc()
+  registerExportIpc()
   createWindow()
 })
 
