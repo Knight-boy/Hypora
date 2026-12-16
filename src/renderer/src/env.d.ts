@@ -12,6 +12,10 @@ import type {
   PickFolderResult,
   PickSavePathResult,
   ReadDocumentResult,
+  RecoveryContent,
+  RecoveryDeletePayload,
+  RecoveryEntry,
+  RecoveryWritePayload,
   TextEncoding,
   VaultListing,
   WriteDocumentResult,
@@ -47,6 +51,11 @@ declare global {
         defaultName: string,
         directory?: string,
       ): Promise<ExportResult>
+      writeRecovery(payload: RecoveryWritePayload): Promise<boolean>
+      deleteRecovery(payload: RecoveryDeletePayload): Promise<void>
+      listRecoveries(): Promise<RecoveryEntry[]>
+      readRecovery(id: string): Promise<RecoveryContent | null>
+      discardRecovery(id: string): Promise<void>
     }
   }
 }

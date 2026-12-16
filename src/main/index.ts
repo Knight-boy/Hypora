@@ -5,6 +5,7 @@ import { registerDocumentIpc } from './documents'
 import { registerExportIpc } from './export'
 import { getPendingAssetsDir, registerImageIpc, registerImageScheme } from './images'
 import { installMenu } from './menu'
+import { registerRecoveryIpc } from './recovery'
 import { registerSettingsIpc } from './settings'
 import { registerVaultIpc } from './vault'
 
@@ -65,6 +66,7 @@ app.whenReady().then(() => {
   registerSettingsIpc()
   registerVaultIpc()
   registerExportIpc()
+  registerRecoveryIpc()
   createWindow()
 })
 

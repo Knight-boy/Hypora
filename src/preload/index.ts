@@ -13,6 +13,10 @@ import type {
   PickFolderResult,
   PickSavePathResult,
   ReadDocumentResult,
+  RecoveryContent,
+  RecoveryDeletePayload,
+  RecoveryEntry,
+  RecoveryWritePayload,
   TextEncoding,
   VaultListing,
   WriteDocumentResult,
@@ -158,4 +162,11 @@ contextBridge.exposeInMainWorld('hypora', {
     directory?: string,
   ): Promise<ExportResult> =>
     ipcRenderer.invoke(IPC.exportDocument, { format, html, defaultName, directory }),
+  writeRecovery: (payload: RecoveryWritePayload): Promise<boolean> =>
+    ipcRenderer.invoke(IPC.writeRecovery, payload),
+  deleteRecovery: (payload: RecoveryDeletePayload): Promise<void> =>
+    ipcRenderer.invoke(IPC.deleteRecovery, payload),
+  listRecoveries: (): Promise<RecoveryEntry[]> => ipcRenderer.invoke(IPC.listRecoveries),
+  readRecovery: (id: string): Promise<RecoveryContent | null> => ipcRenderer.invoke(IPC.readRecovery, id),
+  discardRecovery: (id: string): Promise<void> => ipcRenderer.invoke(IPC.discardRecovery, id),
 })

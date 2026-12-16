@@ -32,6 +32,28 @@ export type ExportResult =
   | { canceled: true }
   | { ok: true; filePath: string }
   | { ok: false; message: string }
+
+export type RecoveryKind = 'file' | 'untitled'
+export type RecoveryEntry = {
+  id: string
+  kind: RecoveryKind
+  filePath: string | null
+  title: string
+  encoding: TextEncoding
+  lineEnding: LineEnding
+  updatedAt: number
+}
+export type RecoveryContent = RecoveryEntry & { markdown: string }
+export type RecoveryWritePayload = {
+  kind: RecoveryKind
+  filePath: string | null
+  untitledId?: string
+  title: string
+  markdown: string
+  encoding: TextEncoding
+  lineEnding: LineEnding
+}
+export type RecoveryDeletePayload = { kind: RecoveryKind; filePath?: string | null; untitledId?: string }
 export type PickDocumentResult = { canceled: true } | { canceled: false; filePath: string }
 export type PickSavePathResult = { canceled: true } | { canceled: false; filePath: string }
 export type PickFolderResult =
@@ -59,4 +81,9 @@ export const IPC = {
   getSettings: 'settings:get',
   updateSettings: 'settings:update',
   exportDocument: 'export:document',
+  writeRecovery: 'recovery:write',
+  deleteRecovery: 'recovery:delete',
+  listRecoveries: 'recovery:list',
+  readRecovery: 'recovery:read',
+  discardRecovery: 'recovery:discard',
 } as const
