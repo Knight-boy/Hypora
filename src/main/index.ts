@@ -4,6 +4,7 @@ import { registerDialogIpc } from './dialogs'
 import { registerDocumentIpc } from './documents'
 import { installMenu } from './menu'
 import { registerSettingsIpc } from './settings'
+import { registerVaultIpc } from './vault'
 
 const INITIAL_FILE_ARG = '--hypora-initial-file='
 
@@ -50,10 +51,11 @@ function createWindow(): void {
   })
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   registerDocumentIpc()
   registerDialogIpc()
   registerSettingsIpc()
+  await registerVaultIpc()
   createWindow()
 })
 

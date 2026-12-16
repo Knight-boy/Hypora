@@ -24,6 +24,11 @@ export function installMenu(win: BrowserWindow): void {
           click: () => sendMenuAction(win, 'open'),
         },
         {
+          label: '打开文件夹',
+          accelerator: 'CommandOrControl+Shift+O',
+          click: () => sendMenuAction(win, 'openFolder'),
+        },
+        {
           label: '保存',
           accelerator: 'CommandOrControl+S',
           click: () => sendMenuAction(win, 'save'),

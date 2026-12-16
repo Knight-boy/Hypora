@@ -1,11 +1,26 @@
-export type Settings = { recentDocuments: string[] }
+export type Settings = {
+  recentDocuments: string[]
+  lastFolder: string | null
+  lastFileByFolder: Record<string, string>
+  autoSave: boolean
+}
 
-export const DEFAULT_SETTINGS: Settings = { recentDocuments: [] }
+export const DEFAULT_SETTINGS: Settings = {
+  recentDocuments: [],
+  lastFolder: null,
+  lastFileByFolder: {},
+  autoSave: true,
+}
 
 const MAX_RECENT_DOCUMENTS = 10
 
 function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === 'string')
+}
+
+function isStringRecord(value: unknown): value is Record<string, string> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  return Object.values(value as Record<string, unknown>).every((item) => typeof item === 'string')
 }
 
 export function addRecentDocument(settings: Settings, filePath: string): Settings {
@@ -22,9 +37,15 @@ export function mergeSettings(base: Settings, patch: unknown): Settings {
     ...DEFAULT_SETTINGS,
     ...base,
     recentDocuments: [...base.recentDocuments],
+    lastFileByFolder: { ...base.lastFileByFolder },
   }
   if (typeof patch !== 'object' || patch === null) return merged
-  const { recentDocuments } = patch as Record<string, unknown>
+  const { recentDocuments, lastFolder, lastFileByFolder, autoSave } = patch as Record<string, unknown>
   if (isStringArray(recentDocuments)) merged.recentDocuments = [...recentDocuments]
+  if (typeof lastFolder === 'string' || lastFolder === null) merged.lastFolder = lastFolder
+  if (isStringRecord(lastFileByFolder)) {
+    merged.lastFileByFolder = Object.fromEntries(Object.entries(lastFileByFolder))
+  }
+  if (typeof autoSave === 'boolean') merged.autoSave = autoSave
   return merged
 }

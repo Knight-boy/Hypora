@@ -1,4 +1,5 @@
 import { copyFileSync, mkdtempSync } from 'node:fs'
+import { cp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { _electron as electron, type ElectronApplication } from 'playwright'
@@ -24,6 +25,13 @@ export async function copyFixture(name: string): Promise<string> {
   const dir = tmpDir()
   const target = join(dir, basename(name))
   copyFileSync(join(fixturesDir, name), target)
+  return target
+}
+
+export async function copyFixtureDir(name: string): Promise<string> {
+  const dir = tmpDir()
+  const target = join(dir, basename(name))
+  await cp(join(fixturesDir, name), target, { recursive: true })
   return target
 }
 

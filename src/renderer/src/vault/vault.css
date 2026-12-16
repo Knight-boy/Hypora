@@ -1,0 +1,71 @@
+.vault-sidebar {
+  box-sizing: border-box;
+  flex: 0 0 240px;
+  width: 240px;
+  min-height: 0;
+  padding: 8px 0;
+  overflow-y: auto;
+  border-right: 1px solid #e5e7eb;
+  background: #f8f9fa;
+  color: #24292f;
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans GB',
+    'Noto Sans CJK SC', sans-serif;
+}
+
+.vault-tree,
+.vault-children {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vault-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 4px 12px;
+  overflow: hidden;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.vault-item:hover {
+  background: #eaeef2;
+}
+
+.vault-item:focus-visible {
+  outline: 2px solid #0969da;
+  outline-offset: -2px;
+}
+
+.vault-caret {
+  flex: none;
+  width: 12px;
+  color: #57606a;
+  font-size: 10px;
+  line-height: 1;
+}
+
+.vault-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vault-file-active {
+  background: #ddf4ff;
+  color: #0969da;
+  font-weight: 600;
+}
+
+.vault-file-active:hover {
+  background: #ddf4ff;
+}

@@ -1,13 +1,16 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { IpcRendererEvent } from 'electron'
 import { IPC } from '../shared/ipc'
 import type { Settings } from '../shared/settings'
 import type {
   LineEnding,
   MenuAction,
   PickDocumentResult,
+  PickFolderResult,
   PickSavePathResult,
   ReadDocumentResult,
   TextEncoding,
+  VaultListing,
   WriteDocumentResult,
 } from '../shared/ipc'
 
@@ -38,8 +41,9 @@ interface PreloadWindow {
 }
 
 function menuActionForKey(event: PreloadKeyboardEvent): MenuAction | null {
-  if (!event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return null
+  if (!event.ctrlKey || event.altKey || event.metaKey) return null
   const key = event.key.toLowerCase()
+  if (event.shiftKey) return key === 'o' ? 'openFolder' : null
   if (key === 'n') return 'new'
   if (key === 'o') return 'open'
   if (key === 's') return 'save'
@@ -99,6 +103,15 @@ contextBridge.exposeInMainWorld('hypora', {
   pickDocument: (): Promise<PickDocumentResult> => ipcRenderer.invoke(IPC.pickDocument),
   pickSavePath: (defaultName: string, directory?: string): Promise<PickSavePathResult> =>
     ipcRenderer.invoke(IPC.pickSavePath, defaultName, directory),
+  pickFolder: (): Promise<PickFolderResult> => ipcRenderer.invoke(IPC.pickFolder),
+  listVault: (): Promise<VaultListing | null> => ipcRenderer.invoke(IPC.listVault),
+  onVaultChanged: (callback: (folderPath: string) => void): (() => void) => {
+    const listener = (_event: IpcRendererEvent, folderPath: string): void => callback(folderPath)
+    ipcRenderer.on(IPC.vaultChanged, listener)
+    return () => {
+      ipcRenderer.removeListener(IPC.vaultChanged, listener)
+    }
+  },
   onMenu: (callback: (action: MenuAction) => void): (() => void) => {
     menuCallback = callback
     const queued = pendingMenuActions.splice(0, pendingMenuActions.length)

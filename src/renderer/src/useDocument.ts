@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import type { RefObject } from 'react'
-import type { MenuAction } from '../../shared/ipc'
+import type { MenuAction, VaultListing } from '../../shared/ipc'
 import { addRecentDocument, type Settings } from '../../shared/settings'
 import type { MarkdownEditorHandle } from './editor/MarkdownEditor'
 import {
@@ -18,6 +18,7 @@ export type UseDocument = {
   editorRef: RefObject<MarkdownEditorHandle | null>
   openError: string | null
   recentDocuments: string[]
+  vault: VaultListing | null
   editorSession: EditorSession
   openPath: (filePath: string) => void
   openDialog: () => void
@@ -43,6 +44,7 @@ export function useDocument(): UseDocument {
   const [state, dispatch] = useReducer(documentReducer, { kind: 'empty' })
   const [openError, setOpenError] = useState<string | null>(null)
   const [recentDocuments, setRecentDocuments] = useState<string[]>([])
+  const [vault, setVault] = useState<VaultListing | null>(null)
   const [editorSession, setEditorSession] = useState<EditorSession>({ key: 0, markdown: '' })
 
   const editorRef = useRef<MarkdownEditorHandle | null>(null)
@@ -55,7 +57,7 @@ export function useDocument(): UseDocument {
   const openRequestRef = useRef(0)
   const initialOpenRef = useRef(false)
   const savingRef = useRef(false)
-  const settingsRef = useRef<Settings>({ recentDocuments: [] })
+  const settingsRef = useRef<Settings>({ recentDocuments: [], lastFolder: null, lastFileByFolder: {}, autoSave: true })
   const settingsLoadRef = useRef<Promise<void> | null>(null)
 
   const mountContent = useCallback((markdown: string): void => {
@@ -78,6 +80,17 @@ export function useDocument(): UseDocument {
         })
     }
     return settingsLoadRef.current
+  }, [])
+
+  const refreshVault = useCallback(async (): Promise<VaultListing | null> => {
+    try {
+      const listing = await window.hypora.listVault()
+      setVault(listing)
+      return listing
+    } catch (error) {
+      console.error('[Hypora] 读取文件树失败', error)
+      return null
+    }
   }, [])
 
   const recordRecentDocument = useCallback(
@@ -151,6 +164,43 @@ export function useDocument(): UseDocument {
       })
   }, [openPath])
 
+  const openFolder = useCallback((): void => {
+    void window.hypora
+      .pickFolder()
+      .then((result) => {
+        if (result.canceled) return
+        void refreshVault()
+        if (result.lastFile !== null) openPath(result.lastFile)
+      })
+      .catch((error: unknown) => {
+        setOpenError(`无法打开文件夹：${errorMessage(error)}`)
+      })
+  }, [openPath, refreshVault])
+
+  // 启动或刷新页面时恢复上次打开的文件夹（主进程已静默重新打开）及其上次打开的文档。
+  const restoreLastFolder = useCallback(
+    async (skipRestoreFile: boolean): Promise<void> => {
+      try {
+        await ensureSettingsLoaded()
+        const lastFolder = settingsRef.current.lastFolder ?? null
+        const listing = await refreshVault()
+        if (lastFolder === null) return
+        if (listing === null || listing.folderPath !== lastFolder) {
+          settingsRef.current = { ...settingsRef.current, lastFolder: null }
+          await window.hypora.updateSettings({ lastFolder: null })
+          return
+        }
+        if (skipRestoreFile) return
+        const lastFileByFolder = settingsRef.current.lastFileByFolder ?? {}
+        const lastFile = lastFileByFolder[lastFolder] ?? null
+        if (lastFile !== null) openPath(lastFile)
+      } catch (error) {
+        console.error('[Hypora] 恢复上次打开的文件夹失败', error)
+      }
+    },
+    [ensureSettingsLoaded, openPath, refreshVault],
+  )
+
   // MarkdownEditor 的 onChange 有防抖；输入时同步标记未保存，保证紧接着的 Ctrl+S 能保存刚输入的内容。
   const markEdited = useCallback((): void => {
     const current = stateRef.current
@@ -215,10 +265,11 @@ export function useDocument(): UseDocument {
     (action: MenuAction): void => {
       if (action === 'new') createNew()
       else if (action === 'open') openDialog()
+      else if (action === 'openFolder') openFolder()
       else if (action === 'save') void save()
       else editorRef.current?.insertTable()
     },
-    [createNew, openDialog, save],
+    [createNew, openDialog, openFolder, save],
   )
 
   useEffect(() => {
@@ -235,11 +286,18 @@ export function useDocument(): UseDocument {
   }, [runMenuAction])
 
   useEffect(() => {
+    return window.hypora.onVaultChanged(() => {
+      void refreshVault()
+    })
+  }, [refreshVault])
+
+  useEffect(() => {
     if (initialOpenRef.current) return
     initialOpenRef.current = true
     const file = window.hypora.initialFile
     if (file) openPath(file)
-  }, [openPath])
+    void restoreLastFolder(file !== null)
+  }, [openPath, restoreLastFolder])
 
   useEffect(() => {
     const handleBeforeUnload = (event: BeforeUnloadEvent): void => {
@@ -260,6 +318,7 @@ export function useDocument(): UseDocument {
     editorRef,
     openError,
     recentDocuments,
+    vault,
     editorSession,
     openPath,
     openDialog,

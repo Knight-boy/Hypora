@@ -27,23 +27,27 @@ async function writeSettings(settings: Settings): Promise<void> {
 // 串行执行更新，避免连续两次更新互相覆盖对方的写入。
 let updateQueue: Promise<void> = Promise.resolve()
 
-export function registerSettingsIpc(): void {
-  ipcMain.handle(IPC.getSettings, async (): Promise<Settings> => {
-    await updateQueue
-    return readSettings()
-  })
+export async function loadSettings(): Promise<Settings> {
+  await updateQueue
+  return readSettings()
+}
 
-  ipcMain.handle(IPC.updateSettings, async (_event, patch: unknown): Promise<Settings> => {
-    const update = updateQueue.then(async () => {
-      const current = await readSettings()
-      const next = mergeSettings(current, patch)
-      await writeSettings(next)
-      return next
-    })
-    updateQueue = update.then(
-      () => undefined,
-      () => undefined,
-    )
-    return update
+export function updateSettings(patch: unknown): Promise<Settings> {
+  const update = updateQueue.then(async () => {
+    const current = await readSettings()
+    const next = mergeSettings(current, patch)
+    await writeSettings(next)
+    return next
   })
+  updateQueue = update.then(
+    () => undefined,
+    () => undefined,
+  )
+  return update
+}
+
+export function registerSettingsIpc(): void {
+  ipcMain.handle(IPC.getSettings, async (): Promise<Settings> => loadSettings())
+
+  ipcMain.handle(IPC.updateSettings, async (_event, patch: unknown): Promise<Settings> => updateSettings(patch))
 }

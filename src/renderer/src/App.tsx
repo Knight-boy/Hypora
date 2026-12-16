@@ -2,6 +2,7 @@ import { useCallback } from 'react'
 import type { CSSProperties } from 'react'
 import { MarkdownEditor, type MarkdownEditorHandle } from './editor/MarkdownEditor'
 import { useDocument } from './useDocument'
+import { VaultTree } from './vault/VaultTree'
 import { WelcomePage } from './welcome/WelcomePage'
 
 declare global {
@@ -56,6 +57,21 @@ const editorAreaStyle: CSSProperties = {
   minHeight: 0,
 }
 
+const workspaceStyle: CSSProperties = {
+  display: 'flex',
+  flex: 1,
+  minHeight: 0,
+  overflow: 'hidden',
+}
+
+const mainColumnStyle: CSSProperties = {
+  display: 'flex',
+  flex: 1,
+  flexDirection: 'column',
+  minWidth: 0,
+  minHeight: 0,
+}
+
 function App(): React.JSX.Element {
   const doc = useDocument()
   const { state, editorRef } = doc
@@ -92,23 +108,36 @@ function App(): React.JSX.Element {
           {doc.openError}
         </div>
       )}
-      {state.kind === 'empty' ? (
-        <WelcomePage
-          recentDocuments={doc.recentDocuments}
-          onCreateNew={doc.createNew}
-          onOpenFile={doc.openDialog}
-          onOpenRecent={doc.openPath}
-        />
-      ) : (
-        <div className="editor-area" style={editorAreaStyle} onInputCapture={doc.markEdited}>
-          <MarkdownEditor
-            key={doc.editorSession.key}
-            ref={setEditorRef}
-            markdown={doc.editorSession.markdown}
-            onChange={doc.onEditorChange}
-          />
+      <div className="workspace" style={workspaceStyle}>
+        {doc.vault !== null && (
+          <aside className="vault-sidebar">
+            <VaultTree
+              tree={doc.vault.entries}
+              currentPath={state.kind === 'doc' ? state.filePath : null}
+              onOpen={doc.openPath}
+            />
+          </aside>
+        )}
+        <div className="main-column" style={mainColumnStyle}>
+          {state.kind === 'empty' ? (
+            <WelcomePage
+              recentDocuments={doc.recentDocuments}
+              onCreateNew={doc.createNew}
+              onOpenFile={doc.openDialog}
+              onOpenRecent={doc.openPath}
+            />
+          ) : (
+            <div className="editor-area" style={editorAreaStyle} onInputCapture={doc.markEdited}>
+              <MarkdownEditor
+                key={doc.editorSession.key}
+                ref={setEditorRef}
+                markdown={doc.editorSession.markdown}
+                onChange={doc.onEditorChange}
+              />
+            </div>
+          )}
         </div>
-      )}
+      </div>
     </div>
   )
 }

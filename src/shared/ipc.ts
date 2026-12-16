@@ -7,15 +7,24 @@ export type ReadDocumentResult =
 
 export type WriteDocumentResult = { ok: true } | { ok: false; code: 'io'; message: string }
 
-export type MenuAction = 'new' | 'open' | 'save' | 'insertTable'
+export type MenuAction = 'new' | 'open' | 'openFolder' | 'save' | 'insertTable'
 export type PickDocumentResult = { canceled: true } | { canceled: false; filePath: string }
 export type PickSavePathResult = { canceled: true } | { canceled: false; filePath: string }
+export type PickFolderResult =
+  | { canceled: true }
+  | { canceled: false; folderPath: string; lastFile: string | null }
+
+export type VaultEntry = { name: string; path: string; type: 'dir' | 'file'; children?: VaultEntry[] }
+export type VaultListing = { folderPath: string; entries: VaultEntry[] }
 
 export const IPC = {
   readDocument: 'document:read',
   writeDocument: 'document:write',
   pickDocument: 'dialog:pick-document',
   pickSavePath: 'dialog:pick-save-path',
+  pickFolder: 'dialog:pick-folder',
+  listVault: 'vault:list',
+  vaultChanged: 'vault:changed',
   menu: 'app:menu',
   getSettings: 'settings:get',
   updateSettings: 'settings:update',

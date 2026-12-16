@@ -2,6 +2,7 @@ import { ipcMain } from 'electron'
 import { IPC } from '../shared/ipc'
 import type { LineEnding, ReadDocumentResult, TextEncoding, WriteDocumentResult } from '../shared/ipc'
 import { readDocumentFile, writeDocumentFile } from './lib/documentFile'
+import { noteOpenedFile } from './vault'
 
 interface WriteOptions {
   encoding: TextEncoding
@@ -19,7 +20,9 @@ export function registerDocumentIpc(): void {
     if (typeof filePath !== 'string') {
       return { ok: false, code: 'io', message: '无效的文件路径' }
     }
-    return readDocumentFile(filePath)
+    const result = await readDocumentFile(filePath)
+    if (result.ok) await noteOpenedFile(filePath)
+    return result
   })
 
   ipcMain.handle(

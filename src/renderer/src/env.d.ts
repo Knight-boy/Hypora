@@ -5,9 +5,11 @@ import type {
   LineEnding,
   MenuAction,
   PickDocumentResult,
+  PickFolderResult,
   PickSavePathResult,
   ReadDocumentResult,
   TextEncoding,
+  VaultListing,
   WriteDocumentResult,
 } from '../../shared/ipc'
 
@@ -23,6 +25,9 @@ declare global {
       ): Promise<WriteDocumentResult>
       pickDocument(): Promise<PickDocumentResult>
       pickSavePath(defaultName: string, directory?: string): Promise<PickSavePathResult>
+      pickFolder(): Promise<PickFolderResult>
+      listVault(): Promise<VaultListing | null>
+      onVaultChanged(callback: (folderPath: string) => void): () => void
       onMenu(callback: (action: MenuAction) => void): () => void
       getSettings(): Promise<Settings>
       updateSettings(patch: Partial<Settings>): Promise<Settings>

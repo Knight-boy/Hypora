@@ -11,17 +11,17 @@ test('最近文件放在最前，去重，最多 10 项', () => {
 })
 
 test('打开已有的最近文件时移到最前，其余顺序不变', () => {
-  const s: Settings = { recentDocuments: ['D:\\a.md', 'D:\\b.md', 'D:\\c.md'] }
+  const s: Settings = { ...DEFAULT_SETTINGS, recentDocuments: ['D:\\a.md', 'D:\\b.md', 'D:\\c.md'] }
   expect(addRecentDocument(s, 'D:\\c.md').recentDocuments).toEqual(['D:\\c.md', 'D:\\a.md', 'D:\\b.md'])
 })
 
 test('原有列表中的重复项会被去掉', () => {
-  const s: Settings = { recentDocuments: ['D:\\a.md', 'D:\\b.md', 'D:\\a.md', 'D:\\c.md'] }
+  const s: Settings = { ...DEFAULT_SETTINGS, recentDocuments: ['D:\\a.md', 'D:\\b.md', 'D:\\a.md', 'D:\\c.md'] }
   expect(addRecentDocument(s, 'D:\\d.md').recentDocuments).toEqual(['D:\\d.md', 'D:\\a.md', 'D:\\b.md', 'D:\\c.md'])
 })
 
 test('不会修改传入的设置或默认设置', () => {
-  const s: Settings = { recentDocuments: ['D:\\a.md'] }
+  const s: Settings = { ...DEFAULT_SETTINGS, recentDocuments: ['D:\\a.md'] }
   const next = addRecentDocument(s, 'D:\\b.md')
   expect(s.recentDocuments).toEqual(['D:\\a.md'])
   expect(next.recentDocuments).not.toBe(s.recentDocuments)
@@ -34,7 +34,7 @@ test('不会修改传入的设置或默认设置', () => {
 })
 
 test('合并设置时只接受字符串数组形式的 recentDocuments', () => {
-  const s: Settings = { recentDocuments: ['D:\\a.md'] }
+  const s: Settings = { ...DEFAULT_SETTINGS, recentDocuments: ['D:\\a.md'] }
   const patch = ['D:\\b.md']
   const merged = mergeSettings(s, { recentDocuments: patch })
   expect(merged.recentDocuments).toEqual(['D:\\b.md'])
@@ -52,4 +52,10 @@ test('损坏的持久化内容回退到默认设置', () => {
   expect(mergeSettings(DEFAULT_SETTINGS, { recentDocuments: [1, 2] })).toEqual(DEFAULT_SETTINGS)
   expect(mergeSettings(DEFAULT_SETTINGS, { unknown: true })).toEqual(DEFAULT_SETTINGS)
   expect(mergeSettings(DEFAULT_SETTINGS, 'not json')).toEqual(DEFAULT_SETTINGS)
+})
+
+test('mergeSettings 校验新字段，非法值回退', () => {
+  const base = { ...DEFAULT_SETTINGS, lastFolder: 'D:\\vault', autoSave: true }
+  expect(mergeSettings(base, { lastFolder: 5, autoSave: 'no', lastFileByFolder: { a: 1 } })).toEqual(base)
+  expect(mergeSettings(base, { autoSave: false, lastFolder: null })).toMatchObject({ autoSave: false, lastFolder: null })
 })
