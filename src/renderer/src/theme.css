@@ -1,0 +1,73 @@
+:root {
+  --hypora-bg: #ffffff;
+  --hypora-fg: #24292f;
+  --hypora-muted: #57606a;
+  --hypora-subtle: #8c959f;
+  --hypora-border: #e5e7eb;
+  --hypora-border-strong: #d0d7de;
+  --hypora-surface: #f8f9fa;
+  --hypora-surface-hover: #eaeef2;
+  --hypora-surface-hover-soft: #f3f4f6;
+  --hypora-code-bg: #f6f8fa;
+  --hypora-accent: #0969da;
+  --hypora-accent-hover: #0860ca;
+  --hypora-accent-bg: #ddf4ff;
+  --hypora-danger: #cf222e;
+  --hypora-danger-bg: #ffebe9;
+  --hypora-danger-border: #ffcecb;
+  --hypora-warning-fg: #7d4e00;
+  --hypora-warning-bg: #fff8c5;
+  --hypora-warning-border: #f0d58c;
+  --hypora-quote-border: #d0d7de;
+  --hypora-table-border: #cfd6de;
+  --hypora-th-bg: #f2f4f7;
+  --hypora-details-bg: #fafbfc;
+  --hypora-highlight-bg: #fff3a3;
+  --hypora-code-keyword: #cf222e;
+  --hypora-code-string: #0a3069;
+  --hypora-code-number: #8250df;
+  --hypora-code-comment: #6e7781;
+  --hypora-diagram-bg: #ffffff;
+  --hypora-diagram-border: #e5e7eb;
+  --hypora-editor-font-size: 16px;
+}
+
+html[data-theme='dark'] {
+  --hypora-bg: #1e1f22;
+  --hypora-fg: #e6edf3;
+  --hypora-muted: #9198a1;
+  --hypora-subtle: #6e7681;
+  --hypora-border: #3d444d;
+  --hypora-border-strong: #545d68;
+  --hypora-surface: #22262c;
+  --hypora-surface-hover: #30363d;
+  --hypora-surface-hover-soft: #2a2f36;
+  --hypora-code-bg: #2a2f36;
+  --hypora-accent: #4493f8;
+  --hypora-accent-hover: #58a6ff;
+  --hypora-accent-bg: #1f3a5f;
+  --hypora-danger: #f85149;
+  --hypora-danger-bg: #3c1618;
+  --hypora-danger-border: #7a2a2e;
+  --hypora-warning-fg: #e3b341;
+  --hypora-warning-bg: #3b2e00;
+  --hypora-warning-border: #6b5200;
+  --hypora-quote-border: #484f58;
+  --hypora-table-border: #484f58;
+  --hypora-th-bg: #2d333b;
+  --hypora-details-bg: #22262c;
+  --hypora-highlight-bg: #5d5312;
+  --hypora-code-keyword: #ff7b72;
+  --hypora-code-string: #a5d6ff;
+  --hypora-code-number: #d2a8ff;
+  --hypora-code-comment: #8b949e;
+  --hypora-diagram-bg: #ffffff;
+  --hypora-diagram-border: #3d444d;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--hypora-bg);
+  color: var(--hypora-fg);
+}

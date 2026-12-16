@@ -59,3 +59,12 @@ test('mergeSettings 校验新字段，非法值回退', () => {
   expect(mergeSettings(base, { lastFolder: 5, autoSave: 'no', lastFileByFolder: { a: 1 } })).toEqual(base)
   expect(mergeSettings(base, { autoSave: false, lastFolder: null })).toMatchObject({ autoSave: false, lastFolder: null })
 })
+
+test('合并设置校验 theme 与 fontSize', () => {
+  const base = { ...DEFAULT_SETTINGS }
+  expect(mergeSettings(base, { theme: 'dark', fontSize: 18 })).toMatchObject({ theme: 'dark', fontSize: 18 })
+  expect(mergeSettings(base, { theme: 'system', fontSize: 12 })).toMatchObject({ theme: 'system', fontSize: 12 })
+  expect(mergeSettings(base, { theme: 'blue', fontSize: 99 })).toMatchObject({ theme: 'light', fontSize: 16 })
+  expect(mergeSettings(base, { theme: 1, fontSize: '18' })).toMatchObject({ theme: 'light', fontSize: 16 })
+  expect(mergeSettings(base, { fontSize: 16.5 })).toMatchObject({ fontSize: 16 })
+})

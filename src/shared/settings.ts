@@ -1,8 +1,16 @@
+export type ThemeSetting = 'light' | 'dark' | 'system'
+
+export const FONT_SIZE_MIN = 12
+export const FONT_SIZE_MAX = 24
+export const FONT_SIZE_DEFAULT = 16
+
 export type Settings = {
   recentDocuments: string[]
   lastFolder: string | null
   lastFileByFolder: Record<string, string>
   autoSave: boolean
+  theme: ThemeSetting
+  fontSize: number
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -10,6 +18,8 @@ export const DEFAULT_SETTINGS: Settings = {
   lastFolder: null,
   lastFileByFolder: {},
   autoSave: true,
+  theme: 'light',
+  fontSize: FONT_SIZE_DEFAULT,
 }
 
 const MAX_RECENT_DOCUMENTS = 10
@@ -21,6 +31,10 @@ function isStringArray(value: unknown): value is string[] {
 function isStringRecord(value: unknown): value is Record<string, string> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
   return Object.values(value as Record<string, unknown>).every((item) => typeof item === 'string')
+}
+
+function isThemeSetting(value: unknown): value is ThemeSetting {
+  return value === 'light' || value === 'dark' || value === 'system'
 }
 
 export function addRecentDocument(settings: Settings, filePath: string): Settings {
@@ -40,12 +54,19 @@ export function mergeSettings(base: Settings, patch: unknown): Settings {
     lastFileByFolder: { ...base.lastFileByFolder },
   }
   if (typeof patch !== 'object' || patch === null) return merged
-  const { recentDocuments, lastFolder, lastFileByFolder, autoSave } = patch as Record<string, unknown>
+  const { recentDocuments, lastFolder, lastFileByFolder, autoSave, theme, fontSize } = patch as Record<
+    string,
+    unknown
+  >
   if (isStringArray(recentDocuments)) merged.recentDocuments = [...recentDocuments]
   if (typeof lastFolder === 'string' || lastFolder === null) merged.lastFolder = lastFolder
   if (isStringRecord(lastFileByFolder)) {
     merged.lastFileByFolder = Object.fromEntries(Object.entries(lastFileByFolder))
   }
   if (typeof autoSave === 'boolean') merged.autoSave = autoSave
+  if (isThemeSetting(theme)) merged.theme = theme
+  if (typeof fontSize === 'number' && Number.isInteger(fontSize) && fontSize >= FONT_SIZE_MIN && fontSize <= FONT_SIZE_MAX) {
+    merged.fontSize = fontSize
+  }
   return merged
 }

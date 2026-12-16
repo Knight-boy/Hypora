@@ -1,14 +1,14 @@
 .hypora-editor-scroll {
   height: 100%;
   overflow-y: auto;
-  background: #ffffff;
+  background: var(--hypora-bg);
 }
 
 .markdown-editor {
   height: auto;
   min-height: 100%;
   overflow: visible;
-  color: #24292f;
+  color: var(--hypora-fg);
   font-family:
     -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans GB',
     'Noto Sans CJK SC', sans-serif;
@@ -28,10 +28,10 @@
   max-width: 860px;
   margin: 24px auto 0;
   padding: 12px 16px;
-  border: 1px solid #d0d7de;
+  border: 1px solid var(--hypora-border-strong);
   border-radius: 6px;
-  background: #f6f8fa;
-  color: #24292f;
+  background: var(--hypora-code-bg);
+  color: var(--hypora-fg);
   font-family: Consolas, 'Courier New', monospace;
   font-size: 14px;
   line-height: 1.6;
@@ -42,7 +42,7 @@
 }
 
 .hypora-frontmatter:focus {
-  border-color: #0969da;
+  border-color: var(--hypora-accent);
 }
 
 .markdown-editor .ProseMirror {
@@ -52,7 +52,7 @@
   margin: 0 auto;
   padding: 48px 56px 96px;
   outline: none;
-  font-size: 16px;
+  font-size: var(--hypora-editor-font-size, 16px);
   line-height: 1.75;
   --default-cell-min-width: 80px;
 }
@@ -75,7 +75,7 @@
 .markdown-editor .ProseMirror h1 {
   font-size: 2em;
   padding-bottom: 0.25em;
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid var(--hypora-border);
 }
 
 .markdown-editor .ProseMirror h2 {
@@ -103,15 +103,15 @@
 .markdown-editor .ProseMirror blockquote {
   margin: 0 0 0.85em;
   padding: 0 1em;
-  color: #57606a;
-  border-left: 4px solid #d0d7de;
+  color: var(--hypora-muted);
+  border-left: 4px solid var(--hypora-quote-border);
 }
 
 .markdown-editor .ProseMirror pre {
   margin: 0 0 1em;
   padding: 12px 16px;
   overflow-x: auto;
-  background: #f6f8fa;
+  background: var(--hypora-code-bg);
   border-radius: 6px;
   font-size: 0.9em;
   line-height: 1.55;
@@ -119,7 +119,7 @@
 
 .markdown-editor .ProseMirror code {
   padding: 0.15em 0.35em;
-  background: #f6f8fa;
+  background: var(--hypora-code-bg);
   border-radius: 4px;
   font-size: 0.9em;
 }
@@ -141,11 +141,11 @@
   min-width: 80px;
   padding: 8px 12px;
   vertical-align: top;
-  border: 1px solid #cfd6de;
+  border: 1px solid var(--hypora-table-border);
 }
 
 .markdown-editor .ProseMirror th {
-  background: #f2f4f7;
+  background: var(--hypora-th-bg);
   font-weight: 600;
   text-align: left;
 }
@@ -163,16 +163,16 @@
 }
 
 .markdown-editor .ProseMirror .hypora-image-node.selected {
-  outline: 2px solid #0969da;
+  outline: 2px solid var(--hypora-accent);
   outline-offset: 2px;
 }
 
 .markdown-editor .ProseMirror .hypora-image-placeholder {
   padding: 2px 6px;
-  border: 1px dashed #d0d7de;
+  border: 1px dashed var(--hypora-border-strong);
   border-radius: 4px;
-  background: #f6f8fa;
-  color: #57606a;
+  background: var(--hypora-code-bg);
+  color: var(--hypora-muted);
   font-size: 0.9em;
   white-space: pre-wrap;
   word-break: break-all;
@@ -186,7 +186,7 @@
   position: absolute;
   top: 0;
   left: 0;
-  color: #9aa0a6;
+  color: var(--hypora-subtle);
   pointer-events: none;
   content: attr(data-placeholder);
 }
@@ -194,7 +194,7 @@
 .markdown-editor .ProseMirror mark[data-type='highlight'] {
   padding: 0 1px;
   border-radius: 2px;
-  background: #fff3a3;
+  background: var(--hypora-highlight-bg);
   color: inherit;
 }
 
@@ -210,9 +210,9 @@
 
 .markdown-editor .ProseMirror kbd {
   padding: 0.1em 0.4em;
-  border: 1px solid #d0d7de;
+  border: 1px solid var(--hypora-border-strong);
   border-radius: 4px;
-  background: #f6f8fa;
+  background: var(--hypora-code-bg);
   font-family: Consolas, 'Courier New', monospace;
   font-size: 0.85em;
 }
@@ -220,16 +220,16 @@
 .markdown-editor .ProseMirror mark[data-type='html-mark'] {
   padding: 0 1px;
   border-radius: 2px;
-  background: #fff3a3;
+  background: var(--hypora-highlight-bg);
   color: inherit;
 }
 
 .markdown-editor .ProseMirror details {
   margin: 0 0 1em;
   padding: 8px 14px;
-  border: 1px solid #d0d7de;
+  border: 1px solid var(--hypora-border-strong);
   border-radius: 6px;
-  background: #fafbfc;
+  background: var(--hypora-details-bg);
 }
 
 .markdown-editor .ProseMirror details summary {
@@ -239,7 +239,7 @@
 
 .markdown-editor .ProseMirror sup.hypora-footnote-ref {
   padding: 0 1px;
-  color: #0969da;
+  color: var(--hypora-accent);
   font-size: 0.75em;
   vertical-align: super;
   cursor: default;
@@ -248,8 +248,8 @@
 .markdown-editor .ProseMirror dl[data-type='footnote_definition'] {
   margin: 1.4em 0 0;
   padding-top: 0.6em;
-  border-top: 1px solid #e5e7eb;
-  color: #57606a;
+  border-top: 1px solid var(--hypora-border);
+  color: var(--hypora-muted);
   font-size: 0.9em;
 }
 
@@ -276,6 +276,11 @@
 
 .markdown-editor .ProseMirror .hypora-math-input {
   min-width: 80px;
+  padding: 2px 4px;
+  border: 1px solid var(--hypora-accent);
+  border-radius: 4px;
+  background: var(--hypora-bg);
+  color: var(--hypora-fg);
   font-family: Consolas, 'Courier New', monospace;
   font-size: 0.9em;
 }
@@ -286,8 +291,10 @@
   width: 100%;
   min-height: 64px;
   padding: 8px 10px;
-  border: 1px solid #0969da;
+  border: 1px solid var(--hypora-accent);
   border-radius: 4px;
+  background: var(--hypora-bg);
+  color: var(--hypora-fg);
   font-family: Consolas, 'Courier New', monospace;
   font-size: 0.9em;
   line-height: 1.5;
@@ -295,7 +302,7 @@
 }
 
 .markdown-editor .ProseMirror .katex-error {
-  color: #cf222e;
+  color: var(--hypora-danger);
 }
 
 .markdown-editor .ProseMirror .hypora-code-block {
@@ -311,13 +318,13 @@
 }
 
 .markdown-editor .ProseMirror .hypora-code-focused .hypora-code-source {
-  outline: 2px solid #0969da;
+  outline: 2px solid var(--hypora-accent);
   outline-offset: 1px;
 }
 
 .markdown-editor .ProseMirror .hljs-comment,
 .markdown-editor .ProseMirror .hljs-quote {
-  color: #6e7781;
+  color: var(--hypora-code-comment);
   font-style: italic;
 }
 
@@ -329,7 +336,7 @@
 .markdown-editor .ProseMirror .hljs-type,
 .markdown-editor .ProseMirror .hljs-name,
 .markdown-editor .ProseMirror .hljs-strong {
-  color: #cf222e;
+  color: var(--hypora-code-keyword);
 }
 
 .markdown-editor .ProseMirror .hljs-string,
@@ -341,7 +348,7 @@
 .markdown-editor .ProseMirror .hljs-selector-id,
 .markdown-editor .ProseMirror .hljs-template-tag,
 .markdown-editor .ProseMirror .hljs-template-variable {
-  color: #0a3069;
+  color: var(--hypora-code-string);
 }
 
 .markdown-editor .ProseMirror .hljs-number,
@@ -350,7 +357,7 @@
 .markdown-editor .ProseMirror .hljs-bullet,
 .markdown-editor .ProseMirror .hljs-built_in,
 .markdown-editor .ProseMirror .hljs-title {
-  color: #8250df;
+  color: var(--hypora-code-number);
 }
 
 .markdown-editor .ProseMirror .hypora-code-block.is-mermaid:not(.hypora-code-focused) .hypora-code-source {
@@ -367,9 +374,9 @@
 
 .markdown-editor .ProseMirror .hypora-code-block.is-mermaid .hypora-code-display {
   padding: 12px 16px;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--hypora-diagram-border);
   border-radius: 6px;
-  background: #ffffff;
+  background: var(--hypora-diagram-bg);
   overflow-x: auto;
   cursor: pointer;
 }
@@ -382,9 +389,9 @@
 }
 
 .markdown-editor .ProseMirror .hypora-code-block.is-mermaid .hypora-code-display.hypora-mermaid-error {
-  border-color: #ffcecb;
-  background: #ffebe9;
-  color: #cf222e;
+  border-color: var(--hypora-danger-border);
+  background: var(--hypora-danger-bg);
+  color: var(--hypora-danger);
   font-family: Consolas, 'Courier New', monospace;
   font-size: 0.9em;
   white-space: pre-wrap;

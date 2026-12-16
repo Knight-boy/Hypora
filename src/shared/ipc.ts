@@ -11,7 +11,19 @@ export type ExternalChange =
   | { kind: 'content'; filePath: string; content: string; encoding: TextEncoding; lineEnding: LineEnding }
   | { kind: 'deleted'; filePath: string }
 
-export type MenuAction = 'new' | 'open' | 'openFolder' | 'save' | 'toggleAutoSave' | 'insertTable'
+export type MenuAction =
+  | 'new'
+  | 'open'
+  | 'openFolder'
+  | 'save'
+  | 'toggleAutoSave'
+  | 'insertTable'
+  | 'themeLight'
+  | 'themeDark'
+  | 'themeSystem'
+  | 'fontSizeIncrease'
+  | 'fontSizeDecrease'
+  | 'fontSizeReset'
 export type PickDocumentResult = { canceled: true } | { canceled: false; filePath: string }
 export type PickSavePathResult = { canceled: true } | { canceled: false; filePath: string }
 export type PickFolderResult =

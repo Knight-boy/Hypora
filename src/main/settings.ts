@@ -1,12 +1,22 @@
-import { app, ipcMain, Menu } from 'electron'
+import { app, ipcMain, Menu, nativeTheme } from 'electron'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { IPC } from '../shared/ipc'
-import { DEFAULT_SETTINGS, mergeSettings, type Settings } from '../shared/settings'
+import { DEFAULT_SETTINGS, mergeSettings, type Settings, type ThemeSetting } from '../shared/settings'
+
+const THEMES: readonly ThemeSetting[] = ['light', 'dark', 'system']
 
 function syncAutoSaveMenuItem(enabled: boolean): void {
   const item = Menu.getApplicationMenu?.()?.getMenuItemById('toggle-autosave')
   if (item) item.checked = enabled
+}
+
+function syncAppearance(settings: Settings): void {
+  nativeTheme.themeSource = settings.theme
+  for (const theme of THEMES) {
+    const item = Menu.getApplicationMenu?.()?.getMenuItemById(`theme-${theme}`)
+    if (item) item.checked = settings.theme === theme
+  }
 }
 
 function settingsFilePath(): string {
@@ -36,6 +46,7 @@ export async function loadSettings(): Promise<Settings> {
   await updateQueue
   const settings = await readSettings()
   syncAutoSaveMenuItem(settings.autoSave)
+  syncAppearance(settings)
   return settings
 }
 
@@ -45,6 +56,7 @@ export function updateSettings(patch: unknown): Promise<Settings> {
     const next = mergeSettings(current, patch)
     await writeSettings(next)
     syncAutoSaveMenuItem(next.autoSave)
+    syncAppearance(next)
     return next
   })
   updateQueue = update.then(

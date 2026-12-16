@@ -5,9 +5,9 @@
   min-height: 0;
   padding: 8px 0;
   overflow-y: auto;
-  border-left: 1px solid #e5e7eb;
-  background: #f8f9fa;
-  color: #24292f;
+  border-left: 1px solid var(--hypora-border);
+  background: var(--hypora-surface);
+  color: var(--hypora-fg);
   font-family:
     -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans GB',
     'Noto Sans CJK SC', sans-serif;
@@ -15,7 +15,7 @@
 
 .outline-title {
   padding: 4px 12px 8px;
-  color: #57606a;
+  color: var(--hypora-muted);
   font-size: 12px;
   font-weight: 600;
 }
@@ -45,16 +45,16 @@
 }
 
 .outline-item:hover {
-  background: #eaeef2;
+  background: var(--hypora-surface-hover);
 }
 
 .outline-item:focus-visible {
-  outline: 2px solid #0969da;
+  outline: 2px solid var(--hypora-accent);
   outline-offset: -2px;
 }
 
 .outline-empty {
   padding: 4px 12px;
-  color: #8c959f;
+  color: var(--hypora-subtle);
   font-size: 13px;
 }

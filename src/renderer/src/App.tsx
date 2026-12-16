@@ -1,4 +1,4 @@
-import { useCallback } from 'react'
+import { useCallback, useEffect } from 'react'
 import type { CSSProperties } from 'react'
 import { MarkdownEditor, type MarkdownEditorHandle } from './editor/MarkdownEditor'
 import { Outline } from './outline/Outline'
@@ -26,35 +26,35 @@ const statusBarStyle: CSSProperties = {
   flexShrink: 0,
   minHeight: 32,
   padding: '0 16px',
-  borderBottom: '1px solid #e5e7eb',
-  background: '#f8f9fa',
-  color: '#57606a',
+  borderBottom: '1px solid var(--hypora-border)',
+  background: 'var(--hypora-surface)',
+  color: 'var(--hypora-muted)',
   fontSize: 13,
   whiteSpace: 'nowrap',
   overflow: 'hidden',
 }
 
 const statusDirtyStyle: CSSProperties = {
-  color: '#b45309',
+  color: 'var(--hypora-warning-fg)',
 }
 
 const statusErrorStyle: CSSProperties = {
-  color: '#cf222e',
+  color: 'var(--hypora-danger)',
   overflow: 'hidden',
   textOverflow: 'ellipsis',
 }
 
 const statusNoticeStyle: CSSProperties = {
-  color: '#0969da',
+  color: 'var(--hypora-accent)',
 }
 
 const openErrorStyle: CSSProperties = {
   flexShrink: 0,
   padding: '8px 16px',
-  background: '#ffebe9',
-  color: '#cf222e',
+  background: 'var(--hypora-danger-bg)',
+  color: 'var(--hypora-danger)',
   fontSize: 14,
-  borderBottom: '1px solid #ffcecb',
+  borderBottom: '1px solid var(--hypora-danger-border)',
 }
 
 const externalBannerStyle: CSSProperties = {
@@ -63,18 +63,18 @@ const externalBannerStyle: CSSProperties = {
   gap: 12,
   flexShrink: 0,
   padding: '8px 16px',
-  background: '#fff8c5',
-  color: '#7d4e00',
+  background: 'var(--hypora-warning-bg)',
+  color: 'var(--hypora-warning-fg)',
   fontSize: 14,
-  borderBottom: '1px solid #f0d58c',
+  borderBottom: '1px solid var(--hypora-warning-border)',
 }
 
 const externalBannerButtonStyle: CSSProperties = {
   padding: '3px 10px',
-  border: '1px solid #d4a72c',
+  border: '1px solid var(--hypora-warning-border)',
   borderRadius: 4,
-  background: '#ffffff',
-  color: '#7d4e00',
+  background: 'var(--hypora-bg)',
+  color: 'var(--hypora-warning-fg)',
   fontSize: 13,
   cursor: 'pointer',
 }
@@ -102,6 +102,22 @@ const mainColumnStyle: CSSProperties = {
 function App(): React.JSX.Element {
   const doc = useDocument()
   const { state, editorRef } = doc
+
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    const apply = (): void => {
+      const resolved = doc.theme === 'system' ? (media.matches ? 'dark' : 'light') : doc.theme
+      document.documentElement.dataset.theme = resolved
+    }
+    apply()
+    if (doc.theme !== 'system') return
+    media.addEventListener('change', apply)
+    return () => media.removeEventListener('change', apply)
+  }, [doc.theme])
+
+  useEffect(() => {
+    document.documentElement.style.setProperty('--hypora-editor-font-size', `${doc.fontSize}px`)
+  }, [doc.fontSize])
 
   const setEditorRef = useCallback(
     (handle: MarkdownEditorHandle | null) => {

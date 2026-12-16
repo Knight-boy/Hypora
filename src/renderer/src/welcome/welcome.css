@@ -3,8 +3,8 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  background: #ffffff;
-  color: #24292f;
+  background: var(--hypora-bg);
+  color: var(--hypora-fg);
   font-family:
     -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans GB',
     'Noto Sans CJK SC', sans-serif;
@@ -35,45 +35,45 @@
 .welcome-button {
   min-width: 128px;
   padding: 10px 20px;
-  border: 1px solid #d0d7de;
+  border: 1px solid var(--hypora-border-strong);
   border-radius: 6px;
-  background: #ffffff;
-  color: #24292f;
+  background: var(--hypora-bg);
+  color: var(--hypora-fg);
   font: inherit;
   font-size: 15px;
   cursor: pointer;
 }
 
 .welcome-button:hover {
-  background: #f3f4f6;
+  background: var(--hypora-surface-hover-soft);
 }
 
 .welcome-button-primary {
-  border-color: #0969da;
-  background: #0969da;
+  border-color: var(--hypora-accent);
+  background: var(--hypora-accent);
   color: #ffffff;
 }
 
 .welcome-button-primary:hover {
-  background: #0860ca;
+  background: var(--hypora-accent-hover);
 }
 
 .welcome-button:focus-visible,
 .welcome-recent-item:focus-visible {
-  outline: 2px solid #0969da;
+  outline: 2px solid var(--hypora-accent);
   outline-offset: 2px;
 }
 
 .welcome-recent-title {
   margin: 0 0 12px;
-  color: #57606a;
+  color: var(--hypora-muted);
   font-size: 14px;
   font-weight: 600;
 }
 
 .welcome-recent-empty {
   margin: 0;
-  color: #8c959f;
+  color: var(--hypora-subtle);
   font-size: 14px;
 }
 
@@ -81,11 +81,11 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  border-top: 1px solid #e5e7eb;
+  border-top: 1px solid var(--hypora-border);
 }
 
 .welcome-recent-list li {
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid var(--hypora-border);
 }
 
 .welcome-recent-item {
@@ -96,7 +96,7 @@
   overflow: hidden;
   border: none;
   background: transparent;
-  color: #0969da;
+  color: var(--hypora-accent);
   font: inherit;
   font-size: 15px;
   text-align: left;
@@ -106,5 +106,5 @@
 }
 
 .welcome-recent-item:hover {
-  background: #f3f4f6;
+  background: var(--hypora-surface-hover-soft);
 }

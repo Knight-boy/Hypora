@@ -53,6 +53,54 @@ export function installMenu(win: BrowserWindow): void {
         },
       ],
     },
+    {
+      label: '视图',
+      submenu: [
+        {
+          label: '主题',
+          submenu: [
+            {
+              label: '浅色',
+              type: 'radio',
+              id: 'theme-light',
+              click: () => sendMenuAction(win, 'themeLight'),
+            },
+            {
+              label: '深色',
+              type: 'radio',
+              id: 'theme-dark',
+              click: () => sendMenuAction(win, 'themeDark'),
+            },
+            {
+              label: '跟随系统',
+              type: 'radio',
+              id: 'theme-system',
+              click: () => sendMenuAction(win, 'themeSystem'),
+            },
+          ],
+        },
+        {
+          label: '字号',
+          submenu: [
+            {
+              label: '增大字号',
+              id: 'font-increase',
+              click: () => sendMenuAction(win, 'fontSizeIncrease'),
+            },
+            {
+              label: '减小字号',
+              id: 'font-decrease',
+              click: () => sendMenuAction(win, 'fontSizeDecrease'),
+            },
+            {
+              label: '恢复默认字号',
+              id: 'font-reset',
+              click: () => sendMenuAction(win, 'fontSizeReset'),
+            },
+          ],
+        },
+      ],
+    },
   ]
 
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))

@@ -2,7 +2,15 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import type { ExternalChange, MenuAction, VaultListing } from '../../shared/ipc'
 import { rewritePendingImageRefs } from '../../shared/images'
-import { addRecentDocument, type Settings } from '../../shared/settings'
+import {
+  addRecentDocument,
+  DEFAULT_SETTINGS,
+  FONT_SIZE_DEFAULT,
+  FONT_SIZE_MAX,
+  FONT_SIZE_MIN,
+  type Settings,
+  type ThemeSetting,
+} from '../../shared/settings'
 import type { MarkdownEditorHandle } from './editor/MarkdownEditor'
 import { extractHeadings, type Heading } from './outline/extractHeadings'
 import {
@@ -20,6 +28,8 @@ export type UseDocument = {
   editorRef: RefObject<MarkdownEditorHandle | null>
   openError: string | null
   recentDocuments: string[]
+  theme: ThemeSetting
+  fontSize: number
   vault: VaultListing | null
   headings: Heading[]
   editorSession: EditorSession
@@ -68,6 +78,8 @@ export function useDocument(): UseDocument {
   const [state, dispatch] = useReducer(documentReducer, { kind: 'empty' })
   const [openError, setOpenError] = useState<string | null>(null)
   const [recentDocuments, setRecentDocuments] = useState<string[]>([])
+  const [theme, setTheme] = useState<ThemeSetting>(DEFAULT_SETTINGS.theme)
+  const [fontSize, setFontSize] = useState<number>(DEFAULT_SETTINGS.fontSize)
   const [vault, setVault] = useState<VaultListing | null>(null)
   const [headings, setHeadings] = useState<Heading[]>([])
   const [editorSession, setEditorSession] = useState<EditorSession>({ key: 0, markdown: '' })
@@ -90,7 +102,7 @@ export function useDocument(): UseDocument {
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const autosaveFnRef = useRef<() => Promise<void>>(() => Promise.resolve())
   const savingWaitersRef = useRef<Array<() => void>>([])
-  const settingsRef = useRef<Settings>({ recentDocuments: [], lastFolder: null, lastFileByFolder: {}, autoSave: true })
+  const settingsRef = useRef<Settings>({ ...DEFAULT_SETTINGS })
   const settingsLoadRef = useRef<Promise<void> | null>(null)
 
   const updateExternalChange = useCallback((change: ExternalChange | null): void => {
@@ -130,6 +142,8 @@ export function useDocument(): UseDocument {
         .then((settings) => {
           settingsRef.current = settings
           setRecentDocuments(settings.recentDocuments)
+          setTheme(settings.theme)
+          setFontSize(settings.fontSize)
         })
         .catch((error: unknown) => {
           console.error('[Hypora] 读取设置失败', error)
@@ -518,6 +532,46 @@ export function useDocument(): UseDocument {
       })
   }, [clearAutosaveTimer, ensureSettingsLoaded, scheduleAutosave])
 
+  const changeTheme = useCallback((nextTheme: ThemeSetting): void => {
+    settingsRef.current = { ...settingsRef.current, theme: nextTheme }
+    setTheme(nextTheme)
+    window.hypora
+      .updateSettings({ theme: nextTheme })
+      .then((settings) => {
+        settingsRef.current = settings
+        setTheme(settings.theme)
+      })
+      .catch((error: unknown) => {
+        console.error('[Hypora] 更新主题设置失败', error)
+      })
+  }, [])
+
+  const changeFontSize = useCallback(
+    (direction: 'increase' | 'decrease' | 'reset'): void => {
+      void ensureSettingsLoaded()
+        .then(() => {
+          const current = settingsRef.current.fontSize
+          const next =
+            direction === 'reset'
+              ? FONT_SIZE_DEFAULT
+              : direction === 'increase'
+                ? Math.min(FONT_SIZE_MAX, current + 1)
+                : Math.max(FONT_SIZE_MIN, current - 1)
+          settingsRef.current = { ...settingsRef.current, fontSize: next }
+          setFontSize(next)
+          return window.hypora.updateSettings({ fontSize: next })
+        })
+        .then((settings) => {
+          settingsRef.current = settings
+          setFontSize(settings.fontSize)
+        })
+        .catch((error: unknown) => {
+          console.error('[Hypora] 更新字号设置失败', error)
+        })
+    },
+    [ensureSettingsLoaded],
+  )
+
   const runMenuAction = useCallback(
     (action: MenuAction): void => {
       if (action === 'new') createNew()
@@ -525,9 +579,15 @@ export function useDocument(): UseDocument {
       else if (action === 'openFolder') openFolder()
       else if (action === 'save') void save()
       else if (action === 'toggleAutoSave') toggleAutoSave()
-      else editorRef.current?.insertTable()
+      else if (action === 'insertTable') editorRef.current?.insertTable()
+      else if (action === 'themeLight') changeTheme('light')
+      else if (action === 'themeDark') changeTheme('dark')
+      else if (action === 'themeSystem') changeTheme('system')
+      else if (action === 'fontSizeIncrease') changeFontSize('increase')
+      else if (action === 'fontSizeDecrease') changeFontSize('decrease')
+      else if (action === 'fontSizeReset') changeFontSize('reset')
     },
-    [createNew, openDialog, openFolder, save, toggleAutoSave],
+    [changeFontSize, changeTheme, createNew, openDialog, openFolder, save, toggleAutoSave],
   )
 
   useEffect(() => {
@@ -605,6 +665,8 @@ export function useDocument(): UseDocument {
     editorRef,
     openError,
     recentDocuments,
+    theme,
+    fontSize,
     vault,
     headings,
     editorSession,
