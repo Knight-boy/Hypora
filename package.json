@@ -17,6 +17,7 @@
     "@milkdown/kit": "^7.25.0",
     "katex": "^0.19.1",
     "lowlight": "^3.3.0",
+    "mermaid": "^12.4.1",
     "micromark-util-chunked": "^2.0.1",
     "micromark-util-classify-character": "^2.0.1",
     "micromark-util-resolve-all": "^2.0.1",

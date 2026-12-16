@@ -352,3 +352,40 @@
 .markdown-editor .ProseMirror .hljs-title {
   color: #8250df;
 }
+
+.markdown-editor .ProseMirror .hypora-code-block.is-mermaid:not(.hypora-code-focused) .hypora-code-source {
+  display: none;
+}
+
+.markdown-editor .ProseMirror .hypora-code-block.is-mermaid:not(.hypora-code-focused) .hypora-code-display {
+  display: block;
+}
+
+.markdown-editor .ProseMirror .hypora-code-block.is-mermaid.hypora-code-focused .hypora-code-display {
+  display: none;
+}
+
+.markdown-editor .ProseMirror .hypora-code-block.is-mermaid .hypora-code-display {
+  padding: 12px 16px;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  background: #ffffff;
+  overflow-x: auto;
+  cursor: pointer;
+}
+
+.markdown-editor .ProseMirror .hypora-code-block.is-mermaid .hypora-code-display svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+
+.markdown-editor .ProseMirror .hypora-code-block.is-mermaid .hypora-code-display.hypora-mermaid-error {
+  border-color: #ffcecb;
+  background: #ffebe9;
+  color: #cf222e;
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 0.9em;
+  white-space: pre-wrap;
+}
