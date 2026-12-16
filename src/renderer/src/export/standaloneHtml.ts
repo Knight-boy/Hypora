@@ -51,6 +51,7 @@ export const EXPORT_CSS = `
     overflow-x: auto;
     background: #f6f8fa;
     border-radius: 6px;
+    font-family: Consolas, 'Courier New', monospace;
     font-size: 0.9em;
     line-height: 1.55;
   }
@@ -58,6 +59,7 @@ export const EXPORT_CSS = `
     padding: 0.15em 0.35em;
     background: #f6f8fa;
     border-radius: 4px;
+    font-family: Consolas, 'Courier New', monospace;
     font-size: 0.9em;
   }
   .markdown-body pre code { padding: 0; background: transparent; }
