@@ -13,7 +13,9 @@ test('Ctrl+/ 切换源码模式，源码编辑保存后切回所见即所得', a
   await app.evaluate(({ Menu }) => {
     Menu.getApplicationMenu()?.getMenuItemById('toggle-autosave')?.click()
   })
-  await page.waitForTimeout(150)
+  await expect
+    .poll(() => page.evaluate(() => window.hypora.getSettings().then((settings) => settings.autoSave)))
+    .toBe(false)
   const before = await page.evaluate(() => (window as any).__editor.getMarkdown() as string)
 
   await page.keyboard.press('Control+/')

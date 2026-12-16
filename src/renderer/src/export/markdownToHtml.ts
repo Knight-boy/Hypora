@@ -11,6 +11,8 @@ import type { MermaidRenderResult } from '../editor/mermaidLoader'
 import { remarkDetails } from '../editor/remark/details'
 import { remarkHighlight } from '../editor/remark/highlight'
 import { remarkInlineHtml } from '../editor/remark/htmlTags'
+import { parseHtmlTag, remarkRawHtml, VOID_HTML_TAGS } from '../editor/remark/rawHtml'
+import { sanitizeHtmlString, sanitizeInlineTagPair } from '../sanitizeHtml'
 import { escapeHtml } from './standaloneHtml'
 
 export type ExportAssets = {
@@ -77,6 +79,7 @@ export async function renderExportBody(markdown: string, assets: ExportAssets): 
     .use(remarkHighlight)
     .use(remarkInlineHtml)
     .use(remarkDetails)
+    .use(remarkRawHtml)
   const tree = (await processor.run(processor.parse(markdown))) as MdastNode
 
   let katexPromise: Promise<typeof import('katex').default> | null = null
@@ -104,7 +107,45 @@ export async function renderExportBody(markdown: string, assets: ExportAssets): 
   }
   collectDefinitions(tree)
 
+  const processRawHtml = async (raw: string): Promise<string> => {
+    const clean = sanitizeHtmlString(raw)
+    if (typeof document === 'undefined' || !/<img\b/i.test(clean)) return clean
+    const template = document.createElement('template')
+    template.innerHTML = clean
+    const images = Array.from(template.content.querySelectorAll('img'))
+    for (const img of images) {
+      const src = img.getAttribute('src') ?? ''
+      if (src.trim() === '' || src.startsWith('data:')) continue
+      const alt = img.getAttribute('alt') ?? ''
+      const dataUrl = await assets.resolveImage(src, alt)
+      if (dataUrl !== null) {
+        img.setAttribute('src', dataUrl)
+        continue
+      }
+      const placeholder = document.createElement('span')
+      placeholder.className = 'image-placeholder'
+      placeholder.textContent = alt ? `${alt}（${src}）` : src
+      img.replaceWith(placeholder)
+    }
+    return template.innerHTML
+  }
+
   const convertNode = async (node: MdastNode): Promise<MdastNode | null> => {
+    if (node.type === 'html_block') {
+      const raw = typeof node.value === 'string' ? node.value : ''
+      return { type: 'export_raw_html', value: await processRawHtml(raw) }
+    }
+    if (node.type === 'html' && typeof node.value === 'string') {
+      const tag = parseHtmlTag(node.value)
+      const renderable =
+        tag !== null &&
+        (tag.selfClosing || (tag.kind === 'open' && VOID_HTML_TAGS.has(tag.name.toLowerCase())))
+      if (renderable) {
+        const clean = await processRawHtml(node.value)
+        if (clean.trim() !== '') return { type: 'export_raw_html', value: clean }
+      }
+      return null
+    }
     if (node.type === 'code') {
       const lang = (node.lang ?? '').trim().toLowerCase()
       const code = typeof node.value === 'string' ? node.value : ''
@@ -205,6 +246,21 @@ export async function renderExportBody(markdown: string, assets: ExportAssets): 
     html_br: () => ({ type: 'element', tagName: 'br', properties: {}, children: [] }),
     html_summary: elementHandler('summary'),
     html_details: elementHandler('details', { open: true }),
+    html_block: (_state, node) => ({
+      type: 'raw',
+      value: typeof node.value === 'string' ? sanitizeHtmlString(node.value) : '',
+    }),
+    html_inline_element: (state, node) => {
+      const open = typeof node.open === 'string' ? node.open : ''
+      const close = typeof node.close === 'string' ? node.close : ''
+      const pair = sanitizeInlineTagPair(open, close)
+      const children = state.all(node)
+      const result: unknown[] = []
+      if (pair.open !== '') result.push({ type: 'raw', value: pair.open })
+      result.push(...children)
+      if (pair.close !== '') result.push({ type: 'raw', value: pair.close })
+      return result
+    },
     html: (_state, node) => {
       const value = typeof node.value === 'string' ? node.value : ''
       if (/^\s*<\s*\/?\s*(script|style)\b/i.test(value)) return { type: 'text', value: '' }

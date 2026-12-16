@@ -22,7 +22,7 @@ test('导出 HTML：独立文件、内嵌样式与图片、渲染公式图表、
   expect(html).toContain('<h1>导出标题</h1>')
   expect(html).toContain('<mark class="hypora-highlight">高亮</mark>')
   expect(html).toContain('<u>下划线</u>')
-  expect(html).toMatch(/&(lt|#x3C);span onclick/)
+  expect(html).toContain('<span>源码HTML</span>')
   expect(html).not.toMatch(/<span[^>]*onclick/i)
   expect(html).not.toMatch(/<script/i)
   expect(html).not.toContain("alert('xss')")

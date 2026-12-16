@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { expect, test } from 'vitest'
 import { renderExportBody, type ExportAssets } from '../../src/renderer/src/export/markdownToHtml'
 import { buildStandaloneHtml, escapeHtml } from '../../src/renderer/src/export/standaloneHtml'
@@ -68,17 +69,41 @@ test('导出正文：公式转 MathML，Mermaid 转 SVG 或错误文本，图片
   expect(html).toContain('assets/missing.png')
 })
 
-test('导出正文：不再渲染任意 HTML，script/style 被丢弃，白名单仍渲染', async () => {
+test('导出正文：原生 HTML 经过净化，script/style 被丢弃，白名单仍渲染', async () => {
   const html = await renderExportBody(
     '<script>alert(1)</script>\n\n<style>body{color:red}</style>\n\n<div onclick="x">块</div>\n\n<img src=x onerror="alert(2)">\n\n<u>安全</u>\n',
     stubAssets,
   )
-  expect(html).not.toMatch(/<script|<style|<div|<img/i)
+  expect(html).not.toMatch(/<script|<style/i)
+  expect(html).toContain('<div>块</div>')
+  expect(html).toContain('<span class="image-placeholder">x</span>')
   expect(html).not.toMatch(/<[^>]*\son[a-z]+\s*=/i)
   expect(html).not.toContain('alert(1)')
-  expect(html).toMatch(/&(lt|#x3C);div onclick/)
-  expect(html).toContain('块')
+  expect(html).not.toContain('color:red')
   expect(html).toContain('<u>安全</u>')
+})
+
+test('导出正文：原生 HTML 中的图片内嵌为 data URL 或占位', async () => {
+  const html = await renderExportBody(
+    '<p>图 <img src="assets/a.png" alt="图"> 与 <img src="assets/missing.png" alt="缺"></p>\n',
+    stubAssets,
+  )
+  expect(html).toContain('<img src="data:image/png;base64,AAAA" alt="图">')
+  expect(html).not.toContain('src="assets/missing.png"')
+  expect(html).toContain('image-placeholder')
+  expect(html).toContain('缺（assets/missing.png）')
+})
+
+test('导出正文：原生 HTML 的标签、属性和嵌套 Markdown 一并渲染', async () => {
+  const html = await renderExportBody(
+    '<div align="center">居中</div>\n\n前文 <span style="color:red" onclick="x">红字 **粗体**</span> 后文\n\n<a href="javascript:alert(1)">危险链接</a>\n',
+    stubAssets,
+  )
+  expect(html).toContain('<div align="center">居中</div>')
+  expect(html).toContain('<span style="color:red">红字 <strong>粗体</strong></span>')
+  expect(html).not.toContain('onclick')
+  expect(html).not.toContain('javascript:')
+  expect(html).toContain('危险链接')
 })
 
 test('导出正文：脚注编号引用并把定义放在文末', async () => {

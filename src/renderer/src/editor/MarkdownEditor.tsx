@@ -35,6 +35,12 @@ import { createCodeBlockPlugins } from './plugins/codeBlock'
 import { htmlDetailsSchema, htmlSummarySchema, remarkDetailsPlugin } from './plugins/details'
 import { createFootnotePlugins } from './plugins/footnotes'
 import { htmlBrSchema, htmlTagMarks, remarkInlineHtmlPlugin } from './plugins/htmlTags'
+import {
+  createRawHtmlNodeViews,
+  htmlBlockSchema,
+  htmlInlineElementSchema,
+  remarkRawHtmlPlugin,
+} from './plugins/rawHtml'
 import '@milkdown/kit/prose/view/style/prosemirror.css'
 import '@milkdown/kit/prose/tables/style/tables.css'
 import '@milkdown/kit/prose/gapcursor/style/gapcursor.css'
@@ -351,6 +357,11 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       const root = rootRef.current
       if (!root) return
       let disposed = false
+      const mediaContext = {
+        getDocumentPath: () => documentPathRef.current,
+        getPendingAssetsDir: () => window.hypora.pendingAssetsDir,
+        refreshers: imageRefreshersRef.current,
+      }
 
       const editor = Editor.make()
         .config((ctx) => {
@@ -380,6 +391,10 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         .use(htmlSummarySchema)
         .use(htmlDetailsSchema)
         .use(remarkDetailsPlugin)
+        .use(remarkRawHtmlPlugin)
+        .use(htmlBlockSchema)
+        .use(htmlInlineElementSchema)
+        .use(createRawHtmlNodeViews(mediaContext))
         .use(createFootnotePlugins({ refreshers: footnoteRefreshersRef.current }))
         .use(createCodeBlockPlugins({ refreshers: codeBlockRefreshersRef.current }))
         .use(history)
@@ -387,13 +402,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         .use(listener)
         .use(createPlaceholderPlugin())
         .use(createTableKeymap())
-        .use(
-          createImageViewPlugin({
-            getDocumentPath: () => documentPathRef.current,
-            getPendingAssetsDir: () => window.hypora.pendingAssetsDir,
-            refreshers: imageRefreshersRef.current,
-          }),
-        )
+        .use(createImageViewPlugin(mediaContext))
 
       editorRef.current = editor
 
