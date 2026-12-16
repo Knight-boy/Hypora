@@ -5,6 +5,7 @@ import { addRowWithAlignment, exitTable, gfm, insertTableCommand } from '@milkdo
 import { history } from '@milkdown/kit/plugin/history'
 import { cursor } from '@milkdown/kit/plugin/cursor'
 import { listener, listenerCtx } from '@milkdown/kit/plugin/listener'
+import { clipboard } from '@milkdown/kit/plugin/clipboard'
 import { $prose, $useKeymap, $view, callCommand, getMarkdown } from '@milkdown/kit/utils'
 import { Plugin, PluginKey, TextSelection, type Transaction } from '@milkdown/kit/prose/state'
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view'
@@ -369,6 +370,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         .use(latexBlockCloseInputRule)
         .use(mathPastePlugin)
         .use(createMathNodeViews())
+        .use(clipboard)
         .use(highlightSchema)
         .use(highlightInputRule)
         .use(remarkHighlightPlugin)

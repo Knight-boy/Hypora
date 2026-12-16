@@ -1,11 +1,11 @@
 import type { MilkdownPlugin } from '@milkdown/kit/ctx'
 import { InputRule } from '@milkdown/kit/prose/inputrules'
-import { Fragment, Slice, type Node as ProseNode } from '@milkdown/kit/prose/model'
+import { type Node as ProseNode } from '@milkdown/kit/prose/model'
 import { NodeSelection, Plugin, TextSelection, type EditorState, type Transaction } from '@milkdown/kit/prose/state'
-import { $inputRule, $nodeSchema, $prose, $remark, $view } from '@milkdown/kit/utils'
+import { $inputRule, $nodeSchema, $prose, $remark, $view, markdownToSlice } from '@milkdown/kit/utils'
 import remarkMath from 'remark-math'
 import { renderMathHtml } from '../mathLoader'
-import { parseMathPaste } from './mathDelimiters'
+import { normalizeDelimitedMath } from './mathDelimiters'
 
 export const remarkMathPlugin = $remark('remarkMath', () => remarkMath)
 
@@ -209,7 +209,7 @@ export const latexBlockCloseInputRule = $inputRule(
 )
 
 export const mathPastePlugin = $prose(
-  () =>
+  (ctx) =>
     new Plugin({
       props: {
         handlePaste(view, event) {
@@ -217,36 +217,19 @@ export const mathPastePlugin = $prose(
           if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return false
           const text = event.clipboardData?.getData('text/plain') ?? ''
           if (!text) return false
-          const { selection, schema } = view.state
+          const normalized = normalizeDelimitedMath(text)
+          if (normalized === text) return false
+          const { selection } = view.state
           if (selection.$from.parent.type.spec.code) return false
           if (selection.$from.marks().some((mark) => mark.type.name === 'inlineCode')) return false
-          const parsed = parseMathPaste(text)
-          if (!parsed.hasMath) return false
-          const inlineType = schema.nodes.math_inline
-          const blockType = schema.nodes.math_block
-          const paragraphType = schema.nodes.paragraph
-          if (!inlineType || !blockType || !paragraphType) return false
-
-          const nodes: ProseNode[] = []
-          for (const block of parsed.blocks) {
-            if (block.type === 'math_block') {
-              nodes.push(blockType.create({ value: block.value }))
-              continue
-            }
-            const children: ProseNode[] = []
-            for (const token of block.tokens) {
-              if (token.type === 'text') {
-                if (token.value !== '') children.push(schema.text(token.value))
-              } else {
-                children.push(inlineType.create({ value: token.value }))
-              }
-            }
-            nodes.push(paragraphType.create(null, children))
+          try {
+            const slice = markdownToSlice(normalized)(ctx)
+            const tr = view.state.tr.replaceSelection(slice).scrollIntoView()
+            view.dispatch(tr)
+          } catch (error) {
+            console.error('[Hypora] 粘贴公式失败', error)
+            return false
           }
-          if (nodes.length === 0) return false
-          const slice = Slice.maxOpen(Fragment.fromArray(nodes))
-          const tr = view.state.tr.replaceSelection(slice).scrollIntoView()
-          view.dispatch(tr)
           event.preventDefault()
           return true
         },

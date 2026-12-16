@@ -1,115 +1,3 @@
-export type InlineMathToken =
-  | { type: 'text'; value: string }
-  | { type: 'math_inline'; value: string }
-
-export type MathPasteBlock =
-  | { type: 'paragraph'; tokens: InlineMathToken[] }
-  | { type: 'math_block'; value: string }
-
-export type MathPasteResult = {
-  hasMath: boolean
-  blocks: MathPasteBlock[]
-}
-
-function findClosingDollar(text: string, from: number): number {
-  for (let i = from; i < text.length; i += 1) {
-    if (text[i] === '\\') {
-      i += 1
-      continue
-    }
-    if (text[i] === '$') return i
-  }
-  return -1
-}
-
-export function parseInlineMath(text: string): InlineMathToken[] {
-  const tokens: InlineMathToken[] = []
-  let buffer = ''
-
-  const flush = (): void => {
-    if (buffer !== '') {
-      tokens.push({ type: 'text', value: buffer })
-      buffer = ''
-    }
-  }
-
-  const pushMath = (raw: string): boolean => {
-    const value = raw.trim()
-    if (value === '') return false
-    flush()
-    tokens.push({ type: 'math_inline', value })
-    return true
-  }
-
-  let i = 0
-  while (i < text.length) {
-    const ch = text[i]
-
-    if (ch === '`') {
-      let run = 1
-      while (text[i + run] === '`') run += 1
-      const fence = '`'.repeat(run)
-      const close = text.indexOf(fence, i + run)
-      if (close !== -1) {
-        const end = close + run
-        buffer += text.slice(i, end)
-        i = end
-      } else {
-        buffer += fence
-        i += run
-      }
-      continue
-    }
-
-    if (ch === '\\') {
-      const next = text[i + 1]
-      if (next === '(' || next === '[') {
-        const closer = next === '(' ? '\\)' : '\\]'
-        const close = text.indexOf(closer, i + 2)
-        if (close !== -1 && pushMath(text.slice(i + 2, close))) {
-          i = close + 2
-          continue
-        }
-      }
-      if (next === undefined) {
-        buffer += ch
-        i += 1
-      } else {
-        buffer += ch + next
-        i += 2
-      }
-      continue
-    }
-
-    if (ch === '$') {
-      if (text[i + 1] === '$') {
-        const close = text.indexOf('$$', i + 2)
-        if (close > i + 2 && pushMath(text.slice(i + 2, close))) {
-          i = close + 2
-          continue
-        }
-        buffer += '$$'
-        i += 2
-        continue
-      }
-      const close = findClosingDollar(text, i + 1)
-      if (close > i + 1 && pushMath(text.slice(i + 1, close))) {
-        i = close + 1
-        continue
-      }
-      buffer += '$'
-      i += 1
-      continue
-    }
-
-    buffer += ch
-    i += 1
-  }
-
-  flush()
-  return tokens
-}
-
 type DelimitedBlockMatch = { value: string; next: number }
 
 function matchDelimitedBlock(
@@ -140,41 +28,81 @@ function matchDelimitedBlock(
   return null
 }
 
-function isBlankParagraph(block: MathPasteBlock): boolean {
-  if (block.type !== 'paragraph') return false
-  return block.tokens.every((token) => token.type === 'text' && token.value.trim() === '')
+function normalizeInlineLatex(text: string): string {
+  let output = ''
+  let i = 0
+  while (i < text.length) {
+    const ch = text[i]
+
+    if (ch === '`') {
+      let run = 1
+      while (text[i + run] === '`') run += 1
+      const fence = '`'.repeat(run)
+      const close = text.indexOf(fence, i + run)
+      if (close !== -1) {
+        const end = close + run
+        output += text.slice(i, end)
+        i = end
+      } else {
+        output += fence
+        i += run
+      }
+      continue
+    }
+
+    if (ch === '\\') {
+      const next = text[i + 1]
+      if (next === '(' || next === '[') {
+        const closer = next === '(' ? '\\)' : '\\]'
+        const close = text.indexOf(closer, i + 2)
+        if (close !== -1) {
+          const value = text.slice(i + 2, close).trim()
+          if (value !== '') {
+            output += `$${value}$`
+            i = close + 2
+            continue
+          }
+        }
+        output += ch + next
+        i += 2
+        continue
+      }
+      if (next === undefined) {
+        output += ch
+        i += 1
+      } else {
+        output += ch + next
+        i += 2
+      }
+      continue
+    }
+
+    output += ch
+    i += 1
+  }
+  return output
 }
 
-export function parseMathPaste(input: string): MathPasteResult {
-  const normalized = input.replace(/\r\n?/g, '\n')
-  const lines = normalized.split('\n')
-  const blocks: MathPasteBlock[] = []
-  let hasMath = false
-
+// 把粘贴文本中的 \(...\)、\[...\] 以及独立成行的 $$...$$ 规范为 remark-math 能解析的 Markdown 公式。
+export function normalizeDelimitedMath(input: string): string {
+  const lines = input.replace(/\r\n?/g, '\n').split('\n')
+  const output: string[] = []
   let i = 0
   while (i < lines.length) {
     const dollarBlock = matchDelimitedBlock(lines, i, '$$', '$$')
     if (dollarBlock) {
-      blocks.push({ type: 'math_block', value: dollarBlock.value })
-      hasMath = true
+      output.push('$$', dollarBlock.value, '$$')
       i = dollarBlock.next
       continue
     }
     const latexBlock = matchDelimitedBlock(lines, i, '\\[', '\\]')
     if (latexBlock) {
-      blocks.push({ type: 'math_block', value: latexBlock.value })
-      hasMath = true
+      output.push('$$', latexBlock.value, '$$')
       i = latexBlock.next
       continue
     }
-    const tokens = parseInlineMath(lines[i])
-    if (tokens.some((token) => token.type === 'math_inline')) hasMath = true
-    blocks.push({ type: 'paragraph', tokens })
+    output.push(normalizeInlineLatex(lines[i]))
     i += 1
   }
-
-  while (blocks.length > 0 && isBlankParagraph(blocks[0])) blocks.shift()
-  while (blocks.length > 0 && isBlankParagraph(blocks[blocks.length - 1])) blocks.pop()
-
-  return { hasMath, blocks }
+  return output.join('\n')
 }
