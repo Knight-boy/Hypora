@@ -41,6 +41,7 @@ test('修改一处后保存：文件头整段不变，其余内容不丢失', as
     '`行内代码`',
     '[链接](https://example.com)',
     '==高亮文字==',
+    '$a^2 + b^2 = c^2$',
     '<u>下划线</u>',
     'H<sub>2</sub>O',
     'x<sup>2</sup>',
@@ -89,6 +90,10 @@ test('保存后的文件重新打开仍能正常渲染', async () => {
   await expect(reopened.locator('details summary')).toHaveText('点击展开')
   await expect(reopened.locator('sup.hypora-footnote-ref')).toHaveCount(2)
   await expect(reopened.locator('mark[data-type="highlight"]')).toHaveText('高亮文字')
+  await expect(reopened.locator('.hypora-math-inline .katex')).toBeVisible()
+  await expect(reopened.locator('.hypora-math-block .katex-display')).toBeVisible()
+  await expect(reopened.locator('.hypora-code-block.is-mermaid .hypora-code-display svg')).toBeVisible()
+  await expect(reopened.locator('.hypora-code-block pre code .hljs-keyword').first()).toHaveText('const')
   await expect(reopened).toContainText('新增的句子。')
   await second.close()
 })
