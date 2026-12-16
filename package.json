@@ -23,7 +23,9 @@
     "micromark-util-resolve-all": "^2.0.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "rehype-stringify": "^10.0.1",
     "remark-math": "^6.0.0",
+    "remark-rehype": "^11.1.2",
     "unist-util-visit": "^5.2.0"
   },
   "devDependencies": {
