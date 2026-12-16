@@ -43,6 +43,10 @@ const statusErrorStyle: CSSProperties = {
   textOverflow: 'ellipsis',
 }
 
+const statusNoticeStyle: CSSProperties = {
+  color: '#0969da',
+}
+
 const openErrorStyle: CSSProperties = {
   flexShrink: 0,
   padding: '8px 16px',
@@ -50,6 +54,28 @@ const openErrorStyle: CSSProperties = {
   color: '#cf222e',
   fontSize: 14,
   borderBottom: '1px solid #ffcecb',
+}
+
+const externalBannerStyle: CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 12,
+  flexShrink: 0,
+  padding: '8px 16px',
+  background: '#fff8c5',
+  color: '#7d4e00',
+  fontSize: 14,
+  borderBottom: '1px solid #f0d58c',
+}
+
+const externalBannerButtonStyle: CSSProperties = {
+  padding: '3px 10px',
+  border: '1px solid #d4a72c',
+  borderRadius: 4,
+  background: '#ffffff',
+  color: '#7d4e00',
+  fontSize: 13,
+  cursor: 'pointer',
 }
 
 const editorAreaStyle: CSSProperties = {
@@ -100,9 +126,45 @@ function App(): React.JSX.Element {
                 保存失败：{state.saveError}
               </span>
             )}
+            {doc.notice !== null && (
+              <span className="status-notice" style={statusNoticeStyle}>
+                {doc.notice}
+              </span>
+            )}
           </>
         )}
       </div>
+      {doc.externalChange !== null && state.kind === 'doc' && (
+        <div className="external-banner" role="alert" style={externalBannerStyle}>
+          {doc.externalChange.kind === 'deleted' ? (
+            <>
+              <span>文件已被删除</span>
+              <button
+                type="button"
+                style={externalBannerButtonStyle}
+                onClick={() => {
+                  void doc.saveAs()
+                }}
+              >
+                另存为
+              </button>
+              <button type="button" style={externalBannerButtonStyle} onClick={doc.closeDocument}>
+                关闭文档
+              </button>
+            </>
+          ) : (
+            <>
+              <span>文件已被其他程序修改</span>
+              <button type="button" style={externalBannerButtonStyle} onClick={doc.loadDiskVersion}>
+                载入磁盘版本
+              </button>
+              <button type="button" style={externalBannerButtonStyle} onClick={doc.keepLocalVersion}>
+                保留我的版本
+              </button>
+            </>
+          )}
+        </div>
+      )}
       {doc.openError !== null && (
         <div className="open-error" role="alert" style={openErrorStyle}>
           {doc.openError}

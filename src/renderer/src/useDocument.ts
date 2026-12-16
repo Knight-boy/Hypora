@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import type { RefObject } from 'react'
-import type { MenuAction, VaultListing } from '../../shared/ipc'
+import type { ExternalChange, MenuAction, VaultListing } from '../../shared/ipc'
 import { addRecentDocument, type Settings } from '../../shared/settings'
 import type { MarkdownEditorHandle } from './editor/MarkdownEditor'
 import {
@@ -20,15 +20,33 @@ export type UseDocument = {
   recentDocuments: string[]
   vault: VaultListing | null
   editorSession: EditorSession
+  notice: string | null
+  externalChange: ExternalChange | null
   openPath: (filePath: string) => void
   openDialog: () => void
   createNew: () => void
   save: () => Promise<void>
+  saveAs: () => Promise<void>
+  loadDiskVersion: () => void
+  keepLocalVersion: () => void
+  closeDocument: () => void
   onEditorChange: () => void
   markEdited: () => void
 }
 
 const DISCARD_CONFIRM_MESSAGE = '当前文档有未保存的修改，确定要放弃吗？'
+const EXTERNAL_RELOAD_NOTICE = '文件已在外部修改，已重新载入'
+const NOTICE_DURATION_MS = 3000
+
+function baseNameOf(filePath: string): string {
+  const lastSeparator = Math.max(filePath.lastIndexOf('\\'), filePath.lastIndexOf('/'))
+  return filePath.slice(lastSeparator + 1)
+}
+
+function directoryOf(filePath: string): string | undefined {
+  const lastSeparator = Math.max(filePath.lastIndexOf('\\'), filePath.lastIndexOf('/'))
+  return lastSeparator > 0 ? filePath.slice(0, lastSeparator) : undefined
+}
 
 function openErrorMessage(code: 'not-found' | 'not-utf8' | 'io', message: string): string {
   return code === 'not-utf8'
@@ -46,6 +64,8 @@ export function useDocument(): UseDocument {
   const [recentDocuments, setRecentDocuments] = useState<string[]>([])
   const [vault, setVault] = useState<VaultListing | null>(null)
   const [editorSession, setEditorSession] = useState<EditorSession>({ key: 0, markdown: '' })
+  const [notice, setNotice] = useState<string | null>(null)
+  const [externalChange, setExternalChange] = useState<ExternalChange | null>(null)
 
   const editorRef = useRef<MarkdownEditorHandle | null>(null)
   const stateRef = useRef(state)
@@ -53,10 +73,12 @@ export function useDocument(): UseDocument {
 
   const nextEditorKeyRef = useRef(1)
   const savedMarkdownRef = useRef('')
+  const diskBaselineRef = useRef('')
   const docSessionRef = useRef(0)
   const openRequestRef = useRef(0)
   const initialOpenRef = useRef(false)
   const savingRef = useRef(false)
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const settingsRef = useRef<Settings>({ recentDocuments: [], lastFolder: null, lastFileByFolder: {}, autoSave: true })
   const settingsLoadRef = useRef<Promise<void> | null>(null)
 
@@ -64,6 +86,15 @@ export function useDocument(): UseDocument {
     const key = nextEditorKeyRef.current
     nextEditorKeyRef.current += 1
     setEditorSession({ key, markdown })
+  }, [])
+
+  const showNotice = useCallback((message: string): void => {
+    setNotice(message)
+    if (noticeTimerRef.current !== null) clearTimeout(noticeTimerRef.current)
+    noticeTimerRef.current = setTimeout(() => {
+      noticeTimerRef.current = null
+      setNotice(null)
+    }, NOTICE_DURATION_MS)
   }, [])
 
   // 设置只从主进程加载一次；记录最近文件必须等它完成，避免用默认空列表覆盖已保存的记录。
@@ -124,7 +155,10 @@ export function useDocument(): UseDocument {
           }
           docSessionRef.current += 1
           savedMarkdownRef.current = result.content
+          diskBaselineRef.current = result.content
           setOpenError(null)
+          setNotice(null)
+          setExternalChange(null)
           mountContent(result.content)
           dispatch({
             type: 'loaded',
@@ -148,7 +182,10 @@ export function useDocument(): UseDocument {
     openRequestRef.current += 1
     docSessionRef.current += 1
     savedMarkdownRef.current = ''
+    diskBaselineRef.current = ''
     setOpenError(null)
+    setNotice(null)
+    setExternalChange(null)
     mountContent('')
     dispatch({ type: 'create' })
   }, [mountContent])
@@ -217,49 +254,113 @@ export function useDocument(): UseDocument {
     dispatch({ type: 'edited' })
   }, [])
 
-  const save = useCallback(async (): Promise<void> => {
-    const current = stateRef.current
-    if (!shouldSave(current) || current.kind !== 'doc') return
-    if (savingRef.current) return
-    if (editorRef.current === null) {
-      dispatch({ type: 'saveFailed', message: '编辑器尚未就绪' })
-      return
-    }
-    const session = docSessionRef.current
-    savingRef.current = true
-    try {
-      let filePath = current.filePath
-      let encoding = current.encoding
-      let lineEnding = current.lineEnding
-      if (filePath === null) {
-        const picked = await window.hypora.pickSavePath('未命名')
-        if (docSessionRef.current !== session) return
-        if (picked.canceled) return
-        filePath = picked.filePath
-        encoding = 'utf8'
-        lineEnding = 'lf'
-      }
-      const markdown = editorRef.current?.getMarkdown() ?? ''
-      const result = await window.hypora.writeDocument(filePath, markdown, { encoding, lineEnding })
-      if (docSessionRef.current !== session) return
-      if (!result.ok) {
-        dispatch({ type: 'saveFailed', message: result.message })
+  const performSave = useCallback(
+    async (forcePicker: boolean): Promise<void> => {
+      const current = stateRef.current
+      if (current.kind !== 'doc') return
+      if (!forcePicker && !shouldSave(current)) return
+      if (savingRef.current) return
+      if (editorRef.current === null) {
+        dispatch({ type: 'saveFailed', message: '编辑器尚未就绪' })
         return
       }
-      savedMarkdownRef.current = markdown
-      dispatch({ type: 'saveSucceeded', filePath, encoding, lineEnding })
-      recordRecentDocument(filePath)
-      if ((editorRef.current?.getMarkdown() ?? '') !== markdown) {
-        // 写入期间内容又变了，文件里不是最新内容，仍保持未保存标记。
-        dispatch({ type: 'edited' })
+      const session = docSessionRef.current
+      savingRef.current = true
+      try {
+        let filePath = current.filePath
+        let encoding = current.encoding
+        let lineEnding = current.lineEnding
+        if (filePath === null || forcePicker) {
+          const defaultName = filePath === null ? '未命名' : baseNameOf(filePath)
+          const directory = filePath === null ? undefined : directoryOf(filePath)
+          const picked = await window.hypora.pickSavePath(defaultName, directory)
+          if (docSessionRef.current !== session) return
+          if (picked.canceled) return
+          filePath = picked.filePath
+          if (current.filePath === null) {
+            encoding = 'utf8'
+            lineEnding = 'lf'
+          }
+        }
+        const markdown = editorRef.current?.getMarkdown() ?? ''
+        const result = await window.hypora.writeDocument(filePath, markdown, { encoding, lineEnding })
+        if (docSessionRef.current !== session) return
+        if (!result.ok) {
+          dispatch({ type: 'saveFailed', message: result.message })
+          return
+        }
+        savedMarkdownRef.current = markdown
+        diskBaselineRef.current = markdown
+        setExternalChange(null)
+        setNotice(null)
+        dispatch({ type: 'saveSucceeded', filePath, encoding, lineEnding })
+        recordRecentDocument(filePath)
+        if ((editorRef.current?.getMarkdown() ?? '') !== markdown) {
+          // 写入期间内容又变了，文件里不是最新内容，仍保持未保存标记。
+          dispatch({ type: 'edited' })
+        }
+      } catch (error) {
+        if (docSessionRef.current !== session) return
+        dispatch({ type: 'saveFailed', message: errorMessage(error) })
+      } finally {
+        savingRef.current = false
       }
-    } catch (error) {
-      if (docSessionRef.current !== session) return
-      dispatch({ type: 'saveFailed', message: errorMessage(error) })
-    } finally {
-      savingRef.current = false
-    }
-  }, [recordRecentDocument])
+    },
+    [recordRecentDocument],
+  )
+
+  const save = useCallback((): Promise<void> => performSave(false), [performSave])
+  const saveAs = useCallback((): Promise<void> => performSave(true), [performSave])
+
+  const applyDiskVersion = useCallback(
+    (change: Extract<ExternalChange, { kind: 'content' }>): void => {
+      docSessionRef.current += 1
+      savedMarkdownRef.current = change.content
+      diskBaselineRef.current = change.content
+      setOpenError(null)
+      setExternalChange(null)
+      mountContent(change.content)
+      dispatch({
+        type: 'loaded',
+        filePath: change.filePath,
+        encoding: change.encoding,
+        lineEnding: change.lineEnding,
+      })
+    },
+    [mountContent],
+  )
+
+  const loadDiskVersion = useCallback((): void => {
+    const change = externalChange
+    if (change === null || change.kind !== 'content') return
+    const current = stateRef.current
+    if (current.kind !== 'doc' || current.filePath !== change.filePath) return
+    applyDiskVersion(change)
+  }, [applyDiskVersion, externalChange])
+
+  const keepLocalVersion = useCallback((): void => {
+    const change = externalChange
+    if (change === null || change.kind !== 'content') return
+    const current = stateRef.current
+    if (current.kind !== 'doc' || current.filePath !== change.filePath) return
+    // 记住这份外部内容作为基线：同样的内容不再提示，之后的变化仍会提示。
+    diskBaselineRef.current = change.content
+    setExternalChange(null)
+  }, [externalChange])
+
+  const closeDocument = useCallback((): void => {
+    const current = stateRef.current
+    if (current.kind !== 'doc') return
+    if (shouldConfirmClose(current) && !window.confirm(DISCARD_CONFIRM_MESSAGE)) return
+    openRequestRef.current += 1
+    docSessionRef.current += 1
+    savedMarkdownRef.current = ''
+    diskBaselineRef.current = ''
+    setOpenError(null)
+    setNotice(null)
+    setExternalChange(null)
+    dispatch({ type: 'closed' })
+  }, [])
 
   const runMenuAction = useCallback(
     (action: MenuAction): void => {
@@ -292,6 +393,33 @@ export function useDocument(): UseDocument {
   }, [refreshVault])
 
   useEffect(() => {
+    return window.hypora.onExternalChanged((change) => {
+      const current = stateRef.current
+      if (current.kind !== 'doc' || current.filePath === null || current.filePath !== change.filePath) return
+      if (change.kind === 'deleted') {
+        setExternalChange({ kind: 'deleted', filePath: change.filePath })
+        return
+      }
+      if (change.content === savedMarkdownRef.current || change.content === diskBaselineRef.current) return
+      if (!current.dirty) {
+        applyDiskVersion(change)
+        showNotice(EXTERNAL_RELOAD_NOTICE)
+        return
+      }
+      setExternalChange((previous) => {
+        if (previous !== null && previous.kind === 'content' && previous.content === change.content) return previous
+        return change
+      })
+    })
+  }, [applyDiskVersion, showNotice])
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current !== null) clearTimeout(noticeTimerRef.current)
+    }
+  }, [])
+
+  useEffect(() => {
     if (initialOpenRef.current) return
     initialOpenRef.current = true
     const file = window.hypora.initialFile
@@ -320,10 +448,16 @@ export function useDocument(): UseDocument {
     recentDocuments,
     vault,
     editorSession,
+    notice,
+    externalChange,
     openPath,
     openDialog,
     createNew,
     save,
+    saveAs,
+    loadDiskVersion,
+    keepLocalVersion,
+    closeDocument,
     onEditorChange,
     markEdited,
   }

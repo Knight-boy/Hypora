@@ -3,6 +3,7 @@ import type { IpcRendererEvent } from 'electron'
 import { IPC } from '../shared/ipc'
 import type { Settings } from '../shared/settings'
 import type {
+  ExternalChange,
   LineEnding,
   MenuAction,
   PickDocumentResult,
@@ -110,6 +111,13 @@ contextBridge.exposeInMainWorld('hypora', {
     ipcRenderer.on(IPC.vaultChanged, listener)
     return () => {
       ipcRenderer.removeListener(IPC.vaultChanged, listener)
+    }
+  },
+  onExternalChanged: (callback: (change: ExternalChange) => void): (() => void) => {
+    const listener = (_event: IpcRendererEvent, change: ExternalChange): void => callback(change)
+    ipcRenderer.on(IPC.externalChanged, listener)
+    return () => {
+      ipcRenderer.removeListener(IPC.externalChanged, listener)
     }
   },
   onMenu: (callback: (action: MenuAction) => void): (() => void) => {

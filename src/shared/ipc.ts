@@ -7,6 +7,10 @@ export type ReadDocumentResult =
 
 export type WriteDocumentResult = { ok: true } | { ok: false; code: 'io'; message: string }
 
+export type ExternalChange =
+  | { kind: 'content'; filePath: string; content: string; encoding: TextEncoding; lineEnding: LineEnding }
+  | { kind: 'deleted'; filePath: string }
+
 export type MenuAction = 'new' | 'open' | 'openFolder' | 'save' | 'insertTable'
 export type PickDocumentResult = { canceled: true } | { canceled: false; filePath: string }
 export type PickSavePathResult = { canceled: true } | { canceled: false; filePath: string }
@@ -20,6 +24,7 @@ export type VaultListing = { folderPath: string; entries: VaultEntry[] }
 export const IPC = {
   readDocument: 'document:read',
   writeDocument: 'document:write',
+  externalChanged: 'document:external-changed',
   pickDocument: 'dialog:pick-document',
   pickSavePath: 'dialog:pick-save-path',
   pickFolder: 'dialog:pick-folder',

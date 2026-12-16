@@ -1,8 +1,15 @@
-import { ipcMain } from 'electron'
+import { BrowserWindow, ipcMain } from 'electron'
 import { IPC } from '../shared/ipc'
 import type { LineEnding, ReadDocumentResult, TextEncoding, WriteDocumentResult } from '../shared/ipc'
 import { readDocumentFile, writeDocumentFile } from './lib/documentFile'
+import { createDocumentWatcher } from './lib/externalChange'
 import { noteOpenedFile } from './vault'
+
+const documentWatcher = createDocumentWatcher((change) => {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send(IPC.externalChanged, change)
+  }
+})
 
 interface WriteOptions {
   encoding: TextEncoding
@@ -21,7 +28,10 @@ export function registerDocumentIpc(): void {
       return { ok: false, code: 'io', message: '无效的文件路径' }
     }
     const result = await readDocumentFile(filePath)
-    if (result.ok) await noteOpenedFile(filePath)
+    if (result.ok) {
+      await noteOpenedFile(filePath)
+      documentWatcher.arm(filePath, result.content)
+    }
     return result
   })
 
@@ -31,7 +41,9 @@ export function registerDocumentIpc(): void {
       if (typeof filePath !== 'string' || typeof content !== 'string' || !isWriteOptions(options)) {
         return { ok: false, code: 'io', message: '无效的写入参数' }
       }
-      return writeDocumentFile(filePath, content, options)
+      const result = await writeDocumentFile(filePath, content, options)
+      if (result.ok) documentWatcher.arm(filePath, content)
+      return result
     },
   )
 }

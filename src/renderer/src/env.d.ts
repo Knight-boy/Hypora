@@ -2,6 +2,7 @@
 
 import type { Settings } from '../../shared/settings'
 import type {
+  ExternalChange,
   LineEnding,
   MenuAction,
   PickDocumentResult,
@@ -28,6 +29,7 @@ declare global {
       pickFolder(): Promise<PickFolderResult>
       listVault(): Promise<VaultListing | null>
       onVaultChanged(callback: (folderPath: string) => void): () => void
+      onExternalChanged(callback: (change: ExternalChange) => void): () => void
       onMenu(callback: (action: MenuAction) => void): () => void
       getSettings(): Promise<Settings>
       updateSettings(patch: Partial<Settings>): Promise<Settings>
