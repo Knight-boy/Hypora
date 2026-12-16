@@ -1,7 +1,7 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react'
 import { defaultValueCtx, editorViewCtx, Editor, EditorStatus, rootCtx } from '@milkdown/kit/core'
 import { commonmark, imageSchema } from '@milkdown/kit/preset/commonmark'
-import { addRowWithAlignment, gfm, insertTableCommand } from '@milkdown/kit/preset/gfm'
+import { addRowWithAlignment, exitTable, gfm, insertTableCommand } from '@milkdown/kit/preset/gfm'
 import { history } from '@milkdown/kit/plugin/history'
 import { cursor } from '@milkdown/kit/plugin/cursor'
 import { listener, listenerCtx } from '@milkdown/kit/plugin/listener'
@@ -146,10 +146,9 @@ function createTableKeymap() {
       command: (ctx) => (state, dispatch) => {
         if (!isInTable(state)) return false
         const rect = selectedRect(state)
-        // 只在表格末行接管 Enter：新增一行并把光标放到新行第一格
-        if (rect.bottom < rect.map.height) return false
+        // 在任意表格行按 Enter：在当前行下方新增一行并把光标放到新行第一格
         if (!dispatch) return true
-        const newRowIndex = rect.map.height
+        const newRowIndex = rect.bottom
         const tr = addRowWithAlignment(ctx, state.tr, rect, newRowIndex)
         // rect.tableStart 是表格内容的起始位置，表格节点本身在 tableStart - 1
         const nextTable = tr.doc.nodeAt(rect.tableStart - 1)
@@ -159,6 +158,11 @@ function createTableKeymap() {
         dispatch(tr)
         return true
       },
+    },
+    ExitTableOnCtrlEnter: {
+      priority: 100,
+      shortcuts: 'Mod-Enter',
+      command: (ctx) => () => callCommand(exitTable.key)(ctx),
     },
     AddColumnOnTab: {
       priority: 101,

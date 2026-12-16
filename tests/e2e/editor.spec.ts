@@ -94,3 +94,21 @@ test('在表格最后一格按 Tab 新增一列，光标停在新单元格', asy
   }
   await app.close()
 })
+
+test('表格第一行按 Enter 在下方插入新行，Ctrl+Enter 退出表格', async () => {
+  const app = await launchApp(await copyFixture('table.md'))
+  const page = await app.firstWindow()
+  await page.locator('#app table tr').nth(0).locator('th').nth(1).click()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('#app table tr')).toHaveCount(4)
+  await page.keyboard.type('新行')
+  const md = await page.evaluate(() => (window as any).__editor.getMarkdown() as string)
+  const rows = md.split('\n').filter((l: string) => l.includes('新行'))
+  expect(rows).toHaveLength(1)
+  expect(md.indexOf('新行')).toBeLessThan(md.indexOf('苹果'))   // 插在第一行下方
+  await page.keyboard.press('Control+Enter')
+  await expect(page.locator('#app table')).toBeVisible()
+  await page.keyboard.type('表格之后的段落')
+  expect(await page.evaluate(() => (window as any).__editor.getMarkdown() as string)).toMatch(/表格之后的段落/)
+  await app.close()
+})
