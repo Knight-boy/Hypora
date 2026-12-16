@@ -14,6 +14,7 @@ import {
   normalizeImageExtension,
   rewritePendingImageSrc,
 } from '../../../shared/images'
+import { joinFrontMatter, splitFrontMatter } from '../frontMatter'
 import { imageDisplayFor } from './imageDisplay'
 import { highlightInputRule, highlightSchema, remarkHighlightPlugin } from './plugins/highlight'
 import { htmlDetailsSchema, htmlSummarySchema, remarkDetailsPlugin } from './plugins/details'
@@ -204,7 +205,9 @@ function createTableKeymap() {
 export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
   function MarkdownEditor({ markdown, documentPath, onChange }, ref) {
     const rootRef = useRef<HTMLDivElement>(null)
-    const initialMarkdownRef = useRef(markdown)
+    const initialSplit = useRef(splitFrontMatter(markdown)).current
+    const initialBodyRef = useRef(initialSplit.body)
+    const frontMatterRef = useRef(initialSplit.frontMatter)
     const onChangeRef = useRef(onChange)
     const editorRef = useRef<Editor | null>(null)
     const documentPathRef = useRef(documentPath)
@@ -241,8 +244,10 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       () => ({
         getMarkdown: () => {
           const editor = editorRef.current
-          if (!editor || editor.status !== EditorStatus.Created) return initialMarkdownRef.current
-          return editor.action(getMarkdown())
+          if (!editor || editor.status !== EditorStatus.Created) {
+            return joinFrontMatter(frontMatterRef.current, initialBodyRef.current)
+          }
+          return joinFrontMatter(frontMatterRef.current, editor.action(getMarkdown()))
         },
         insertTable: () => {
           const editor = editorRef.current
@@ -318,7 +323,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       const editor = Editor.make()
         .config((ctx) => {
           ctx.set(rootCtx, root)
-          ctx.set(defaultValueCtx, initialMarkdownRef.current)
+          ctx.set(defaultValueCtx, initialBodyRef.current)
         })
         .use(commonmark)
         .use(gfm)
@@ -432,6 +437,22 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       }
     }, [insertImageAtCaret])
 
-    return <div ref={rootRef} className="markdown-editor" />
+    return (
+      <div className="hypora-editor-scroll">
+        {initialSplit.frontMatter !== null && (
+          <textarea
+            className="hypora-frontmatter"
+            aria-label="文件头信息"
+            spellCheck={false}
+            defaultValue={initialSplit.frontMatter}
+            onChange={(event) => {
+              frontMatterRef.current = event.target.value
+              onChangeRef.current()
+            }}
+          />
+        )}
+        <div ref={rootRef} className="markdown-editor" />
+      </div>
+    )
   },
 )
