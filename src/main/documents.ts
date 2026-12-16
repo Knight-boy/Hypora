@@ -1,6 +1,7 @@
 import { BrowserWindow, ipcMain } from 'electron'
 import { IPC } from '../shared/ipc'
 import type { LineEnding, ReadDocumentResult, TextEncoding, WriteDocumentResult } from '../shared/ipc'
+import { noteDocumentRoot, prepareImagesForDocumentWrite } from './images'
 import { readDocumentFile, writeDocumentFile } from './lib/documentFile'
 import { createDocumentWatcher } from './lib/externalChange'
 import { noteOpenedFile } from './vault'
@@ -29,6 +30,7 @@ export function registerDocumentIpc(): void {
     }
     const result = await readDocumentFile(filePath)
     if (result.ok) {
+      noteDocumentRoot(filePath)
       await noteOpenedFile(filePath)
       documentWatcher.arm(filePath, result.content)
     }
@@ -41,8 +43,16 @@ export function registerDocumentIpc(): void {
       if (typeof filePath !== 'string' || typeof content !== 'string' || !isWriteOptions(options)) {
         return { ok: false, code: 'io', message: '无效的写入参数' }
       }
-      const result = await writeDocumentFile(filePath, content, options)
-      if (result.ok) documentWatcher.arm(filePath, content)
+      const prepared = await prepareImagesForDocumentWrite(filePath, content)
+      if (!prepared.ok) return { ok: false, code: 'io', message: prepared.message }
+      const result = await writeDocumentFile(filePath, prepared.content, options)
+      if (result.ok) {
+        await prepared.commit()
+        noteDocumentRoot(filePath)
+        documentWatcher.arm(filePath, prepared.content)
+      } else {
+        await prepared.rollback()
+      }
       return result
     },
   )

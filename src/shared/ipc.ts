@@ -21,10 +21,15 @@ export type PickFolderResult =
 export type VaultEntry = { name: string; path: string; type: 'dir' | 'file'; children?: VaultEntry[] }
 export type VaultListing = { folderPath: string; entries: VaultEntry[] }
 
+export type ImageSaveResult = { ok: true; relativePath: string } | { ok: false; message: string }
+
 export const IPC = {
   readDocument: 'document:read',
   writeDocument: 'document:write',
   externalChanged: 'document:external-changed',
+  clearCurrentDocument: 'document:clear-current',
+  saveImage: 'image:save',
+  importImage: 'image:import',
   pickDocument: 'dialog:pick-document',
   pickSavePath: 'dialog:pick-save-path',
   pickFolder: 'dialog:pick-folder',

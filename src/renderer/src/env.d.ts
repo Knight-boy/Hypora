@@ -3,6 +3,7 @@
 import type { Settings } from '../../shared/settings'
 import type {
   ExternalChange,
+  ImageSaveResult,
   LineEnding,
   MenuAction,
   PickDocumentResult,
@@ -18,12 +19,17 @@ declare global {
   interface Window {
     hypora: {
       initialFile: string | null
+      pendingAssetsDir: string | null
       readDocument(filePath: string): Promise<ReadDocumentResult>
       writeDocument(
         filePath: string,
         content: string,
         options: { encoding: TextEncoding; lineEnding: LineEnding },
       ): Promise<WriteDocumentResult>
+      clearCurrentDocument(): Promise<void>
+      saveImage(data: ArrayBuffer, extension: string): Promise<ImageSaveResult>
+      importImage(filePath: string): Promise<ImageSaveResult>
+      getPathForFile(file: File): string
       pickDocument(): Promise<PickDocumentResult>
       pickSavePath(defaultName: string, directory?: string): Promise<PickSavePathResult>
       pickFolder(): Promise<PickFolderResult>

@@ -1,22 +1,34 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react'
 import { defaultValueCtx, editorViewCtx, Editor, EditorStatus, rootCtx } from '@milkdown/kit/core'
-import { commonmark } from '@milkdown/kit/preset/commonmark'
+import { commonmark, imageSchema } from '@milkdown/kit/preset/commonmark'
 import { addRowWithAlignment, gfm, insertTableCommand } from '@milkdown/kit/preset/gfm'
 import { history } from '@milkdown/kit/plugin/history'
 import { cursor } from '@milkdown/kit/plugin/cursor'
 import { listener, listenerCtx } from '@milkdown/kit/plugin/listener'
-import { $prose, $useKeymap, callCommand, getMarkdown } from '@milkdown/kit/utils'
+import { $prose, $useKeymap, $view, callCommand, getMarkdown } from '@milkdown/kit/utils'
 import { Plugin, PluginKey, TextSelection, type Transaction } from '@milkdown/kit/prose/state'
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view'
 import { addColumn, isInTable, selectedRect, TableMap } from '@milkdown/kit/prose/tables'
+import {
+  imageExtensionFromMime,
+  normalizeImageExtension,
+  rewritePendingImageSrc,
+} from '../../../shared/images'
+import { imageDisplayFor } from './imageDisplay'
 import '@milkdown/kit/prose/view/style/prosemirror.css'
 import '@milkdown/kit/prose/tables/style/tables.css'
 import '@milkdown/kit/prose/gapcursor/style/gapcursor.css'
 import './index.css'
 
-export type MarkdownEditorHandle = { getMarkdown(): string; insertTable(): void }
+export type MarkdownEditorHandle = {
+  getMarkdown(): string
+  insertTable(): void
+  insertImage(relativePath: string, alt?: string): void
+  rewritePendingImageRefs(fileNames: ReadonlySet<string>): void
+}
 export type MarkdownEditorProps = {
   markdown: string // 初始内容
+  documentPath: string | null // 当前文档路径；未命名文档为 null
   onChange: () => void // 用户的编辑导致内容变化时调用
 }
 
@@ -42,6 +54,83 @@ function createPlaceholderPlugin() {
         },
       }),
   )
+}
+
+type ImageViewContext = {
+  getDocumentPath: () => string | null
+  getPendingAssetsDir: () => string | null
+  refreshers: Set<() => void>
+}
+
+function createImageViewPlugin(context: ImageViewContext) {
+  return $view(imageSchema.node, () => (node) => {
+    const dom = document.createElement('span')
+    dom.className = 'hypora-image-node'
+    dom.contentEditable = 'false'
+
+    const render = (current: typeof node): void => {
+      const src = typeof current.attrs.src === 'string' ? current.attrs.src : ''
+      const alt = typeof current.attrs.alt === 'string' ? current.attrs.alt : ''
+      const title = typeof current.attrs.title === 'string' ? current.attrs.title : ''
+      const display = imageDisplayFor(src, context.getDocumentPath(), context.getPendingAssetsDir())
+      if (display.kind === 'image') {
+        dom.classList.remove('hypora-image-placeholder')
+        const img = document.createElement('img')
+        img.src = display.url
+        img.alt = alt
+        if (title !== '') img.title = title
+        dom.replaceChildren(img)
+        dom.title = alt
+      } else {
+        dom.classList.add('hypora-image-placeholder')
+        dom.replaceChildren(document.createTextNode(display.text))
+        dom.title = display.text
+      }
+    }
+
+    let currentNode = node
+    render(currentNode)
+    const refresh = (): void => render(currentNode)
+    context.refreshers.add(refresh)
+
+    return {
+      dom,
+      update: (updatedNode) => {
+        if (updatedNode.type !== currentNode.type) return false
+        currentNode = updatedNode
+        render(currentNode)
+        return true
+      },
+      selectNode: () => {
+        dom.classList.add('selected')
+      },
+      deselectNode: () => {
+        dom.classList.remove('selected')
+      },
+      ignoreMutation: () => true,
+      destroy: () => {
+        context.refreshers.delete(refresh)
+      },
+    }
+  })
+}
+
+function extensionOfPath(filePath: string): string | null {
+  const lastSeparator = Math.max(filePath.lastIndexOf('\\'), filePath.lastIndexOf('/'))
+  const name = filePath.slice(lastSeparator + 1)
+  const dot = name.lastIndexOf('.')
+  if (dot < 0) return null
+  return normalizeImageExtension(name.slice(dot + 1))
+}
+
+function imageExtensionForFile(file: File): string {
+  const fromName = extensionOfPath(file.name)
+  if (fromName !== null) return fromName
+  return imageExtensionFromMime(file.type) ?? 'png'
+}
+
+function isImageFile(file: File): boolean {
+  return file.type.startsWith('image/') || extensionOfPath(file.name) !== null
 }
 
 function placeCaretInCell(tr: Transaction, tableStart: number, cellPos: number): void {
@@ -104,13 +193,38 @@ function createTableKeymap() {
 }
 
 export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
-  function MarkdownEditor({ markdown, onChange }, ref) {
+  function MarkdownEditor({ markdown, documentPath, onChange }, ref) {
     const rootRef = useRef<HTMLDivElement>(null)
     const initialMarkdownRef = useRef(markdown)
     const onChangeRef = useRef(onChange)
     const editorRef = useRef<Editor | null>(null)
+    const documentPathRef = useRef(documentPath)
+    const imageRefreshersRef = useRef<Set<() => void>>(new Set())
 
     onChangeRef.current = onChange
+    documentPathRef.current = documentPath
+
+    useEffect(() => {
+      documentPathRef.current = documentPath
+      for (const refresh of imageRefreshersRef.current) refresh()
+    }, [documentPath])
+
+    const insertImageAtCaret = useCallback((relativePath: string, alt = ''): void => {
+      const editor = editorRef.current
+      if (!editor || editor.status !== EditorStatus.Created) return
+      let inserted = false
+      editor.action((ctx) => {
+        const view = ctx.get(editorViewCtx)
+        const imageType = view.state.schema.nodes.image
+        if (!imageType) return
+        const node = imageType.create({ src: relativePath, alt, title: '' })
+        const tr = view.state.tr.replaceSelectionWith(node).scrollIntoView()
+        view.dispatch(tr)
+        view.focus()
+        inserted = true
+      })
+      if (inserted) onChangeRef.current()
+    }, [])
 
     useImperativeHandle(
       ref,
@@ -129,8 +243,28 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
             }
           })
         },
+        insertImage: (relativePath: string, alt = '') => insertImageAtCaret(relativePath, alt),
+        rewritePendingImageRefs: (fileNames: ReadonlySet<string>) => {
+          const editor = editorRef.current
+          if (!editor || editor.status !== EditorStatus.Created) return
+          editor.action((ctx) => {
+            const view = ctx.get(editorViewCtx)
+            const tr = view.state.tr
+            let changed = false
+            view.state.doc.descendants((node, pos) => {
+              if (node.type.name !== 'image') return
+              const src = node.attrs.src
+              if (typeof src !== 'string') return
+              const nextSrc = rewritePendingImageSrc(src, fileNames)
+              if (nextSrc === src) return
+              tr.setNodeMarkup(pos, undefined, { ...node.attrs, src: nextSrc })
+              changed = true
+            })
+            if (changed) view.dispatch(tr)
+          })
+        },
       }),
-      [],
+      [insertImageAtCaret],
     )
 
     useEffect(() => {
@@ -150,6 +284,13 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         .use(listener)
         .use(createPlaceholderPlugin())
         .use(createTableKeymap())
+        .use(
+          createImageViewPlugin({
+            getDocumentPath: () => documentPathRef.current,
+            getPendingAssetsDir: () => window.hypora.pendingAssetsDir,
+            refreshers: imageRefreshersRef.current,
+          }),
+        )
 
       editorRef.current = editor
 
@@ -171,14 +312,72 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
           if (!disposed) console.error('[MarkdownEditor] 创建编辑器失败', error)
         })
 
+      const handlePaste = (event: ClipboardEvent): void => {
+        const files = Array.from(event.clipboardData?.files ?? []).filter(isImageFile)
+        if (files.length === 0) return
+        event.preventDefault()
+        void (async () => {
+          for (const file of files) {
+            try {
+              const extension = imageExtensionForFile(file)
+              const data = await file.arrayBuffer()
+              const result = await window.hypora.saveImage(data, extension)
+              if (result.ok) insertImageAtCaret(result.relativePath)
+              else console.error('[Hypora] 保存粘贴图片失败', result.message)
+            } catch (error) {
+              console.error('[Hypora] 保存粘贴图片失败', error)
+            }
+          }
+        })()
+      }
+
+      const handleDragOver = (event: DragEvent): void => {
+        if (event.dataTransfer && Array.from(event.dataTransfer.types).includes('Files')) {
+          event.preventDefault()
+          event.dataTransfer.dropEffect = 'copy'
+        }
+      }
+
+      const handleDrop = (event: DragEvent): void => {
+        const files = Array.from(event.dataTransfer?.files ?? [])
+        if (files.length === 0) return
+        event.preventDefault()
+        void (async () => {
+          for (const file of files) {
+            let filePath = ''
+            try {
+              filePath = window.hypora.getPathForFile(file)
+            } catch (error) {
+              console.error('[Hypora] 读取拖入文件路径失败', error)
+              continue
+            }
+            if (extensionOfPath(filePath) === null) continue
+            try {
+              const result = await window.hypora.importImage(filePath)
+              if (result.ok) insertImageAtCaret(result.relativePath)
+              else console.error('[Hypora] 导入拖入图片失败', result.message)
+            } catch (error) {
+              console.error('[Hypora] 导入拖入图片失败', error)
+            }
+          }
+        })()
+      }
+
+      root.addEventListener('paste', handlePaste)
+      root.addEventListener('dragover', handleDragOver)
+      root.addEventListener('drop', handleDrop)
+
       return () => {
         disposed = true
+        root.removeEventListener('paste', handlePaste)
+        root.removeEventListener('dragover', handleDragOver)
+        root.removeEventListener('drop', handleDrop)
         if (editorRef.current === editor) editorRef.current = null
         void editor.destroy().catch((error) => {
           console.error('[MarkdownEditor] 销毁编辑器失败', error)
         })
       }
-    }, [])
+    }, [insertImageAtCaret])
 
     return <div ref={rootRef} className="markdown-editor" />
   },

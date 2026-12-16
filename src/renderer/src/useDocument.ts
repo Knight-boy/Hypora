@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import type { ExternalChange, MenuAction, VaultListing } from '../../shared/ipc'
+import { rewritePendingImageRefs } from '../../shared/images'
 import { addRecentDocument, type Settings } from '../../shared/settings'
 import type { MarkdownEditorHandle } from './editor/MarkdownEditor'
 import {
@@ -220,14 +221,20 @@ export function useDocument(): UseDocument {
           return 'failed'
         }
         saved = true
-        savedMarkdownRef.current = markdown
-        diskBaselineRef.current = markdown
+        const pendingRewrite = rewritePendingImageRefs(markdown)
+        const finalMarkdown = pendingRewrite.markdown
+        savedMarkdownRef.current = finalMarkdown
+        diskBaselineRef.current = finalMarkdown
+        if (pendingRewrite.files.length > 0) {
+          // 未命名文档第一次保存时，主进程把待处理图片移入 assets/ 并改写写入内容；编辑器里同步改写。
+          editorRef.current?.rewritePendingImageRefs(new Set(pendingRewrite.files))
+        }
         // 自动保存在写入期间若收到外部修改，不要把用户还没处理的提示横幅关掉；手动保存仍正常清除提示。
         if (source === 'user' || !hasPendingExternalChange()) updateExternalChange(null)
         setNotice(null)
         dispatch({ type: 'saveSucceeded', filePath, encoding, lineEnding })
         recordRecentDocument(filePath)
-        if ((editorRef.current?.getMarkdown() ?? '') !== markdown) {
+        if ((editorRef.current?.getMarkdown() ?? '') !== finalMarkdown) {
           // 写入期间内容又变了，文件里不是最新内容，仍保持未保存标记。
           newerEdits = true
           dispatch({ type: 'edited' })
@@ -356,6 +363,11 @@ export function useDocument(): UseDocument {
     // 当前文档有未保存修改时先确认（自动保存关闭）或立即保存（开启且已落盘）；取消/失败时内容、标题和状态都保持不变。
     void (async () => {
       if (!(await prepareToLeaveDocument())) return
+      try {
+        await window.hypora.clearCurrentDocument()
+      } catch (error) {
+        console.error('[Hypora] 重置图片保存位置失败', error)
+      }
       clearAutosaveTimer()
       openRequestRef.current += 1
       docSessionRef.current += 1
@@ -459,6 +471,11 @@ export function useDocument(): UseDocument {
       const current = stateRef.current
       if (current.kind !== 'doc') return
       if (!(await prepareToLeaveDocument())) return
+      try {
+        await window.hypora.clearCurrentDocument()
+      } catch (error) {
+        console.error('[Hypora] 重置图片保存位置失败', error)
+      }
       clearAutosaveTimer()
       openRequestRef.current += 1
       docSessionRef.current += 1

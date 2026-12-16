@@ -194,6 +194,7 @@ function App(): React.JSX.Element {
                 key={doc.editorSession.key}
                 ref={setEditorRef}
                 markdown={doc.editorSession.markdown}
+                documentPath={state.kind === 'doc' ? state.filePath : null}
                 onChange={doc.onEditorChange}
               />
             </div>

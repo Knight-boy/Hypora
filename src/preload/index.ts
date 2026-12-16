@@ -1,9 +1,10 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { IpcRendererEvent } from 'electron'
 import { IPC } from '../shared/ipc'
 import type { Settings } from '../shared/settings'
 import type {
   ExternalChange,
+  ImageSaveResult,
   LineEnding,
   MenuAction,
   PickDocumentResult,
@@ -16,12 +17,23 @@ import type {
 } from '../shared/ipc'
 
 const INITIAL_FILE_ARG = '--hypora-initial-file='
+const PENDING_ASSETS_ARG = '--hypora-pending-assets='
 
 function readInitialFile(): string | null {
   const arg = process.argv.find((value) => value.startsWith(INITIAL_FILE_ARG))
   if (!arg) return null
   try {
     return decodeURIComponent(arg.slice(INITIAL_FILE_ARG.length))
+  } catch {
+    return null
+  }
+}
+
+function readPendingAssetsDir(): string | null {
+  const arg = process.argv.find((value) => value.startsWith(PENDING_ASSETS_ARG))
+  if (!arg) return null
+  try {
+    return decodeURIComponent(arg.slice(PENDING_ASSETS_ARG.length))
   } catch {
     return null
   }
@@ -94,6 +106,7 @@ preloadWindow.addEventListener(
 
 contextBridge.exposeInMainWorld('hypora', {
   initialFile: readInitialFile(),
+  pendingAssetsDir: readPendingAssetsDir(),
   readDocument: (filePath: string): Promise<ReadDocumentResult> =>
     ipcRenderer.invoke(IPC.readDocument, filePath),
   writeDocument: (
@@ -101,6 +114,11 @@ contextBridge.exposeInMainWorld('hypora', {
     content: string,
     options: { encoding: TextEncoding; lineEnding: LineEnding },
   ): Promise<WriteDocumentResult> => ipcRenderer.invoke(IPC.writeDocument, filePath, content, options),
+  clearCurrentDocument: (): Promise<void> => ipcRenderer.invoke(IPC.clearCurrentDocument),
+  saveImage: (data: ArrayBuffer, extension: string): Promise<ImageSaveResult> =>
+    ipcRenderer.invoke(IPC.saveImage, { data, extension }),
+  importImage: (filePath: string): Promise<ImageSaveResult> => ipcRenderer.invoke(IPC.importImage, { filePath }),
+  getPathForFile: (file: File): string => webUtils.getPathForFile(file),
   pickDocument: (): Promise<PickDocumentResult> => ipcRenderer.invoke(IPC.pickDocument),
   pickSavePath: (defaultName: string, directory?: string): Promise<PickSavePathResult> =>
     ipcRenderer.invoke(IPC.pickSavePath, defaultName, directory),

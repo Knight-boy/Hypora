@@ -1,0 +1,175 @@
+import { promises as fs } from 'node:fs'
+import * as path from 'node:path'
+import { expect, test } from '@playwright/test'
+import { copyFixture, launchApp, tmpDir } from './helpers'
+
+test('粘贴图片会保存到 assets 并插入引用', async () => {
+  const file = await copyFixture('basic.md')
+  const app = await launchApp(file)
+  const page = await app.firstWindow()
+  await page.locator('#app .ProseMirror').click()
+  await page.evaluate((b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+    const dt = new DataTransfer()
+    dt.items.add(new File([bytes], 'shot.png', { type: 'image/png' }))
+    const ev = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(ev, 'clipboardData', { value: dt })
+    document.querySelector('.ProseMirror')!.dispatchEvent(ev)
+  }, 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==')
+  await expect.poll(async () => (await fs.readdir(path.join(path.dirname(file), 'assets'))).length).toBe(1)
+  const md = await page.evaluate(() => (window as any).__editor.getMarkdown() as string)
+  expect(md).toMatch(/!\[[^\]]*\]\(assets\/[^)]+\.png\)/)
+  await app.close()
+})
+
+test('同一毫秒连续粘贴两张图片不会互相覆盖', async () => {
+  const file = await copyFixture('basic.md')
+  const app = await launchApp(file)
+  const page = await app.firstWindow()
+  await page.locator('#app .ProseMirror').click()
+  const paste = () =>
+    page.evaluate((b64) => {
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+      const dt = new DataTransfer()
+      dt.items.add(new File([bytes], 'shot.png', { type: 'image/png' }))
+      const ev = new Event('paste', { bubbles: true, cancelable: true })
+      Object.defineProperty(ev, 'clipboardData', { value: dt })
+      document.querySelector('.ProseMirror')!.dispatchEvent(ev)
+    }, 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==')
+  await paste()
+  await paste()
+  await expect.poll(async () => (await fs.readdir(path.join(path.dirname(file), 'assets'))).length).toBe(2)
+  const md = await page.evaluate(() => (window as any).__editor.getMarkdown() as string)
+  const refs = md.match(/assets\/[^)]+\.png/g)!
+  expect(new Set(refs).size).toBe(2) // 两个引用指向两个不同的文件
+  await app.close()
+})
+
+test('笔记库里的相对路径图片正常显示', async () => {
+  const file = await copyFixture('basic.md')
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64')
+  await fs.mkdir(path.join(path.dirname(file), 'assets'), { recursive: true })
+  await fs.writeFile(path.join(path.dirname(file), 'assets', 'p.png'), png)
+  await fs.appendFile(file, '\n![p](assets/p.png)\n')
+  const app = await launchApp(file)
+  const page = await app.firstWindow()
+  // ProseMirror 会在行内原子节点旁插入 .ProseMirror-separator 占位 img，排除它们以选中真实图片节点。
+  const img = page.locator('#app img:not(.ProseMirror-separator)')
+  await expect(img).toBeVisible()
+  await expect(img).toHaveAttribute('src', /^hypora-file:/)
+  // 图片真的解码成功（naturalWidth > 0）
+  expect(await img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0)
+  await app.close()
+})
+
+test('协议拒绝当前目录之外的路径', async () => {
+  const file = await copyFixture('basic.md')
+  const app = await launchApp(file)
+  const page = await app.firstWindow()
+  const status = await page.evaluate(async () => {
+    const res = await fetch('hypora-file://local/' + encodeURIComponent('C:\\Windows\\win.ini'))
+    return res.status
+  })
+  expect(status).toBe(403)
+  await app.close()
+})
+
+test('未命名文档粘贴的图片首次保存后移入 assets 并改写引用', async () => {
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await expect(page.locator('#app')).toBeVisible()
+  await page.keyboard.press('Control+N')
+  await expect(page).toHaveTitle('未命名 - Hypora')
+  await page.locator('#app .ProseMirror').click()
+  await page.evaluate((b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+    const dt = new DataTransfer()
+    dt.items.add(new File([bytes], 'shot.png', { type: 'image/png' }))
+    const ev = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(ev, 'clipboardData', { value: dt })
+    document.querySelector('.ProseMirror')!.dispatchEvent(ev)
+  }, 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==')
+  await expect
+    .poll(() => page.evaluate(() => (window as any).__editor.getMarkdown() as string))
+    .toMatch(/!\[[^\]]*\]\(pending-assets\/[^)]+\.png\)/)
+  const pendingDir = await page.evaluate(() => window.hypora.pendingAssetsDir)
+  expect(pendingDir).not.toBeNull()
+  expect((await fs.readdir(pendingDir!)).length).toBe(1)
+  // 未命名文档也能显示刚粘贴的待处理图片
+  const pendingImg = page.locator('#app img:not(.ProseMirror-separator)')
+  await expect(pendingImg).toBeVisible()
+  expect(await pendingImg.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0)
+
+  const target = path.join(tmpDir(), '有图.md')
+  await app.evaluate(({ dialog }, t) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: t })
+  }, target)
+  await page.keyboard.press('Control+S')
+  await expect(page).toHaveTitle('有图 - Hypora')
+  await expect.poll(async () => (await fs.readdir(path.join(path.dirname(target), 'assets'))).length).toBe(1)
+  const savedFiles = await fs.readdir(path.join(path.dirname(target), 'assets'))
+  expect(savedFiles[0]).toMatch(/\.png$/)
+  expect(await fs.readdir(pendingDir!)).toEqual([])
+  const disk = await fs.readFile(target, 'utf8')
+  expect(disk).toContain(`assets/${savedFiles[0]}`)
+  expect(disk).not.toContain('pending-assets/')
+  const editorMarkdown = await page.evaluate(() => (window as any).__editor.getMarkdown() as string)
+  expect(editorMarkdown).toContain(`assets/${savedFiles[0]}`)
+  expect(editorMarkdown).not.toContain('pending-assets/')
+  const savedImg = page.locator('#app img:not(.ProseMirror-separator)')
+  await expect(savedImg).toHaveAttribute('src', /^hypora-file:/)
+  expect(await savedImg.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0)
+  await app.close()
+})
+
+test('绝对路径图片显示占位和路径文本', async () => {
+  const file = await copyFixture('basic.md')
+  await fs.appendFile(file, '\n![abs](C:/Windows/win.ini)\n')
+  const app = await launchApp(file)
+  const page = await app.firstWindow()
+  const placeholder = page.locator('#app .hypora-image-placeholder')
+  await expect(placeholder).toBeVisible()
+  await expect(placeholder).toHaveText('C:/Windows/win.ini')
+  await expect(page.locator('#app img:not(.ProseMirror-separator)')).toHaveCount(0)
+  const markdown = await page.evaluate(() => (window as any).__editor.getMarkdown() as string)
+  expect(markdown).toContain('![abs](C:/Windows/win.ini)')
+  await app.close()
+})
+
+test('协议对目录内的缺失文件返回 404，对穿越路径返回 403', async () => {
+  const file = await copyFixture('basic.md')
+  const app = await launchApp(file)
+  const page = await app.firstWindow()
+  await expect(page.locator('#app .ProseMirror')).toBeVisible()
+  const result = await page.evaluate(async (dir) => {
+    const missing = await fetch('hypora-file://local/' + encodeURIComponent(dir + '\\assets\\missing.png'))
+    const escaped = await fetch(
+      'hypora-file://local/' + encodeURIComponent(dir + '\\..\\..\\..\\..\\..\\Windows\\win.ini'),
+    )
+    return { missing: missing.status, escaped: escaped.status }
+  }, path.dirname(file))
+  expect(result).toEqual({ missing: 404, escaped: 403 })
+  await app.close()
+})
+
+test('importImage 把拖入的图片复制到 assets 并返回相对路径', async () => {
+  const file = await copyFixture('basic.md')
+  const source = path.join(tmpDir(), 'dragged.png')
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+    'base64',
+  )
+  await fs.writeFile(source, png)
+  const app = await launchApp(file)
+  const page = await app.firstWindow()
+  await expect(page.locator('#app .ProseMirror')).toBeVisible()
+  const result = await page.evaluate((sourcePath) => window.hypora.importImage(sourcePath), source)
+  expect(result).toMatchObject({ ok: true })
+  if (!result.ok) return
+  expect(result.relativePath).toMatch(/^assets\/[^/]+\.png$/)
+  const saved = await fs.readFile(path.join(path.dirname(file), result.relativePath))
+  expect(saved.equals(png)).toBe(true)
+  // 原始文件保留，不被移动
+  expect((await fs.readFile(source)).equals(png)).toBe(true)
+  await app.close()
+})

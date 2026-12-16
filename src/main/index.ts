@@ -2,11 +2,15 @@ import { app, BrowserWindow, dialog } from 'electron'
 import { join } from 'node:path'
 import { registerDialogIpc } from './dialogs'
 import { registerDocumentIpc } from './documents'
+import { getPendingAssetsDir, registerImageIpc, registerImageScheme } from './images'
 import { installMenu } from './menu'
 import { registerSettingsIpc } from './settings'
 import { registerVaultIpc } from './vault'
 
 const INITIAL_FILE_ARG = '--hypora-initial-file='
+const PENDING_ASSETS_ARG = '--hypora-pending-assets='
+
+registerImageScheme()
 
 function initialFileFromArgv(argv: string[]): string | null {
   const args = argv.slice(process.defaultApp ? 2 : 1)
@@ -15,6 +19,8 @@ function initialFileFromArgv(argv: string[]): string | null {
 
 function createWindow(): void {
   const initialFile = initialFileFromArgv(process.argv)
+  const additionalArguments = [`${PENDING_ASSETS_ARG}${encodeURIComponent(getPendingAssetsDir())}`]
+  if (initialFile) additionalArguments.push(`${INITIAL_FILE_ARG}${encodeURIComponent(initialFile)}`)
   const mainWindow = new BrowserWindow({
     width: 1000,
     height: 700,
@@ -24,7 +30,7 @@ function createWindow(): void {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      additionalArguments: initialFile ? [`${INITIAL_FILE_ARG}${encodeURIComponent(initialFile)}`] : [],
+      additionalArguments,
     },
   })
 
@@ -54,6 +60,7 @@ function createWindow(): void {
 app.whenReady().then(() => {
   registerDocumentIpc()
   registerDialogIpc()
+  registerImageIpc()
   registerSettingsIpc()
   registerVaultIpc()
   createWindow()

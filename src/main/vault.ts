@@ -5,6 +5,7 @@ import { watch, type FSWatcher } from 'node:fs'
 import { join, relative } from 'node:path'
 import { IPC, type PickFolderResult, type VaultListing } from '../shared/ipc'
 import type { Settings } from '../shared/settings'
+import { noteVaultRoot } from './images'
 import { buildVaultTree } from './lib/vaultTree'
 import { loadSettings, updateSettings } from './settings'
 
@@ -109,6 +110,7 @@ async function collectRelativePaths(root: string): Promise<string[]> {
 
 function openFolder(folderPath: string): void {
   currentFolder = folderPath
+  noteVaultRoot(folderPath)
   startWatching(folderPath)
 }
 

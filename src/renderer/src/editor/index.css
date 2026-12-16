@@ -119,6 +119,34 @@
   text-align: left;
 }
 
+.markdown-editor .ProseMirror .hypora-image-node {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+.markdown-editor .ProseMirror .hypora-image-node img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.markdown-editor .ProseMirror .hypora-image-node.selected {
+  outline: 2px solid #0969da;
+  outline-offset: 2px;
+}
+
+.markdown-editor .ProseMirror .hypora-image-placeholder {
+  padding: 2px 6px;
+  border: 1px dashed #d0d7de;
+  border-radius: 4px;
+  background: #f6f8fa;
+  color: #57606a;
+  font-size: 0.9em;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
 .markdown-editor .ProseMirror .hypora-placeholder {
   position: relative;
 }
