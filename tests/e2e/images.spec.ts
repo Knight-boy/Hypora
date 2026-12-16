@@ -62,6 +62,32 @@ test('笔记库里的相对路径图片正常显示', async () => {
   await app.close()
 })
 
+test('单文件打开时支持 ../ 与百分号编码的相对路径图片', async () => {
+  const root = tmpDir()
+  await fs.mkdir(path.join(root, 'docs'), { recursive: true })
+  await fs.mkdir(path.join(root, 'assets'), { recursive: true })
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+    'base64',
+  )
+  await fs.writeFile(path.join(root, 'assets', 'p.png'), png)
+  await fs.writeFile(path.join(root, 'assets', 'my pic.png'), png)
+  const doc = path.join(root, 'docs', 'note.md')
+  await fs.writeFile(
+    doc,
+    '# 相对路径\n\n![a](../assets/p.png)\n\n![b](../assets/my%20pic.png)\n\n![c](./../assets/p.png)\n',
+    'utf8',
+  )
+  const app = await launchApp(doc)
+  const page = await app.firstWindow()
+  const images = page.locator('#app .hypora-image-node img')
+  await expect(images).toHaveCount(3)
+  await expect
+    .poll(() => images.evaluateAll((els) => els.map((el) => (el as HTMLImageElement).naturalWidth)))
+    .toEqual([1, 1, 1])
+  await app.close()
+})
+
 test('协议拒绝当前目录之外的路径', async () => {
   const file = await copyFixture('basic.md')
   const app = await launchApp(file)

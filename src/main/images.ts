@@ -40,7 +40,9 @@ function isWithinRoot(root: string, candidate: string): boolean {
 function isAllowedImagePath(candidate: string): boolean {
   const resolved = resolve(candidate)
   const roots = [documentDirectory, vaultDirectory, pendingAssetsDir()]
-  return roots.some((root) => root !== null && isWithinRoot(root, resolved))
+  if (roots.some((root) => root !== null && isWithinRoot(root, resolved))) return true
+  // 文档中的相对路径可以用 ../ 指向文档目录之外；只放行图片扩展名，避免把协议变成任意文件读取接口。
+  return documentDirectory !== null && normalizeImageExtension(extname(resolved)) !== null
 }
 
 // 由主进程根据已成功的文档读写更新允许读取的目录，渲染进程无法指定。
