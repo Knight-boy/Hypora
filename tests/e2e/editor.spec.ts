@@ -112,3 +112,44 @@ test('表格第一行按 Enter 在下方插入新行，Ctrl+Enter 退出表格',
   expect(await page.evaluate(() => (window as any).__editor.getMarkdown() as string)).toMatch(/表格之后的段落/)
   await app.close()
 })
+
+test('表格内 Enter 后光标位于新行第一格，Ctrl+Enter 后输入落在表格外段落', async () => {
+  const app = await launchApp(await copyFixture('table.md'))
+  const page = await app.firstWindow()
+  await page.locator('#app table tr').nth(0).locator('th').nth(1).click()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('#app table tr')).toHaveCount(4)
+  await page.keyboard.type('新行')
+  const mdAfterEnter = await page.evaluate(() => (window as any).__editor.getMarkdown() as string)
+  const newRowLine = mdAfterEnter.split('\n').find((l: string) => l.includes('新行'))
+  expect(newRowLine).toMatch(/^\|\s*新行\s*\|/)
+
+  const caret = await page.evaluate(() => {
+    const active = document.activeElement
+    const anchorNode = window.getSelection()?.anchorNode ?? null
+    const anchorElement = anchorNode
+      ? anchorNode.nodeType === Node.TEXT_NODE
+        ? anchorNode.parentElement
+        : (anchorNode as Element)
+      : null
+    const td = anchorElement?.closest('td') ?? null
+    if (!td) return { focused: false, tag: anchorElement?.tagName ?? '', row: -1, cell: -1 }
+    const tr = td.parentElement as HTMLTableRowElement
+    const table = td.closest('table') as HTMLTableElement
+    return {
+      focused: active instanceof HTMLElement && active.isContentEditable && active.contains(td),
+      tag: td.tagName,
+      row: Array.from(table.querySelectorAll('tr')).indexOf(tr),
+      cell: Array.from(tr.children).indexOf(td),
+    }
+  })
+  expect(caret).toEqual({ focused: true, tag: 'TD', row: 1, cell: 0 })
+
+  await page.keyboard.press('Control+Enter')
+  await page.keyboard.type('表格之后的段落')
+  const mdAfterExit = await page.evaluate(() => (window as any).__editor.getMarkdown() as string)
+  const afterExitLine = mdAfterExit.split('\n').find((l: string) => l.includes('表格之后的段落'))
+  expect(afterExitLine).toBeDefined()
+  expect(afterExitLine).not.toContain('|')
+  await app.close()
+})
