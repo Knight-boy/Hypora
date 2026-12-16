@@ -5,7 +5,7 @@ export type ReadDocumentResult =
   | { ok: true; content: string; encoding: TextEncoding; lineEnding: LineEnding }
   | { ok: false; code: 'not-found' | 'not-utf8' | 'io'; message: string }
 
-export type WriteDocumentResult = { ok: true } | { ok: false; code: 'io'; message: string }
+export type WriteDocumentResult = { ok: true; content: string } | { ok: false; code: 'io'; message: string }
 
 export type ExternalChange =
   | { kind: 'content'; filePath: string; content: string; encoding: TextEncoding; lineEnding: LineEnding }

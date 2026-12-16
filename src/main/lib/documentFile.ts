@@ -56,7 +56,7 @@ export async function writeDocumentFile(
       await handle.close()
     }
     await rename(tempPath, filePath)
-    return { ok: true }
+    return { ok: true, content }
   } catch (err) {
     try {
       await unlink(tempPath)

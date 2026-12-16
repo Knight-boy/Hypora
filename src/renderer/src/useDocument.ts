@@ -221,13 +221,18 @@ export function useDocument(): UseDocument {
           return 'failed'
         }
         saved = true
-        const pendingRewrite = rewritePendingImageRefs(markdown)
-        const finalMarkdown = pendingRewrite.markdown
+        // 以主进程实际写入的内容为准：主进程可能改写了部分待处理图片引用，也可能因文件不存在而保留原引用。
+        const finalMarkdown = result.content
         savedMarkdownRef.current = finalMarkdown
         diskBaselineRef.current = finalMarkdown
-        if (pendingRewrite.files.length > 0) {
-          // 未命名文档第一次保存时，主进程把待处理图片移入 assets/ 并改写写入内容；编辑器里同步改写。
-          editorRef.current?.rewritePendingImageRefs(new Set(pendingRewrite.files))
+        if (finalMarkdown !== markdown) {
+          const originalPending = rewritePendingImageRefs(markdown).files
+          const remainingPending = new Set(rewritePendingImageRefs(finalMarkdown).files)
+          const rewrittenFiles = originalPending.filter((fileName) => !remainingPending.has(fileName))
+          if (rewrittenFiles.length > 0) {
+            // 只改写主进程实际改写的引用，避免编辑器与磁盘内容不一致。
+            editorRef.current?.rewritePendingImageRefs(new Set(rewrittenFiles))
+          }
         }
         // 自动保存在写入期间若收到外部修改，不要把用户还没处理的提示横幅关掉；手动保存仍正常清除提示。
         if (source === 'user' || !hasPendingExternalChange()) updateExternalChange(null)

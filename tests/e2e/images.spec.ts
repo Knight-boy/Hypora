@@ -173,3 +173,73 @@ test('importImage 把拖入的图片复制到 assets 并返回相对路径', asy
   expect((await fs.readFile(source)).equals(png)).toBe(true)
   await app.close()
 })
+
+test('首次保存改写图片引用的操作不进入撤销历史', async () => {
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await expect(page.locator('#app')).toBeVisible()
+  await page.keyboard.press('Control+N')
+  await expect(page).toHaveTitle('未命名 - Hypora')
+  await page.locator('#app .ProseMirror').click()
+  await page.evaluate((b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+    const dt = new DataTransfer()
+    dt.items.add(new File([bytes], 'shot.png', { type: 'image/png' }))
+    const ev = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(ev, 'clipboardData', { value: dt })
+    document.querySelector('.ProseMirror')!.dispatchEvent(ev)
+  }, 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==')
+  await expect
+    .poll(() => page.evaluate(() => (window as any).__editor.getMarkdown() as string))
+    .toMatch(/!\[[^\]]*\]\(pending-assets\/[^)]+\.png\)/)
+  // 在粘贴之后等待超过历史分组间隔再输入，让 Ctrl+Z 只撤销这段用户输入。
+  await page.waitForTimeout(700)
+  await page.keyboard.insertText('后续文字')
+  await expect
+    .poll(() => page.evaluate(() => (window as any).__editor.getMarkdown() as string))
+    .toContain('后续文字')
+  await page.waitForTimeout(700)
+
+  const target = path.join(tmpDir(), '撤销.md')
+  await app.evaluate(({ dialog }, t) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: t })
+  }, target)
+  await page.keyboard.press('Control+S')
+  await expect(page).toHaveTitle('撤销 - Hypora')
+  await expect.poll(async () => fs.readFile(target, 'utf8')).toContain('assets/')
+
+  await page.locator('#app .ProseMirror').click()
+  await page.keyboard.press('Control+Z')
+  await expect
+    .poll(() => page.evaluate(() => (window as any).__editor.getMarkdown() as string))
+    .not.toContain('后续文字')
+  const md = await page.evaluate(() => (window as any).__editor.getMarkdown() as string)
+  expect(md).toMatch(/!\[[^\]]*\]\(assets\/[^)]+\.png\)/)
+  expect(md).not.toContain('pending-assets/')
+  const disk = await fs.readFile(target, 'utf8')
+  expect(disk).toMatch(/!\[[^\]]*\]\(assets\/[^)]+\.png\)/)
+  expect(disk).not.toContain('pending-assets/')
+  await app.close()
+})
+
+test('保存后以主进程实际写入内容为准，未迁移的引用不会被渲染进程改写', async () => {
+  const file = await copyFixture('basic.md')
+  await fs.appendFile(file, '\n![missing](pending-assets/missing.png)\n')
+  const app = await launchApp(file)
+  const page = await app.firstWindow()
+  await expect(page.locator('#app .ProseMirror')).toBeVisible()
+  await page.locator('#app .ProseMirror').click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.insertText('改动')
+  await expect(page).toHaveTitle('basic * - Hypora')
+  await page.keyboard.press('Control+S')
+  await expect(page).toHaveTitle('basic - Hypora')
+
+  const disk = await fs.readFile(file, 'utf8')
+  expect(disk).toContain('![missing](pending-assets/missing.png)')
+  const md = await page.evaluate(() => (window as any).__editor.getMarkdown() as string)
+  expect(md).toContain('](pending-assets/missing.png)')
+  expect(md).not.toContain('](assets/missing.png)')
+  expect(md).toBe(disk)
+  await app.close()
+})

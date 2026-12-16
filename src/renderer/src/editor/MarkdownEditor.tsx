@@ -260,7 +260,11 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
               tr.setNodeMarkup(pos, undefined, { ...node.attrs, src: nextSrc })
               changed = true
             })
-            if (changed) view.dispatch(tr)
+            if (changed) {
+              // 引用改写是保存流程的一部分，不应进入撤销历史，否则 Ctrl+Z 会把已迁移的图片退回待处理路径。
+              tr.setMeta('addToHistory', false)
+              view.dispatch(tr)
+            }
           })
         },
       }),
