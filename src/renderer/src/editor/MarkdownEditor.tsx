@@ -275,21 +275,23 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
             const view = ctx.get(editorViewCtx)
             const headingType = view.state.schema.nodes.heading
             if (!headingType) return
-            const match = { textPos: null as number | null, levelPos: null as number | null }
+            const match = { ordinalPos: null as number | null, textPos: null as number | null }
             let textCount = 0
             let levelCount = 0
             view.state.doc.descendants((node, pos) => {
               if (node.type !== headingType) return true
               if (Number(node.attrs.level) !== level) return true
+              // 同级别出现顺序是主定位依据：即使原文含 **粗体**、`代码` 等行内标记也能命中。
+              if (levelCount === index) match.ordinalPos = pos
+              levelCount += 1
+              // 精确文本仅作次级匹配，用于大纲与文档节点暂时不一致时的兜底。
               if (node.textContent === text) {
                 if (textCount === index) match.textPos = pos
                 textCount += 1
               }
-              if (levelCount === index) match.levelPos = pos
-              levelCount += 1
               return false
             })
-            const targetPos = match.textPos ?? match.levelPos
+            const targetPos = match.ordinalPos ?? match.textPos
             if (targetPos === null) return
             const dom = view.nodeDOM(targetPos)
             if (dom instanceof HTMLElement) dom.scrollIntoView({ block: 'start' })

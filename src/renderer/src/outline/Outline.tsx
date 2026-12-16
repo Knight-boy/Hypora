@@ -7,11 +7,13 @@ export type OutlineProps = {
 }
 
 export function Outline({ headings, onSelect }: OutlineProps): React.JSX.Element {
-  const seen = new Map<string, number>()
+  // 按同级别标题的出现顺序编号，与编辑器文档中的标题节点一一对应；
+  // 不能用“同级别且同文本”计数，因为 Markdown 原文带行内标记（如 **粗体**）时
+  // 与编辑器节点 textContent 不一致，会导致定位到错误的标题。
+  const seenByLevel = new Map<number, number>()
   const items = headings.map((heading, position) => {
-    const key = `${heading.level}\u0000${heading.text}`
-    const index = seen.get(key) ?? 0
-    seen.set(key, index + 1)
+    const index = seenByLevel.get(heading.level) ?? 0
+    seenByLevel.set(heading.level, index + 1)
     return { level: heading.level, text: heading.text, index, position }
   })
 
