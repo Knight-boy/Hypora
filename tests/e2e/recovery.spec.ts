@@ -1,0 +1,104 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { expect, test } from '@playwright/test'
+import { copyFixture, launchAppWithUserData, tmpDir } from './helpers'
+
+test.setTimeout(90000)
+
+test('文件文档崩溃后可恢复，保存后清除恢复副本且不再提示', async () => {
+  const userData = tmpDir()
+  const file = await copyFixture('basic.md')
+  const app1 = await launchAppWithUserData(userData, file)
+  const page1 = await app1.firstWindow()
+  await expect(page1.locator('#app .ProseMirror table')).toBeVisible()
+  await page1.evaluate(() => window.hypora.updateSettings({ autoSave: false }))
+  await page1.reload()
+  await expect(page1.locator('#app .ProseMirror table')).toBeVisible()
+  await page1.locator('#app .ProseMirror').click()
+  await page1.keyboard.press('Control+End')
+  await page1.keyboard.insertText('崩溃前的内容')
+  await expect
+    .poll(() => page1.evaluate(() => window.hypora.listRecoveries().then((list) => list.length)), { timeout: 15000 })
+    .toBe(1)
+  expect(readFileSync(file, 'utf8')).not.toContain('崩溃前的内容')
+  app1.process().kill()
+  await app1.close().catch(() => undefined)
+
+  const app2 = await launchAppWithUserData(userData)
+  const page2 = await app2.firstWindow()
+  await expect(page2.locator('.recovery-item')).toHaveCount(1)
+  await expect(page2.locator('.recovery-item')).toContainText('basic')
+  await page2.locator('.recovery-item button', { hasText: '恢复' }).click()
+  await expect(page2.locator('#app .ProseMirror')).toContainText('崩溃前的内容')
+  await expect(page2.locator('#app .status-dirty')).toBeVisible()
+  await expect(page2.locator('.recovery-banner')).toHaveCount(0)
+  await page2.keyboard.press('Control+S')
+  await expect.poll(() => readFileSync(file, 'utf8')).toContain('崩溃前的内容')
+  await expect
+    .poll(() => page2.evaluate(() => window.hypora.listRecoveries().then((list) => list.length)))
+    .toBe(0)
+  await app2.close()
+
+  const app3 = await launchAppWithUserData(userData)
+  const page3 = await app3.firstWindow()
+  await expect(page3.getByRole('heading', { name: 'Hypora' })).toBeVisible()
+  await expect(page3.locator('.recovery-banner')).toHaveCount(0)
+  await app3.close()
+})
+
+test('未命名文档崩溃后可恢复并首次保存；丢弃后清除恢复副本', async () => {
+  const userData = tmpDir()
+  const app1 = await launchAppWithUserData(userData)
+  const page1 = await app1.firstWindow()
+  await expect(page1.locator('#app')).toBeVisible()
+  await page1.keyboard.press('Control+N')
+  await expect(page1.locator('#app .ProseMirror')).toBeVisible()
+  await page1.locator('#app .ProseMirror').click()
+  await page1.keyboard.type('未命名恢复内容')
+  await expect
+    .poll(() => page1.evaluate(() => window.hypora.listRecoveries().then((list) => list.length)), { timeout: 15000 })
+    .toBe(1)
+  app1.process().kill()
+  await app1.close().catch(() => undefined)
+
+  const app2 = await launchAppWithUserData(userData)
+  const page2 = await app2.firstWindow()
+  await expect(page2.locator('.recovery-item')).toHaveCount(1)
+  await page2.locator('.recovery-item button', { hasText: '恢复' }).click()
+  await expect(page2.locator('#app .ProseMirror')).toContainText('未命名恢复内容')
+  await expect(page2.locator('#app .status-file')).toHaveText('未命名')
+  const target = join(tmpDir(), 'recovered.md')
+  await app2.evaluate(({ dialog }, t) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: t })
+  }, target)
+  await page2.keyboard.press('Control+S')
+  await expect.poll(() => existsSync(target)).toBe(true)
+  expect(readFileSync(target, 'utf8')).toContain('未命名恢复内容')
+  await expect
+    .poll(() => page2.evaluate(() => window.hypora.listRecoveries().then((list) => list.length)))
+    .toBe(0)
+  await app2.close()
+
+  const app3 = await launchAppWithUserData(userData)
+  const page3 = await app3.firstWindow()
+  await expect(page3.locator('#app')).toBeVisible()
+  await page3.keyboard.press('Control+N')
+  await expect(page3.locator('#app .ProseMirror')).toBeVisible()
+  await page3.locator('#app .ProseMirror').click()
+  await page3.keyboard.type('应被丢弃的内容')
+  await expect
+    .poll(() => page3.evaluate(() => window.hypora.listRecoveries().then((list) => list.length)), { timeout: 15000 })
+    .toBe(1)
+  app3.process().kill()
+  await app3.close().catch(() => undefined)
+
+  const app4 = await launchAppWithUserData(userData)
+  const page4 = await app4.firstWindow()
+  await expect(page4.locator('.recovery-item')).toHaveCount(1)
+  await page4.locator('.recovery-item button', { hasText: '丢弃' }).click()
+  await expect(page4.locator('.recovery-item')).toHaveCount(0)
+  await expect
+    .poll(() => page4.evaluate(() => window.hypora.listRecoveries().then((list) => list.length)))
+    .toBe(0)
+  await app4.close()
+})

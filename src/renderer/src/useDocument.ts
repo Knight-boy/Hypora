@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import type { RefObject } from 'react'
-import type { ExportFormat, ExternalChange, MenuAction, VaultListing } from '../../shared/ipc'
+import type { ExportFormat, ExternalChange, MenuAction, RecoveryEntry, VaultListing } from '../../shared/ipc'
 import { rewritePendingImageRefs } from '../../shared/images'
 import {
   addRecentDocument,
@@ -30,6 +30,9 @@ export type UseDocument = {
   recentDocuments: string[]
   theme: ThemeSetting
   fontSize: number
+  recoveries: RecoveryEntry[]
+  restoreRecovery: (entry: RecoveryEntry) => Promise<void>
+  discardRecovery: (entry: RecoveryEntry) => Promise<void>
   vault: VaultListing | null
   headings: Heading[]
   editorSession: EditorSession
@@ -53,6 +56,7 @@ const DISCARD_CONFIRM_MESSAGE = '当前文档有未保存的修改，确定要�
 const EXTERNAL_RELOAD_NOTICE = '文件已在外部修改，已重新载入'
 const NOTICE_DURATION_MS = 3000
 const AUTOSAVE_DELAY_MS = 1000
+const RECOVERY_INTERVAL_MS = 5000
 
 function baseNameOf(filePath: string): string {
   const lastSeparator = Math.max(filePath.lastIndexOf('\\'), filePath.lastIndexOf('/'))
@@ -85,11 +89,13 @@ export function useDocument(): UseDocument {
   const [editorSession, setEditorSession] = useState<EditorSession>({ key: 0, markdown: '' })
   const [notice, setNotice] = useState<string | null>(null)
   const [externalChange, setExternalChange] = useState<ExternalChange | null>(null)
+  const [recoveries, setRecoveries] = useState<RecoveryEntry[]>([])
 
   const editorRef = useRef<MarkdownEditorHandle | null>(null)
   const stateRef = useRef(state)
   stateRef.current = state
   const externalChangeRef = useRef<ExternalChange | null>(null)
+  const recoveryUntitledIdRef = useRef<string | null>(null)
 
   const nextEditorKeyRef = useRef(1)
   const savedMarkdownRef = useRef('')
@@ -115,6 +121,58 @@ export function useDocument(): UseDocument {
     if (change === null) return false
     const current = stateRef.current
     return current.kind === 'doc' && current.filePath === change.filePath
+  }, [])
+
+  const clearRecoveryForState = useCallback((current: DocumentState): void => {
+    if (current.kind !== 'doc') return
+    if (current.filePath !== null) {
+      void window.hypora
+        .deleteRecovery({ kind: 'file', filePath: current.filePath })
+        .catch((error: unknown) => console.error('[Hypora] 清理恢复副本失败', error))
+      return
+    }
+    const untitledId = recoveryUntitledIdRef.current
+    if (untitledId !== null) {
+      recoveryUntitledIdRef.current = null
+      void window.hypora
+        .deleteRecovery({ kind: 'untitled', untitledId })
+        .catch((error: unknown) => console.error('[Hypora] 清理恢复副本失败', error))
+    }
+  }, [])
+
+  const writeRecoverySnapshot = useCallback((): void => {
+    const current = stateRef.current
+    if (current.kind !== 'doc' || !current.dirty) return
+    const editor = editorRef.current
+    if (editor === null) return
+    const markdown = editor.getMarkdown()
+    if (current.filePath !== null) {
+      void window.hypora
+        .writeRecovery({
+          kind: 'file',
+          filePath: current.filePath,
+          title: baseNameOf(current.filePath),
+          markdown,
+          encoding: current.encoding,
+          lineEnding: current.lineEnding,
+        })
+        .catch((error: unknown) => console.error('[Hypora] 写入恢复副本失败', error))
+      return
+    }
+    if (recoveryUntitledIdRef.current === null) {
+      recoveryUntitledIdRef.current = `untitled-${crypto.randomUUID()}`
+    }
+    void window.hypora
+      .writeRecovery({
+        kind: 'untitled',
+        filePath: null,
+        untitledId: recoveryUntitledIdRef.current,
+        title: '未命名',
+        markdown,
+        encoding: current.encoding,
+        lineEnding: current.lineEnding,
+      })
+      .catch((error: unknown) => console.error('[Hypora] 写入恢复副本失败', error))
   }, [])
 
   const mountContent = useCallback((markdown: string): void => {
@@ -258,6 +316,26 @@ export function useDocument(): UseDocument {
         setNotice(null)
         dispatch({ type: 'saveSucceeded', filePath, encoding, lineEnding })
         recordRecentDocument(filePath)
+        const clearedUntitledId = current.filePath === null ? recoveryUntitledIdRef.current : null
+        if (clearedUntitledId !== null) recoveryUntitledIdRef.current = null
+        void window.hypora
+          .deleteRecovery({ kind: 'file', filePath })
+          .catch((error: unknown) => console.error('[Hypora] 清理恢复副本失败', error))
+        if (clearedUntitledId !== null) {
+          void window.hypora
+            .deleteRecovery({ kind: 'untitled', untitledId: clearedUntitledId })
+            .catch((error: unknown) => console.error('[Hypora] 清理恢复副本失败', error))
+        }
+        setRecoveries((list) =>
+          list.filter(
+            (item) =>
+              !(
+                item.kind === 'file' &&
+                item.filePath !== null &&
+                item.filePath.toLowerCase() === filePath.toLowerCase()
+              ) && item.id !== clearedUntitledId,
+          ),
+        )
         if ((editorRef.current?.getMarkdown() ?? '') !== finalMarkdown) {
           // 写入期间内容又变了，文件里不是最新内容，仍保持未保存标记。
           newerEdits = true
@@ -352,6 +430,8 @@ export function useDocument(): UseDocument {
       // 切换文档前先确认或冲刷，避免静默丢失未保存的修改；取消/失败时不读取新文件、当前文档保持不变。
       void (async () => {
         if (!(await prepareToLeaveDocument())) return
+        clearRecoveryForState(stateRef.current)
+        recoveryUntitledIdRef.current = null
         const requestId = ++openRequestRef.current
         try {
           const result = await window.hypora.readDocument(filePath)
@@ -381,13 +461,15 @@ export function useDocument(): UseDocument {
         }
       })()
     },
-    [clearAutosaveTimer, mountContent, prepareToLeaveDocument, recordRecentDocument, updateExternalChange],
+    [clearAutosaveTimer, clearRecoveryForState, mountContent, prepareToLeaveDocument, recordRecentDocument, updateExternalChange],
   )
 
   const createNew = useCallback((): void => {
     // 当前文档有未保存修改时先确认（自动保存关闭）或立即保存（开启且已落盘）；取消/失败时内容、标题和状态都保持不变。
     void (async () => {
       if (!(await prepareToLeaveDocument())) return
+      clearRecoveryForState(stateRef.current)
+      recoveryUntitledIdRef.current = null
       try {
         await window.hypora.clearCurrentDocument()
       } catch (error) {
@@ -404,7 +486,7 @@ export function useDocument(): UseDocument {
       mountContent('')
       dispatch({ type: 'create' })
     })()
-  }, [clearAutosaveTimer, mountContent, prepareToLeaveDocument, updateExternalChange])
+  }, [clearAutosaveTimer, clearRecoveryForState, mountContent, prepareToLeaveDocument, updateExternalChange])
 
   const openDialog = useCallback((): void => {
     void window.hypora
@@ -457,6 +539,19 @@ export function useDocument(): UseDocument {
   const applyDiskVersion = useCallback(
     (change: Extract<ExternalChange, { kind: 'content' }>): void => {
       clearAutosaveTimer()
+      void window.hypora
+        .deleteRecovery({ kind: 'file', filePath: change.filePath })
+        .catch((error: unknown) => console.error('[Hypora] 清理恢复副本失败', error))
+      setRecoveries((list) =>
+        list.filter(
+          (item) =>
+            !(
+              item.kind === 'file' &&
+              item.filePath !== null &&
+              item.filePath.toLowerCase() === change.filePath.toLowerCase()
+            ),
+        ),
+      )
       docSessionRef.current += 1
       savedMarkdownRef.current = change.content
       diskBaselineRef.current = change.content
@@ -496,6 +591,8 @@ export function useDocument(): UseDocument {
       const current = stateRef.current
       if (current.kind !== 'doc') return
       if (!(await prepareToLeaveDocument())) return
+      clearRecoveryForState(stateRef.current)
+      recoveryUntitledIdRef.current = null
       try {
         await window.hypora.clearCurrentDocument()
       } catch (error) {
@@ -512,7 +609,69 @@ export function useDocument(): UseDocument {
       setHeadings([])
       dispatch({ type: 'closed' })
     })()
-  }, [clearAutosaveTimer, prepareToLeaveDocument, updateExternalChange])
+  }, [clearAutosaveTimer, clearRecoveryForState, prepareToLeaveDocument, updateExternalChange])
+
+  const discardRecovery = useCallback(async (entry: RecoveryEntry): Promise<void> => {
+    await window.hypora.discardRecovery(entry.id).catch((error: unknown) => {
+      console.error('[Hypora] 丢弃恢复副本失败', error)
+    })
+    setRecoveries((list) => list.filter((item) => item.id !== entry.id))
+  }, [])
+
+  const restoreRecovery = useCallback(
+    async (entry: RecoveryEntry): Promise<void> => {
+      if (!(await prepareToLeaveDocument())) return
+      clearRecoveryForState(stateRef.current)
+      recoveryUntitledIdRef.current = null
+      const content = await window.hypora.readRecovery(entry.id).catch((error: unknown) => {
+        console.error('[Hypora] 读取恢复副本失败', error)
+        return null
+      })
+      if (content === null) {
+        setRecoveries((list) => list.filter((item) => item.id !== entry.id))
+        return
+      }
+      clearAutosaveTimer()
+      openRequestRef.current += 1
+      docSessionRef.current += 1
+      setOpenError(null)
+      setNotice(null)
+      updateExternalChange(null)
+      try {
+        await window.hypora.clearCurrentDocument()
+      } catch (error) {
+        console.error('[Hypora] 重置图片保存位置失败', error)
+      }
+      if (entry.kind === 'file' && entry.filePath !== null) {
+        let diskContent: string | null = null
+        let encoding = entry.encoding
+        let lineEnding = entry.lineEnding
+        try {
+          const disk = await window.hypora.readDocument(entry.filePath)
+          if (disk.ok) {
+            diskContent = disk.content
+            encoding = disk.encoding
+            lineEnding = disk.lineEnding
+          }
+        } catch (error) {
+          console.error('[Hypora] 读取磁盘文件失败', error)
+        }
+        savedMarkdownRef.current = diskContent ?? ''
+        diskBaselineRef.current = diskContent ?? ''
+        mountContent(content.markdown)
+        dispatch({ type: 'recovered', filePath: entry.filePath, encoding, lineEnding })
+        recordRecentDocument(entry.filePath)
+      } else {
+        recoveryUntitledIdRef.current = entry.id
+        savedMarkdownRef.current = ''
+        diskBaselineRef.current = ''
+        mountContent(content.markdown)
+        dispatch({ type: 'recovered', filePath: null, encoding: entry.encoding, lineEnding: entry.lineEnding })
+      }
+      setRecoveries((list) => list.filter((item) => item.id !== entry.id))
+    },
+    [clearAutosaveTimer, clearRecoveryForState, mountContent, prepareToLeaveDocument, recordRecentDocument, updateExternalChange],
+  )
 
   const toggleAutoSave = useCallback((): void => {
     void ensureSettingsLoaded()
@@ -628,6 +787,26 @@ export function useDocument(): UseDocument {
   }, [ensureSettingsLoaded])
 
   useEffect(() => {
+    let disposed = false
+    window.hypora
+      .listRecoveries()
+      .then((entries) => {
+        if (!disposed) setRecoveries(entries)
+      })
+      .catch((error: unknown) => {
+        console.error('[Hypora] 读取恢复副本列表失败', error)
+      })
+    return () => {
+      disposed = true
+    }
+  }, [])
+
+  useEffect(() => {
+    const timer = setInterval(() => writeRecoverySnapshot(), RECOVERY_INTERVAL_MS)
+    return () => clearInterval(timer)
+  }, [writeRecoverySnapshot])
+
+  useEffect(() => {
     const title = documentTitle(state)
     if (document.title !== title) document.title = title
   }, [state])
@@ -700,6 +879,9 @@ export function useDocument(): UseDocument {
     recentDocuments,
     theme,
     fontSize,
+    recoveries,
+    restoreRecovery,
+    discardRecovery,
     vault,
     headings,
     editorSession,

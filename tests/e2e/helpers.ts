@@ -8,8 +8,10 @@ const projectRoot = resolve(__dirname, '../..')
 const mainEntry = join(projectRoot, 'out', 'main', 'index.js')
 const fixturesDir = join(projectRoot, 'tests', 'fixtures')
 
-export async function launchApp(...args: string[]): Promise<ElectronApplication> {
-  const userDataDir = tmpDir()
+export async function launchAppWithUserData(
+  userDataDir: string,
+  ...args: string[]
+): Promise<ElectronApplication> {
   const app = await electron.launch({
     args: [mainEntry, `--user-data-dir=${userDataDir}`, ...args],
     cwd: projectRoot,
@@ -19,6 +21,10 @@ export async function launchApp(...args: string[]): Promise<ElectronApplication>
     dialog.showMessageBoxSync = () => 1
   })
   return app
+}
+
+export async function launchApp(...args: string[]): Promise<ElectronApplication> {
+  return launchAppWithUserData(tmpDir(), ...args)
 }
 
 export async function copyFixture(name: string): Promise<string> {

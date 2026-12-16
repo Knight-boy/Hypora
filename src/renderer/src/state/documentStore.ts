@@ -14,6 +14,7 @@ export type DocumentState =
 export type DocumentAction =
   | { type: 'create' }
   | { type: 'loaded'; filePath: string; encoding: TextEncoding; lineEnding: LineEnding }
+  | { type: 'recovered'; filePath: string | null; encoding: TextEncoding; lineEnding: LineEnding }
   | { type: 'edited' }
   | { type: 'saveSucceeded'; filePath: string; encoding: TextEncoding; lineEnding: LineEnding }
   | { type: 'saveFailed'; message: string }
@@ -35,6 +36,15 @@ export function documentReducer(state: DocumentState, action: DocumentAction): D
         kind: 'doc',
         filePath: action.filePath,
         dirty: false,
+        encoding: action.encoding,
+        lineEnding: action.lineEnding,
+        saveError: null,
+      }
+    case 'recovered':
+      return {
+        kind: 'doc',
+        filePath: action.filePath,
+        dirty: true,
         encoding: action.encoding,
         lineEnding: action.lineEnding,
         saveError: null,

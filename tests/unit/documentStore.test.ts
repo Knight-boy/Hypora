@@ -242,3 +242,27 @@ test('shouldSave 与 shouldConfirmClose 仅对已修改文档为真', () => {
   expect(shouldSave(dirtyCreated)).toBe(true)
   expect(shouldConfirmClose(dirtyCreated)).toBe(true)
 })
+
+test('recovered 动作把文档标记为未保存并保留文件身份', () => {
+  const named = documentReducer({ kind: 'empty' }, {
+    type: 'recovered',
+    filePath: 'D:\\notes\\a.md',
+    encoding: 'utf8-bom',
+    lineEnding: 'crlf',
+  })
+  expect(named).toEqual({
+    kind: 'doc',
+    filePath: 'D:\\notes\\a.md',
+    dirty: true,
+    encoding: 'utf8-bom',
+    lineEnding: 'crlf',
+    saveError: null,
+  })
+  const untitled = documentReducer({ kind: 'empty' }, {
+    type: 'recovered',
+    filePath: null,
+    encoding: 'utf8',
+    lineEnding: 'lf',
+  })
+  expect(untitled).toMatchObject({ kind: 'doc', filePath: null, dirty: true })
+})

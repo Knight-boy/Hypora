@@ -79,6 +79,35 @@ const externalBannerButtonStyle: CSSProperties = {
   cursor: 'pointer',
 }
 
+const recoveryBannerStyle: CSSProperties = {
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  gap: 12,
+  flexShrink: 0,
+  padding: '8px 16px',
+  background: 'var(--hypora-warning-bg)',
+  color: 'var(--hypora-warning-fg)',
+  fontSize: 14,
+  borderBottom: '1px solid var(--hypora-warning-border)',
+}
+
+const recoveryItemStyle: CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 6,
+}
+
+const recoveryButtonStyle: CSSProperties = {
+  padding: '3px 10px',
+  border: '1px solid var(--hypora-warning-border)',
+  borderRadius: 4,
+  background: 'var(--hypora-bg)',
+  color: 'var(--hypora-warning-fg)',
+  fontSize: 13,
+  cursor: 'pointer',
+}
+
 const editorAreaStyle: CSSProperties = {
   flex: 1,
   minHeight: 0,
@@ -158,6 +187,34 @@ function App(): React.JSX.Element {
           </>
         )}
       </div>
+      {doc.recoveries.length > 0 && (
+        <div className="recovery-banner" role="alert" style={recoveryBannerStyle}>
+          <span>发现未保存的内容：</span>
+          {doc.recoveries.map((entry) => (
+            <span key={entry.id} className="recovery-item" style={recoveryItemStyle}>
+              <span className="recovery-title">{entry.title}</span>
+              <button
+                type="button"
+                style={recoveryButtonStyle}
+                onClick={() => {
+                  void doc.restoreRecovery(entry)
+                }}
+              >
+                恢复
+              </button>
+              <button
+                type="button"
+                style={recoveryButtonStyle}
+                onClick={() => {
+                  void doc.discardRecovery(entry)
+                }}
+              >
+                丢弃
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
       {doc.externalChange !== null && state.kind === 'doc' && (
         <div className="external-banner" role="alert" style={externalBannerStyle}>
           {doc.externalChange.kind === 'deleted' ? (
