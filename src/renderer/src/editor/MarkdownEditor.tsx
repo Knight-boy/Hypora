@@ -19,7 +19,9 @@ import { imageDisplayFor } from './imageDisplay'
 import { highlightInputRule, highlightSchema, remarkHighlightPlugin } from './plugins/highlight'
 import {
   createMathNodeViews,
+  mathBlockInputRule,
   mathBlockSchema,
+  mathInlineInputRule,
   mathInlineSchema,
   remarkMathPlugin,
 } from './plugins/math'
@@ -338,6 +340,8 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         .use(remarkMathPlugin)
         .use(mathInlineSchema)
         .use(mathBlockSchema)
+        .use(mathInlineInputRule)
+        .use(mathBlockInputRule)
         .use(createMathNodeViews())
         .use(highlightSchema)
         .use(highlightInputRule)

@@ -1,6 +1,7 @@
 import type { MilkdownPlugin } from '@milkdown/kit/ctx'
+import { InputRule } from '@milkdown/kit/prose/inputrules'
 import { NodeSelection, TextSelection } from '@milkdown/kit/prose/state'
-import { $nodeSchema, $remark, $view } from '@milkdown/kit/utils'
+import { $inputRule, $nodeSchema, $remark, $view } from '@milkdown/kit/utils'
 import remarkMath from 'remark-math'
 import { renderMathHtml } from '../mathLoader'
 
@@ -60,6 +61,36 @@ export const mathBlockSchema = $nodeSchema('math_block', () => ({
     },
   },
 }))
+
+export const mathInlineInputRule = $inputRule(
+  (ctx) =>
+    new InputRule(/(?<![\\$])\$([^$\s](?:[^$]*?[^$\s])?)\$$/, (state, match, start, end) => {
+      const $start = state.doc.resolve(start)
+      if ($start.parent.type.spec.code) return null
+      const inlineCode = state.schema.marks.inlineCode
+      if (inlineCode && state.doc.rangeHasMark(start, end, inlineCode)) return null
+      const value = match[1]
+      if (!value) return null
+      const node = mathInlineSchema.type(ctx).create({ value })
+      return state.tr.replaceWith(start, end, node)
+    }),
+)
+
+export const mathBlockInputRule = $inputRule(
+  (ctx) =>
+    new InputRule(/^\$\$([^$\n]+)\$\$$/, (state, match, start) => {
+      const $start = state.doc.resolve(start)
+      if ($start.parent.type.name !== 'paragraph' || $start.parentOffset !== 0) return null
+      const value = match[1].trim()
+      if (!value) return null
+      const paragraphStart = $start.before()
+      const paragraphEnd = $start.after()
+      const node = mathBlockSchema.type(ctx).create({ value })
+      const tr = state.tr.replaceWith(paragraphStart, paragraphEnd, node)
+      tr.setSelection(TextSelection.near(tr.doc.resolve(paragraphStart + node.nodeSize)))
+      return tr
+    }),
+)
 
 function createInlineMathView() {
   return $view(mathInlineSchema.node, () => (node, view, getPos) => {
@@ -174,7 +205,6 @@ function createInlineMathView() {
 
     return {
       dom,
-      selectNode: beginEditing,
       deselectNode: () => {
         if (editing) finish()
       },
@@ -308,7 +338,6 @@ function createBlockMathView() {
 
     return {
       dom,
-      selectNode: beginEditing,
       deselectNode: () => {
         if (editing) finish()
       },

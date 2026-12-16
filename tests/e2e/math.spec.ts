@@ -54,3 +54,40 @@ test('点击块级公式进入文本域编辑，失焦提交后写回规范形�
   expect(saved).toContain('$$\nE = mc^2 + 1\n$$')
   await app.close()
 })
+
+test('输入 $...$ 与 $$...$$ 后立即渲染为公式', async () => {
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await expect(page.locator('#app')).toBeVisible()
+  await page.keyboard.press('Control+N')
+  await page.locator('#app .ProseMirror').click()
+  await page.keyboard.type('前文 $x^2$ 后文')
+  const inline = page.locator('#app .ProseMirror .hypora-math-inline')
+  await expect(inline.locator('.katex')).toBeVisible()
+  let markdown = await page.evaluate(() => (window as any).__editor.getMarkdown() as string)
+  expect(markdown).toContain('$x^2$')
+
+  await page.keyboard.press('End')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('$$a+b$$')
+  await expect(page.locator('#app .ProseMirror .hypora-math-block .katex-display')).toBeVisible()
+  markdown = await page.evaluate(() => (window as any).__editor.getMarkdown() as string)
+  expect(markdown).toContain('$$\na+b\n$$')
+  await app.close()
+})
+
+test('用方向键经过行内公式不会打开源码输入框', async () => {
+  const filePath = await copyFixture('math.md')
+  const app = await launchApp(filePath)
+  const page = await app.firstWindow()
+  const editor = page.locator('#app .ProseMirror')
+  await expect(editor.locator('.hypora-math-inline .katex')).toBeVisible()
+  await editor.locator('p').filter({ hasText: '行内公式' }).click({ position: { x: 4, y: 6 } })
+  for (let i = 0; i < 8; i += 1) {
+    await page.keyboard.press('ArrowRight')
+  }
+  await expect(editor.locator('.hypora-math-input')).toHaveCount(0)
+  const activeIsEditor = await page.evaluate(() => document.activeElement?.classList.contains('ProseMirror') ?? false)
+  expect(activeIsEditor).toBe(true)
+  await app.close()
+})
