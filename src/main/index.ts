@@ -8,6 +8,7 @@ import { installMenu } from './menu'
 import { registerRecoveryIpc } from './recovery'
 import { registerSettingsIpc } from './settings'
 import { registerVaultIpc } from './vault'
+import { flushPendingBounds, initialWindowBounds, trackWindowBounds } from './windowBounds'
 
 const INITIAL_FILE_ARG = '--hypora-initial-file='
 const PENDING_ASSETS_ARG = '--hypora-pending-assets='
@@ -23,9 +24,11 @@ function createWindow(): void {
   const initialFile = initialFileFromArgv(process.argv)
   const additionalArguments = [`${PENDING_ASSETS_ARG}${encodeURIComponent(getPendingAssetsDir())}`]
   if (initialFile) additionalArguments.push(`${INITIAL_FILE_ARG}${encodeURIComponent(initialFile)}`)
+  const bounds = initialWindowBounds()
   const mainWindow = new BrowserWindow({
-    width: 1000,
-    height: 700,
+    width: bounds?.width ?? 1000,
+    height: bounds?.height ?? 700,
+    ...(bounds ? { x: bounds.x, y: bounds.y } : {}),
     title: 'Hypora',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -35,6 +38,8 @@ function createWindow(): void {
       additionalArguments,
     },
   })
+  if (bounds?.maximized) mainWindow.maximize()
+  trackWindowBounds(mainWindow)
 
   mainWindow.webContents.on('will-prevent-unload', (event) => {
     const choice = dialog.showMessageBoxSync(mainWindow, {
@@ -71,5 +76,7 @@ app.whenReady().then(() => {
 })
 
 app.on('window-all-closed', () => {
-  app.quit()
+  void flushPendingBounds().finally(() => {
+    app.quit()
+  })
 })

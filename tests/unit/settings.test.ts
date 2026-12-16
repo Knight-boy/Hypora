@@ -1,5 +1,11 @@
 import { expect, test } from 'vitest'
-import { addRecentDocument, DEFAULT_SETTINGS, mergeSettings, type Settings } from '../../src/shared/settings'
+import {
+  addRecentDocument,
+  DEFAULT_SETTINGS,
+  mergeSettings,
+  normalizeWindowBounds,
+  type Settings,
+} from '../../src/shared/settings'
 
 test('最近文件放在最前，去重，最多 10 项', () => {
   let s = DEFAULT_SETTINGS
@@ -67,4 +73,31 @@ test('合并设置校验 theme 与 fontSize', () => {
   expect(mergeSettings(base, { theme: 'blue', fontSize: 99 })).toMatchObject({ theme: 'light', fontSize: 16 })
   expect(mergeSettings(base, { theme: 1, fontSize: '18' })).toMatchObject({ theme: 'light', fontSize: 16 })
   expect(mergeSettings(base, { fontSize: 16.5 })).toMatchObject({ fontSize: 16 })
+})
+
+test('合并设置校验 windowBounds', () => {
+  const base = { ...DEFAULT_SETTINGS }
+  const bounds = { x: 10, y: 20, width: 800, height: 600, maximized: false }
+  expect(mergeSettings(base, { windowBounds: bounds })).toMatchObject({ windowBounds: bounds })
+  expect(mergeSettings({ ...base, windowBounds: bounds }, { windowBounds: null })).toMatchObject({ windowBounds: null })
+  expect(
+    mergeSettings(
+      { ...base, windowBounds: bounds },
+      { windowBounds: { x: 0, y: 0, width: 100, height: 100, maximized: false } },
+    ),
+  ).toMatchObject({ windowBounds: bounds })
+  expect(
+    mergeSettings(
+      { ...base, windowBounds: bounds },
+      { windowBounds: { x: 0.5, y: 0, width: 800, height: 600, maximized: false } },
+    ),
+  ).toMatchObject({ windowBounds: bounds })
+  expect(normalizeWindowBounds(null)).toBeNull()
+  expect(normalizeWindowBounds({ x: 0, y: 0, width: 400, height: 300, maximized: true, extra: 1 })).toEqual({
+    x: 0,
+    y: 0,
+    width: 400,
+    height: 300,
+    maximized: true,
+  })
 })

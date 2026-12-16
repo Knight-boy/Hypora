@@ -4,6 +4,32 @@ export const FONT_SIZE_MIN = 12
 export const FONT_SIZE_MAX = 24
 export const FONT_SIZE_DEFAULT = 16
 
+export type WindowBounds = {
+  x: number
+  y: number
+  width: number
+  height: number
+  maximized: boolean
+}
+
+export const MIN_WINDOW_WIDTH = 400
+export const MIN_WINDOW_HEIGHT = 300
+
+function isFiniteInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value)
+}
+
+export function normalizeWindowBounds(value: unknown): WindowBounds | null {
+  if (typeof value !== 'object' || value === null) return null
+  const record = value as Record<string, unknown>
+  const { x, y, width, height, maximized } = record
+  if (!isFiniteInteger(x) || !isFiniteInteger(y)) return null
+  if (!isFiniteInteger(width) || width < MIN_WINDOW_WIDTH) return null
+  if (!isFiniteInteger(height) || height < MIN_WINDOW_HEIGHT) return null
+  if (typeof maximized !== 'boolean') return null
+  return { x, y, width, height, maximized }
+}
+
 export type Settings = {
   recentDocuments: string[]
   lastFolder: string | null
@@ -11,6 +37,7 @@ export type Settings = {
   autoSave: boolean
   theme: ThemeSetting
   fontSize: number
+  windowBounds: WindowBounds | null
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -20,6 +47,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoSave: true,
   theme: 'light',
   fontSize: FONT_SIZE_DEFAULT,
+  windowBounds: null,
 }
 
 const MAX_RECENT_DOCUMENTS = 10
@@ -54,10 +82,16 @@ export function mergeSettings(base: Settings, patch: unknown): Settings {
     lastFileByFolder: { ...base.lastFileByFolder },
   }
   if (typeof patch !== 'object' || patch === null) return merged
-  const { recentDocuments, lastFolder, lastFileByFolder, autoSave, theme, fontSize } = patch as Record<
+  const { recentDocuments, lastFolder, lastFileByFolder, autoSave, theme, fontSize, windowBounds } = patch as Record<
     string,
     unknown
   >
+  if (windowBounds === null) {
+    merged.windowBounds = null
+  } else {
+    const normalized = normalizeWindowBounds(windowBounds)
+    if (normalized !== null) merged.windowBounds = normalized
+  }
   if (isStringArray(recentDocuments)) merged.recentDocuments = [...recentDocuments]
   if (typeof lastFolder === 'string' || lastFolder === null) merged.lastFolder = lastFolder
   if (isStringRecord(lastFileByFolder)) {

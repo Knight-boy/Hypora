@@ -40,6 +40,11 @@ vi.mock('../../src/main/documents', () => ({ registerDocumentIpc: vi.fn() }))
 vi.mock('../../src/main/dialogs', () => ({ registerDialogIpc: vi.fn() }))
 vi.mock('../../src/main/export', () => ({ registerExportIpc: vi.fn() }))
 vi.mock('../../src/main/recovery', () => ({ registerRecoveryIpc: vi.fn() }))
+vi.mock('../../src/main/windowBounds', () => ({
+  initialWindowBounds: () => null,
+  trackWindowBounds: vi.fn(),
+  flushPendingBounds: () => Promise.resolve(),
+}))
 vi.mock('../../src/main/images', () => ({
   getPendingAssetsDir: () => 'C:\\HyporaPending',
   registerImageIpc: vi.fn(),
