@@ -23,6 +23,7 @@ test('打开含 ==高亮== 的文件时渲染为高亮，修改后写回同样�
 test('输入 ==文字== 后立即转换为高亮', async () => {
   const app = await launchApp()
   const page = await app.firstWindow()
+  await expect(page.locator('#app')).toBeVisible()
   await page.keyboard.press('Control+N')
   await page.locator('#app .ProseMirror').click()
   await page.keyboard.type('前文 ==重点==')
