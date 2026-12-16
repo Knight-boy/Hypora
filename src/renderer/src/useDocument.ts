@@ -34,9 +34,12 @@ export type UseDocument = {
   markEdited: () => void
 }
 
+type SaveOutcome = 'saved' | 'saved-dirty' | 'clean' | 'failed' | 'canceled' | 'busy' | 'stale'
+
 const DISCARD_CONFIRM_MESSAGE = '当前文档有未保存的修改，确定要放弃吗？'
 const EXTERNAL_RELOAD_NOTICE = '文件已在外部修改，已重新载入'
 const NOTICE_DURATION_MS = 3000
+const AUTOSAVE_DELAY_MS = 1000
 
 function baseNameOf(filePath: string): string {
   const lastSeparator = Math.max(filePath.lastIndexOf('\\'), filePath.lastIndexOf('/'))
@@ -79,6 +82,9 @@ export function useDocument(): UseDocument {
   const initialOpenRef = useRef(false)
   const savingRef = useRef(false)
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const autosaveFnRef = useRef<() => Promise<void>>(() => Promise.resolve())
+  const savingWaitersRef = useRef<Array<() => void>>([])
   const settingsRef = useRef<Settings>({ recentDocuments: [], lastFolder: null, lastFileByFolder: {}, autoSave: true })
   const settingsLoadRef = useRef<Promise<void> | null>(null)
 
@@ -140,19 +146,171 @@ export function useDocument(): UseDocument {
     [ensureSettingsLoaded],
   )
 
+  const clearAutosaveTimer = useCallback((): void => {
+    if (autosaveTimerRef.current !== null) {
+      clearTimeout(autosaveTimerRef.current)
+      autosaveTimerRef.current = null
+    }
+  }, [])
+
+  // 自动保存只作用于已落盘（有 filePath）的文档，未命名文档仍需走保存对话框。
+  // 每次编辑都会重置 1 秒定时器；窗口关闭时 beforeunload 无法可靠地等待异步保存完成，
+  // 因此关闭窗口仍走下方 beforeunload 的确认对话框，不保证关闭前的最后一次修改被自动保存。
+  const scheduleAutosave = useCallback((): void => {
+    clearAutosaveTimer()
+    const current = stateRef.current
+    if (!settingsRef.current.autoSave) return
+    if (current.kind !== 'doc' || current.filePath === null) return
+    autosaveTimerRef.current = setTimeout(() => {
+      autosaveTimerRef.current = null
+      void autosaveFnRef.current()
+    }, AUTOSAVE_DELAY_MS)
+  }, [clearAutosaveTimer])
+
+  const performSave = useCallback(
+    async (forcePicker: boolean): Promise<SaveOutcome> => {
+      const current = stateRef.current
+      if (current.kind !== 'doc') return 'clean'
+      if (!forcePicker && !shouldSave(current)) return 'clean'
+      if (savingRef.current) return 'busy'
+      if (editorRef.current === null) {
+        dispatch({ type: 'saveFailed', message: '编辑器尚未就绪' })
+        return 'failed'
+      }
+      const session = docSessionRef.current
+      savingRef.current = true
+      let saved = false
+      let newerEdits = false
+      try {
+        let filePath = current.filePath
+        let encoding = current.encoding
+        let lineEnding = current.lineEnding
+        if (filePath === null || forcePicker) {
+          const defaultName = filePath === null ? '未命名' : baseNameOf(filePath)
+          const directory = filePath === null ? undefined : directoryOf(filePath)
+          const picked = await window.hypora.pickSavePath(defaultName, directory)
+          if (docSessionRef.current !== session) return 'stale'
+          if (picked.canceled) return 'canceled'
+          filePath = picked.filePath
+          if (current.filePath === null) {
+            encoding = 'utf8'
+            lineEnding = 'lf'
+          }
+        }
+        const markdown = editorRef.current?.getMarkdown() ?? ''
+        const result = await window.hypora.writeDocument(filePath, markdown, { encoding, lineEnding })
+        if (docSessionRef.current !== session) return 'stale'
+        if (!result.ok) {
+          dispatch({ type: 'saveFailed', message: result.message })
+          return 'failed'
+        }
+        saved = true
+        savedMarkdownRef.current = markdown
+        diskBaselineRef.current = markdown
+        setExternalChange(null)
+        setNotice(null)
+        dispatch({ type: 'saveSucceeded', filePath, encoding, lineEnding })
+        recordRecentDocument(filePath)
+        if ((editorRef.current?.getMarkdown() ?? '') !== markdown) {
+          // 写入期间内容又变了，文件里不是最新内容，仍保持未保存标记。
+          newerEdits = true
+          dispatch({ type: 'edited' })
+        }
+        return newerEdits ? 'saved-dirty' : 'saved'
+      } catch (error) {
+        if (docSessionRef.current !== session) return 'stale'
+        dispatch({ type: 'saveFailed', message: errorMessage(error) })
+        return 'failed'
+      } finally {
+        savingRef.current = false
+        if (saved && newerEdits) {
+          // 保存进行中再次变脏时，保存结束后再排一次自动保存。
+          scheduleAutosave()
+        } else if (saved) {
+          clearAutosaveTimer()
+        }
+        const waiters = savingWaitersRef.current.splice(0)
+        for (const resolve of waiters) resolve()
+      }
+    },
+    [clearAutosaveTimer, recordRecentDocument, scheduleAutosave],
+  )
+
+  const autosave = useCallback((): Promise<void> => {
+    const current = stateRef.current
+    if (!settingsRef.current.autoSave) return Promise.resolve()
+    // 未命名文档不能自动保存：没有文件路径，需要用户选择保存位置。
+    if (current.kind !== 'doc' || current.filePath === null || !current.dirty) return Promise.resolve()
+    if (savingRef.current) return Promise.resolve()
+    return performSave(false).then(() => undefined)
+  }, [performSave])
+  autosaveFnRef.current = autosave
+
+  const save = useCallback((): Promise<void> => performSave(false).then(() => undefined), [performSave])
+  const saveAs = useCallback((): Promise<void> => performSave(true).then(() => undefined), [performSave])
+
+  // MarkdownEditor 的 onChange 有防抖；输入时同步标记未保存并重置自动保存定时器，保证紧接着的 Ctrl+S 能保存刚输入的内容。
+  const markEdited = useCallback((): void => {
+    const current = stateRef.current
+    if (current.kind !== 'doc') return
+    if (!current.dirty) dispatch({ type: 'edited' })
+    scheduleAutosave()
+  }, [scheduleAutosave])
+
+  // 防抖后的变更通知：保存成功后迟到的通知不应把刚保存的文档重新标记为未保存。
+  const onEditorChange = useCallback((): void => {
+    const current = stateRef.current
+    if (current.kind !== 'doc') return
+    const markdown = editorRef.current?.getMarkdown() ?? ''
+    if (markdown === savedMarkdownRef.current) return
+    if (!current.dirty) dispatch({ type: 'edited' })
+    scheduleAutosave()
+  }, [scheduleAutosave])
+
+  const prepareToLeaveDocument = useCallback((): Promise<boolean> => {
+    const first = stateRef.current
+    if (first.kind !== 'doc' || !shouldConfirmClose(first)) return Promise.resolve(true)
+    return (async () => {
+      while (true) {
+        const current = stateRef.current
+        if (current.kind !== 'doc' || !shouldConfirmClose(current)) return true
+        if (!settingsRef.current.autoSave || current.filePath === null) {
+          // 自动保存关闭或未命名文档：沿用“有未保存修改先询问”的对话框。
+          return window.confirm(DISCARD_CONFIRM_MESSAGE)
+        }
+        // 自动保存开启且文档已落盘：切换/关闭前立即冲刷待保存内容，保存失败则留在当前文档。
+        clearAutosaveTimer()
+        if (savingRef.current) {
+          await new Promise<void>((resolve) => {
+            savingWaitersRef.current.push(resolve)
+          })
+          // 等待中的保存若已写入最新内容，直接继续切换；否则再冲刷一次最新内容。
+          if (stateRef.current.kind === 'doc' && stateRef.current.filePath !== null) {
+            if ((editorRef.current?.getMarkdown() ?? '') === savedMarkdownRef.current) return true
+          }
+          continue
+        }
+        const outcome = await performSave(false)
+        if (outcome === 'saved-dirty') continue
+        return outcome === 'saved' || outcome === 'clean'
+      }
+    })()
+  }, [clearAutosaveTimer, performSave])
+
   const openPath = useCallback(
     (filePath: string): void => {
-      // 切换文档前先确认，避免静默丢失未保存的修改；取消时不读取新文件、当前文档保持不变。
-      if (shouldConfirmClose(stateRef.current) && !window.confirm(DISCARD_CONFIRM_MESSAGE)) return
-      const requestId = ++openRequestRef.current
-      void window.hypora
-        .readDocument(filePath)
-        .then((result) => {
+      // 切换文档前先确认或冲刷，避免静默丢失未保存的修改；取消/失败时不读取新文件、当前文档保持不变。
+      void (async () => {
+        if (!(await prepareToLeaveDocument())) return
+        const requestId = ++openRequestRef.current
+        try {
+          const result = await window.hypora.readDocument(filePath)
           if (requestId !== openRequestRef.current) return
           if (!result.ok) {
             setOpenError(openErrorMessage(result.code, result.message))
             return
           }
+          clearAutosaveTimer()
           docSessionRef.current += 1
           savedMarkdownRef.current = result.content
           diskBaselineRef.current = result.content
@@ -167,28 +325,31 @@ export function useDocument(): UseDocument {
             lineEnding: result.lineEnding,
           })
           recordRecentDocument(filePath)
-        })
-        .catch((error: unknown) => {
+        } catch (error) {
           if (requestId !== openRequestRef.current) return
           setOpenError(`无法打开文件：${errorMessage(error)}`)
-        })
+        }
+      })()
     },
-    [mountContent, recordRecentDocument],
+    [clearAutosaveTimer, mountContent, prepareToLeaveDocument, recordRecentDocument],
   )
 
   const createNew = useCallback((): void => {
-    // 当前文档有未保存修改时先确认；取消时当前文档、内容、标题和状态都保持不变。
-    if (shouldConfirmClose(stateRef.current) && !window.confirm(DISCARD_CONFIRM_MESSAGE)) return
-    openRequestRef.current += 1
-    docSessionRef.current += 1
-    savedMarkdownRef.current = ''
-    diskBaselineRef.current = ''
-    setOpenError(null)
-    setNotice(null)
-    setExternalChange(null)
-    mountContent('')
-    dispatch({ type: 'create' })
-  }, [mountContent])
+    // 当前文档有未保存修改时先确认（自动保存关闭）或立即保存（开启且已落盘）；取消/失败时内容、标题和状态都保持不变。
+    void (async () => {
+      if (!(await prepareToLeaveDocument())) return
+      clearAutosaveTimer()
+      openRequestRef.current += 1
+      docSessionRef.current += 1
+      savedMarkdownRef.current = ''
+      diskBaselineRef.current = ''
+      setOpenError(null)
+      setNotice(null)
+      setExternalChange(null)
+      mountContent('')
+      dispatch({ type: 'create' })
+    })()
+  }, [clearAutosaveTimer, mountContent, prepareToLeaveDocument])
 
   const openDialog = useCallback((): void => {
     void window.hypora
@@ -238,82 +399,9 @@ export function useDocument(): UseDocument {
     [ensureSettingsLoaded, openPath, refreshVault],
   )
 
-  // MarkdownEditor 的 onChange 有防抖；输入时同步标记未保存，保证紧接着的 Ctrl+S 能保存刚输入的内容。
-  const markEdited = useCallback((): void => {
-    const current = stateRef.current
-    if (current.kind !== 'doc' || current.dirty) return
-    dispatch({ type: 'edited' })
-  }, [])
-
-  // 防抖后的变更通知：保存成功后迟到的通知不应把刚保存的文档重新标记为未保存。
-  const onEditorChange = useCallback((): void => {
-    const current = stateRef.current
-    if (current.kind !== 'doc' || current.dirty) return
-    const markdown = editorRef.current?.getMarkdown() ?? ''
-    if (markdown === savedMarkdownRef.current) return
-    dispatch({ type: 'edited' })
-  }, [])
-
-  const performSave = useCallback(
-    async (forcePicker: boolean): Promise<void> => {
-      const current = stateRef.current
-      if (current.kind !== 'doc') return
-      if (!forcePicker && !shouldSave(current)) return
-      if (savingRef.current) return
-      if (editorRef.current === null) {
-        dispatch({ type: 'saveFailed', message: '编辑器尚未就绪' })
-        return
-      }
-      const session = docSessionRef.current
-      savingRef.current = true
-      try {
-        let filePath = current.filePath
-        let encoding = current.encoding
-        let lineEnding = current.lineEnding
-        if (filePath === null || forcePicker) {
-          const defaultName = filePath === null ? '未命名' : baseNameOf(filePath)
-          const directory = filePath === null ? undefined : directoryOf(filePath)
-          const picked = await window.hypora.pickSavePath(defaultName, directory)
-          if (docSessionRef.current !== session) return
-          if (picked.canceled) return
-          filePath = picked.filePath
-          if (current.filePath === null) {
-            encoding = 'utf8'
-            lineEnding = 'lf'
-          }
-        }
-        const markdown = editorRef.current?.getMarkdown() ?? ''
-        const result = await window.hypora.writeDocument(filePath, markdown, { encoding, lineEnding })
-        if (docSessionRef.current !== session) return
-        if (!result.ok) {
-          dispatch({ type: 'saveFailed', message: result.message })
-          return
-        }
-        savedMarkdownRef.current = markdown
-        diskBaselineRef.current = markdown
-        setExternalChange(null)
-        setNotice(null)
-        dispatch({ type: 'saveSucceeded', filePath, encoding, lineEnding })
-        recordRecentDocument(filePath)
-        if ((editorRef.current?.getMarkdown() ?? '') !== markdown) {
-          // 写入期间内容又变了，文件里不是最新内容，仍保持未保存标记。
-          dispatch({ type: 'edited' })
-        }
-      } catch (error) {
-        if (docSessionRef.current !== session) return
-        dispatch({ type: 'saveFailed', message: errorMessage(error) })
-      } finally {
-        savingRef.current = false
-      }
-    },
-    [recordRecentDocument],
-  )
-
-  const save = useCallback((): Promise<void> => performSave(false), [performSave])
-  const saveAs = useCallback((): Promise<void> => performSave(true), [performSave])
-
   const applyDiskVersion = useCallback(
     (change: Extract<ExternalChange, { kind: 'content' }>): void => {
+      clearAutosaveTimer()
       docSessionRef.current += 1
       savedMarkdownRef.current = change.content
       diskBaselineRef.current = change.content
@@ -327,7 +415,7 @@ export function useDocument(): UseDocument {
         lineEnding: change.lineEnding,
       })
     },
-    [mountContent],
+    [clearAutosaveTimer, mountContent],
   )
 
   const loadDiskVersion = useCallback((): void => {
@@ -349,18 +437,39 @@ export function useDocument(): UseDocument {
   }, [externalChange])
 
   const closeDocument = useCallback((): void => {
-    const current = stateRef.current
-    if (current.kind !== 'doc') return
-    if (shouldConfirmClose(current) && !window.confirm(DISCARD_CONFIRM_MESSAGE)) return
-    openRequestRef.current += 1
-    docSessionRef.current += 1
-    savedMarkdownRef.current = ''
-    diskBaselineRef.current = ''
-    setOpenError(null)
-    setNotice(null)
-    setExternalChange(null)
-    dispatch({ type: 'closed' })
-  }, [])
+    void (async () => {
+      const current = stateRef.current
+      if (current.kind !== 'doc') return
+      if (!(await prepareToLeaveDocument())) return
+      clearAutosaveTimer()
+      openRequestRef.current += 1
+      docSessionRef.current += 1
+      savedMarkdownRef.current = ''
+      diskBaselineRef.current = ''
+      setOpenError(null)
+      setNotice(null)
+      setExternalChange(null)
+      dispatch({ type: 'closed' })
+    })()
+  }, [clearAutosaveTimer, prepareToLeaveDocument])
+
+  const toggleAutoSave = useCallback((): void => {
+    void ensureSettingsLoaded()
+      .then(() => {
+        const enabled = !settingsRef.current.autoSave
+        settingsRef.current = { ...settingsRef.current, autoSave: enabled }
+        if (enabled) scheduleAutosave()
+        else clearAutosaveTimer()
+        return window.hypora.updateSettings({ autoSave: enabled })
+      })
+      .then((settings) => {
+        settingsRef.current = settings
+        if (!settings.autoSave) clearAutosaveTimer()
+      })
+      .catch((error: unknown) => {
+        console.error('[Hypora] 更新自动保存设置失败', error)
+      })
+  }, [clearAutosaveTimer, ensureSettingsLoaded, scheduleAutosave])
 
   const runMenuAction = useCallback(
     (action: MenuAction): void => {
@@ -368,9 +477,10 @@ export function useDocument(): UseDocument {
       else if (action === 'open') openDialog()
       else if (action === 'openFolder') openFolder()
       else if (action === 'save') void save()
+      else if (action === 'toggleAutoSave') toggleAutoSave()
       else editorRef.current?.insertTable()
     },
-    [createNew, openDialog, openFolder, save],
+    [createNew, openDialog, openFolder, save, toggleAutoSave],
   )
 
   useEffect(() => {
@@ -416,6 +526,7 @@ export function useDocument(): UseDocument {
   useEffect(() => {
     return () => {
       if (noticeTimerRef.current !== null) clearTimeout(noticeTimerRef.current)
+      if (autosaveTimerRef.current !== null) clearTimeout(autosaveTimerRef.current)
     }
   }, [])
 

@@ -1,8 +1,13 @@
-import { app, ipcMain } from 'electron'
+import { app, ipcMain, Menu } from 'electron'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { IPC } from '../shared/ipc'
 import { DEFAULT_SETTINGS, mergeSettings, type Settings } from '../shared/settings'
+
+function syncAutoSaveMenuItem(enabled: boolean): void {
+  const item = Menu.getApplicationMenu?.()?.getMenuItemById('toggle-autosave')
+  if (item) item.checked = enabled
+}
 
 function settingsFilePath(): string {
   return join(app.getPath('userData'), 'settings.json')
@@ -29,7 +34,9 @@ let updateQueue: Promise<void> = Promise.resolve()
 
 export async function loadSettings(): Promise<Settings> {
   await updateQueue
-  return readSettings()
+  const settings = await readSettings()
+  syncAutoSaveMenuItem(settings.autoSave)
+  return settings
 }
 
 export function updateSettings(patch: unknown): Promise<Settings> {
@@ -37,6 +44,7 @@ export function updateSettings(patch: unknown): Promise<Settings> {
     const current = await readSettings()
     const next = mergeSettings(current, patch)
     await writeSettings(next)
+    syncAutoSaveMenuItem(next.autoSave)
     return next
   })
   updateQueue = update.then(

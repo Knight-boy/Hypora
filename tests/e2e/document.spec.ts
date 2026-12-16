@@ -146,6 +146,9 @@ test('切换到新建文档前，有未保存修改会先询问', async () => {
   const file = await copyFixture('basic.md')
   const app = await launchApp(file)
   const page = await app.firstWindow()
+  // 关掉自动保存，走“有未保存修改先询问”的路径，避免 1 秒后自动保存或切换前 flush。
+  await page.evaluate(() => window.hypora.updateSettings({ autoSave: false }))
+  await page.reload()
   await expect(page.locator('#app .ProseMirror')).toBeVisible()
   await page.locator('#app .ProseMirror').click()
   await page.keyboard.press('Control+End')
@@ -175,6 +178,9 @@ test('切换到打开的文件前，有未保存修改会先询问', async () =>
   const table = await copyFixture('table.md')
   const app = await launchApp(basic)
   const page = await app.firstWindow()
+  // 关掉自动保存，走“有未保存修改先询问”的路径，避免 1 秒后自动保存或切换前 flush。
+  await page.evaluate(() => window.hypora.updateSettings({ autoSave: false }))
+  await page.reload()
   await expect(page.locator('#app .ProseMirror')).toBeVisible()
   await page.locator('#app .ProseMirror').click()
   await page.keyboard.press('Control+End')

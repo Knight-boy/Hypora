@@ -57,6 +57,9 @@ test('有未保存修改时选择载入磁盘版本会丢弃本地修改', async
   const file = await copyFixture('basic.md')
   const app = await launchApp(file)
   const page = await app.firstWindow()
+  // 关掉自动保存，保证本地修改不会在 1 秒后自动写入磁盘。
+  await page.evaluate(() => window.hypora.updateSettings({ autoSave: false }))
+  await page.reload()
   await expect(page).toHaveTitle('basic - Hypora')
   await page.locator('#app .ProseMirror').click()
   await page.keyboard.press('Control+End')
@@ -77,6 +80,9 @@ test('保留我的版本后相同外部内容不再提示，后续变化仍提�
   const file = await copyFixture('basic.md')
   const app = await launchApp(file)
   const page = await app.firstWindow()
+  // 关掉自动保存，保证本地修改不会在 1 秒后自动写入磁盘。
+  await page.evaluate(() => window.hypora.updateSettings({ autoSave: false }))
+  await page.reload()
   await expect(page).toHaveTitle('basic - Hypora')
   await page.locator('#app .ProseMirror').click()
   await page.keyboard.press('Control+End')
