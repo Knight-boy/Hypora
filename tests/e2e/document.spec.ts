@@ -92,6 +92,7 @@ test('打开非 UTF-8 文件时显示提示', async () => {
 test('有未保存修改时关闭窗口会先询问', async () => {
   const app = await launchApp()
   const page = await app.firstWindow()
+  await expect(page.locator('#app')).toBeVisible()
   await page.keyboard.press('Control+N')
   await page.locator('#app .ProseMirror').click()
   await page.keyboard.type('没保存的内容')

@@ -53,6 +53,31 @@ test('未修改的文档外部修改后状态栏显示已重新载入', async ()
   await app.close()
 })
 
+test('自动保存开启时外部修改不会被自动保存覆盖，提示保持可见', async () => {
+  const file = await copyFixture('basic.md')
+  const app = await launchApp(file)
+  const page = await app.firstWindow()
+  await expect(page).toHaveTitle('basic - Hypora')
+  await page.locator('#app .ProseMirror').click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.insertText('我的修改')
+  await expect(page).toHaveTitle('basic * - Hypora')
+  await fs.writeFile(file, '# 外部写入\n', 'utf8')
+  await expect(page.getByText('文件已被其他程序修改')).toBeVisible()
+  // 等待超过 1 秒自动保存延迟：外部内容不能被本地内容覆盖，提示横幅也不能消失。
+  await page.waitForTimeout(1600)
+  expect(await fs.readFile(file, 'utf8')).toBe('# 外部写入\n')
+  await expect(page.getByText('文件已被其他程序修改')).toBeVisible()
+  // 有待处理的外部修改时，切换文档前走“有未保存修改先询问”的对话框，不冲刷自动保存。
+  await page.evaluate(() => { window.confirm = () => false })
+  await page.keyboard.press('Control+N')
+  await page.waitForTimeout(300)
+  await expect(page).toHaveTitle('basic * - Hypora')
+  await expect(page.getByText('文件已被其他程序修改')).toBeVisible()
+  expect(await fs.readFile(file, 'utf8')).toBe('# 外部写入\n')
+  await app.close()
+})
+
 test('有未保存修改时选择载入磁盘版本会丢弃本地修改', async () => {
   const file = await copyFixture('basic.md')
   const app = await launchApp(file)

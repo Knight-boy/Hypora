@@ -73,6 +73,7 @@ export function useDocument(): UseDocument {
   const editorRef = useRef<MarkdownEditorHandle | null>(null)
   const stateRef = useRef(state)
   stateRef.current = state
+  const externalChangeRef = useRef<ExternalChange | null>(null)
 
   const nextEditorKeyRef = useRef(1)
   const savedMarkdownRef = useRef('')
@@ -87,6 +88,18 @@ export function useDocument(): UseDocument {
   const savingWaitersRef = useRef<Array<() => void>>([])
   const settingsRef = useRef<Settings>({ recentDocuments: [], lastFolder: null, lastFileByFolder: {}, autoSave: true })
   const settingsLoadRef = useRef<Promise<void> | null>(null)
+
+  const updateExternalChange = useCallback((change: ExternalChange | null): void => {
+    externalChangeRef.current = change
+    setExternalChange(change)
+  }, [])
+
+  const hasPendingExternalChange = useCallback((): boolean => {
+    const change = externalChangeRef.current
+    if (change === null) return false
+    const current = stateRef.current
+    return current.kind === 'doc' && current.filePath === change.filePath
+  }, [])
 
   const mountContent = useCallback((markdown: string): void => {
     const key = nextEditorKeyRef.current
@@ -161,14 +174,16 @@ export function useDocument(): UseDocument {
     const current = stateRef.current
     if (!settingsRef.current.autoSave) return
     if (current.kind !== 'doc' || current.filePath === null) return
+    // 有待处理的外部修改/删除时暂停自动保存，让用户先决定载入磁盘版本还是保留本地版本。
+    if (hasPendingExternalChange()) return
     autosaveTimerRef.current = setTimeout(() => {
       autosaveTimerRef.current = null
       void autosaveFnRef.current()
     }, AUTOSAVE_DELAY_MS)
-  }, [clearAutosaveTimer])
+  }, [clearAutosaveTimer, hasPendingExternalChange])
 
   const performSave = useCallback(
-    async (forcePicker: boolean): Promise<SaveOutcome> => {
+    async (forcePicker: boolean, source: 'user' | 'auto' = 'user'): Promise<SaveOutcome> => {
       const current = stateRef.current
       if (current.kind !== 'doc') return 'clean'
       if (!forcePicker && !shouldSave(current)) return 'clean'
@@ -207,7 +222,8 @@ export function useDocument(): UseDocument {
         saved = true
         savedMarkdownRef.current = markdown
         diskBaselineRef.current = markdown
-        setExternalChange(null)
+        // 自动保存在写入期间若收到外部修改，不要把用户还没处理的提示横幅关掉；手动保存仍正常清除提示。
+        if (source === 'user' || !hasPendingExternalChange()) updateExternalChange(null)
         setNotice(null)
         dispatch({ type: 'saveSucceeded', filePath, encoding, lineEnding })
         recordRecentDocument(filePath)
@@ -233,7 +249,7 @@ export function useDocument(): UseDocument {
         for (const resolve of waiters) resolve()
       }
     },
-    [clearAutosaveTimer, recordRecentDocument, scheduleAutosave],
+    [clearAutosaveTimer, hasPendingExternalChange, recordRecentDocument, scheduleAutosave, updateExternalChange],
   )
 
   const autosave = useCallback((): Promise<void> => {
@@ -241,9 +257,10 @@ export function useDocument(): UseDocument {
     if (!settingsRef.current.autoSave) return Promise.resolve()
     // 未命名文档不能自动保存：没有文件路径，需要用户选择保存位置。
     if (current.kind !== 'doc' || current.filePath === null || !current.dirty) return Promise.resolve()
+    if (hasPendingExternalChange()) return Promise.resolve()
     if (savingRef.current) return Promise.resolve()
-    return performSave(false).then(() => undefined)
-  }, [performSave])
+    return performSave(false, 'auto').then(() => undefined)
+  }, [hasPendingExternalChange, performSave])
   autosaveFnRef.current = autosave
 
   const save = useCallback((): Promise<void> => performSave(false).then(() => undefined), [performSave])
@@ -274,8 +291,9 @@ export function useDocument(): UseDocument {
       while (true) {
         const current = stateRef.current
         if (current.kind !== 'doc' || !shouldConfirmClose(current)) return true
-        if (!settingsRef.current.autoSave || current.filePath === null) {
-          // 自动保存关闭或未命名文档：沿用“有未保存修改先询问”的对话框。
+        if (!settingsRef.current.autoSave || current.filePath === null || hasPendingExternalChange()) {
+          // 自动保存关闭、未命名文档或待处理外部修改：沿用“有未保存修改先询问”的对话框，不冲刷覆盖外部内容。
+          clearAutosaveTimer()
           return window.confirm(DISCARD_CONFIRM_MESSAGE)
         }
         // 自动保存开启且文档已落盘：切换/关闭前立即冲刷待保存内容，保存失败则留在当前文档。
@@ -290,12 +308,12 @@ export function useDocument(): UseDocument {
           }
           continue
         }
-        const outcome = await performSave(false)
+        const outcome = await performSave(false, 'auto')
         if (outcome === 'saved-dirty') continue
         return outcome === 'saved' || outcome === 'clean'
       }
     })()
-  }, [clearAutosaveTimer, performSave])
+  }, [clearAutosaveTimer, hasPendingExternalChange, performSave])
 
   const openPath = useCallback(
     (filePath: string): void => {
@@ -316,7 +334,7 @@ export function useDocument(): UseDocument {
           diskBaselineRef.current = result.content
           setOpenError(null)
           setNotice(null)
-          setExternalChange(null)
+          updateExternalChange(null)
           mountContent(result.content)
           dispatch({
             type: 'loaded',
@@ -331,7 +349,7 @@ export function useDocument(): UseDocument {
         }
       })()
     },
-    [clearAutosaveTimer, mountContent, prepareToLeaveDocument, recordRecentDocument],
+    [clearAutosaveTimer, mountContent, prepareToLeaveDocument, recordRecentDocument, updateExternalChange],
   )
 
   const createNew = useCallback((): void => {
@@ -345,11 +363,11 @@ export function useDocument(): UseDocument {
       diskBaselineRef.current = ''
       setOpenError(null)
       setNotice(null)
-      setExternalChange(null)
+      updateExternalChange(null)
       mountContent('')
       dispatch({ type: 'create' })
     })()
-  }, [clearAutosaveTimer, mountContent, prepareToLeaveDocument])
+  }, [clearAutosaveTimer, mountContent, prepareToLeaveDocument, updateExternalChange])
 
   const openDialog = useCallback((): void => {
     void window.hypora
@@ -406,7 +424,7 @@ export function useDocument(): UseDocument {
       savedMarkdownRef.current = change.content
       diskBaselineRef.current = change.content
       setOpenError(null)
-      setExternalChange(null)
+      updateExternalChange(null)
       mountContent(change.content)
       dispatch({
         type: 'loaded',
@@ -415,7 +433,7 @@ export function useDocument(): UseDocument {
         lineEnding: change.lineEnding,
       })
     },
-    [clearAutosaveTimer, mountContent],
+    [clearAutosaveTimer, mountContent, updateExternalChange],
   )
 
   const loadDiskVersion = useCallback((): void => {
@@ -433,8 +451,8 @@ export function useDocument(): UseDocument {
     if (current.kind !== 'doc' || current.filePath !== change.filePath) return
     // 记住这份外部内容作为基线：同样的内容不再提示，之后的变化仍会提示。
     diskBaselineRef.current = change.content
-    setExternalChange(null)
-  }, [externalChange])
+    updateExternalChange(null)
+  }, [externalChange, updateExternalChange])
 
   const closeDocument = useCallback((): void => {
     void (async () => {
@@ -448,10 +466,10 @@ export function useDocument(): UseDocument {
       diskBaselineRef.current = ''
       setOpenError(null)
       setNotice(null)
-      setExternalChange(null)
+      updateExternalChange(null)
       dispatch({ type: 'closed' })
     })()
-  }, [clearAutosaveTimer, prepareToLeaveDocument])
+  }, [clearAutosaveTimer, prepareToLeaveDocument, updateExternalChange])
 
   const toggleAutoSave = useCallback((): void => {
     void ensureSettingsLoaded()
@@ -507,7 +525,8 @@ export function useDocument(): UseDocument {
       const current = stateRef.current
       if (current.kind !== 'doc' || current.filePath === null || current.filePath !== change.filePath) return
       if (change.kind === 'deleted') {
-        setExternalChange({ kind: 'deleted', filePath: change.filePath })
+        clearAutosaveTimer()
+        updateExternalChange({ kind: 'deleted', filePath: change.filePath })
         return
       }
       if (change.content === savedMarkdownRef.current || change.content === diskBaselineRef.current) return
@@ -516,12 +535,12 @@ export function useDocument(): UseDocument {
         showNotice(EXTERNAL_RELOAD_NOTICE)
         return
       }
-      setExternalChange((previous) => {
-        if (previous !== null && previous.kind === 'content' && previous.content === change.content) return previous
-        return change
-      })
+      clearAutosaveTimer()
+      const previous = externalChangeRef.current
+      if (previous !== null && previous.kind === 'content' && previous.content === change.content) return
+      updateExternalChange(change)
     })
-  }, [applyDiskVersion, showNotice])
+  }, [applyDiskVersion, clearAutosaveTimer, showNotice, updateExternalChange])
 
   useEffect(() => {
     return () => {
