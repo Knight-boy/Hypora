@@ -13,6 +13,8 @@ const WATCH_COALESCE_MS = 300
 let currentFolder: string | null = null
 let watcher: FSWatcher | null = null
 let changeTimer: NodeJS.Timeout | null = null
+// 启动恢复在后台进行；对话框与文件树 IPC 等待它完成，避免慢恢复覆盖用户刚选中的文件夹。
+let initialization: Promise<void> = Promise.resolve()
 
 function dialogParent(sender: WebContents): BrowserWindow | undefined {
   return BrowserWindow.getFocusedWindow() ?? BrowserWindow.fromWebContents(sender) ?? BrowserWindow.getAllWindows()[0]
@@ -128,6 +130,7 @@ async function restoreLastFolder(): Promise<void> {
     }
     return
   }
+  if (currentFolder !== null) return
   openFolder(folderPath)
   const lastFile = settings.lastFileByFolder[folderPath]
   if (typeof lastFile === 'string' && lastFile.length > 0 && !(await isFile(lastFile))) {
@@ -166,8 +169,9 @@ export async function noteOpenedFile(filePath: string): Promise<void> {
   }
 }
 
-export async function registerVaultIpc(): Promise<void> {
+export function registerVaultIpc(): void {
   ipcMain.handle(IPC.pickFolder, async (event): Promise<PickFolderResult> => {
+    await initialization
     const parent = dialogParent(event.sender)
     const options: OpenDialogOptions = {
       title: '打开文件夹',
@@ -187,11 +191,14 @@ export async function registerVaultIpc(): Promise<void> {
   })
 
   ipcMain.handle(IPC.listVault, async (): Promise<VaultListing | null> => {
+    await initialization
     const folderPath = currentFolder
     if (folderPath === null) return null
     const relativePaths = await collectRelativePaths(folderPath)
     return { folderPath, entries: buildVaultTree(folderPath, relativePaths) }
   })
 
-  await restoreLastFolder()
+  initialization = restoreLastFolder().catch((error) => {
+    console.error('[Hypora] 恢复上次打开的文件夹失败', error)
+  })
 }

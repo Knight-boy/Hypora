@@ -1,0 +1,56 @@
+import { expect, test, vi } from 'vitest'
+
+const state = vi.hoisted(() => ({
+  readyCallback: null as null | (() => unknown),
+  windowsCreated: 0,
+  registerCalls: 0,
+}))
+
+vi.mock('electron', () => ({
+  app: {
+    whenReady: () => ({
+      then: (callback: () => unknown) => {
+        state.readyCallback = callback
+      },
+    }),
+    on: vi.fn(),
+  },
+  BrowserWindow: class {
+    webContents = {
+      on: vi.fn(),
+      send: vi.fn(),
+    }
+    loadFile = vi.fn(async () => undefined)
+    loadURL = vi.fn(async () => undefined)
+    constructor() {
+      state.windowsCreated += 1
+    }
+    static getAllWindows = () => []
+    static getFocusedWindow = () => null
+    static fromWebContents = () => null
+  },
+  dialog: { showMessageBoxSync: vi.fn() },
+  Menu: {
+    buildFromTemplate: () => [],
+    setApplicationMenu: vi.fn(),
+  },
+}))
+
+vi.mock('../../src/main/documents', () => ({ registerDocumentIpc: vi.fn() }))
+vi.mock('../../src/main/dialogs', () => ({ registerDialogIpc: vi.fn() }))
+vi.mock('../../src/main/settings', () => ({ registerSettingsIpc: vi.fn() }))
+vi.mock('../../src/main/vault', () => ({
+  registerVaultIpc: () => {
+    state.registerCalls += 1
+    // 模拟启动恢复一直未完成（例如不可达的网络路径 stat 卡住）。
+    return new Promise<void>(() => undefined)
+  },
+}))
+
+test('启动恢复未完成时也立即创建窗口', async () => {
+  await import('../../src/main/index')
+  expect(state.readyCallback).not.toBeNull()
+  state.readyCallback!()
+  expect(state.registerCalls).toBe(1)
+  expect(state.windowsCreated).toBe(1)
+})

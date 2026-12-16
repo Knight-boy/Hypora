@@ -51,11 +51,11 @@ function createWindow(): void {
   })
 }
 
-app.whenReady().then(async () => {
+app.whenReady().then(() => {
   registerDocumentIpc()
   registerDialogIpc()
   registerSettingsIpc()
-  await registerVaultIpc()
+  registerVaultIpc()
   createWindow()
 })
 
