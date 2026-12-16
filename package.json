@@ -11,7 +11,8 @@
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json --composite false",
     "test": "vitest run",
-    "test:e2e": "npm run build && playwright test"
+    "test:e2e": "npm run build && playwright test",
+    "dist": "npm run build && electron-builder --win nsis"
   },
   "dependencies": {
     "@milkdown/kit": "^7.25.0",
@@ -35,6 +36,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "micromark-util-types": "^2.0.3",
     "playwright": "^1.66.0",
@@ -45,5 +47,43 @@
     "unified": "^11.0.5",
     "vite": "^8.4.4",
     "vitest": "^5.1.2"
+  },
+  "build": {
+    "appId": "com.hypora.app",
+    "productName": "Hypora",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "out/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Hypora-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Hypora"
+    },
+    "fileAssociations": [
+      {
+        "ext": "md",
+        "name": "Markdown",
+        "description": "Markdown 文档",
+        "role": "Editor"
+      }
+    ]
   }
 }
