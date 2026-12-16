@@ -297,3 +297,58 @@
 .markdown-editor .ProseMirror .katex-error {
   color: #cf222e;
 }
+
+.markdown-editor .ProseMirror .hypora-code-block {
+  margin: 0 0 1em;
+}
+
+.markdown-editor .ProseMirror .hypora-code-block pre {
+  margin: 0;
+}
+
+.markdown-editor .ProseMirror .hypora-code-display {
+  display: none;
+}
+
+.markdown-editor .ProseMirror .hypora-code-focused .hypora-code-source {
+  outline: 2px solid #0969da;
+  outline-offset: 1px;
+}
+
+.markdown-editor .ProseMirror .hljs-comment,
+.markdown-editor .ProseMirror .hljs-quote {
+  color: #6e7781;
+  font-style: italic;
+}
+
+.markdown-editor .ProseMirror .hljs-keyword,
+.markdown-editor .ProseMirror .hljs-selector-tag,
+.markdown-editor .ProseMirror .hljs-literal,
+.markdown-editor .ProseMirror .hljs-section,
+.markdown-editor .ProseMirror .hljs-doctag,
+.markdown-editor .ProseMirror .hljs-type,
+.markdown-editor .ProseMirror .hljs-name,
+.markdown-editor .ProseMirror .hljs-strong {
+  color: #cf222e;
+}
+
+.markdown-editor .ProseMirror .hljs-string,
+.markdown-editor .ProseMirror .hljs-regexp,
+.markdown-editor .ProseMirror .hljs-attr,
+.markdown-editor .ProseMirror .hljs-attribute,
+.markdown-editor .ProseMirror .hljs-code,
+.markdown-editor .ProseMirror .hljs-selector-class,
+.markdown-editor .ProseMirror .hljs-selector-id,
+.markdown-editor .ProseMirror .hljs-template-tag,
+.markdown-editor .ProseMirror .hljs-template-variable {
+  color: #0a3069;
+}
+
+.markdown-editor .ProseMirror .hljs-number,
+.markdown-editor .ProseMirror .hljs-variable,
+.markdown-editor .ProseMirror .hljs-symbol,
+.markdown-editor .ProseMirror .hljs-bullet,
+.markdown-editor .ProseMirror .hljs-built_in,
+.markdown-editor .ProseMirror .hljs-title {
+  color: #8250df;
+}

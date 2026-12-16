@@ -23,6 +23,7 @@ import {
   mathInlineSchema,
   remarkMathPlugin,
 } from './plugins/math'
+import { createCodeBlockPlugins } from './plugins/codeBlock'
 import { htmlDetailsSchema, htmlSummarySchema, remarkDetailsPlugin } from './plugins/details'
 import { createFootnotePlugins } from './plugins/footnotes'
 import { htmlBrSchema, htmlTagMarks, remarkInlineHtmlPlugin } from './plugins/htmlTags'
@@ -219,6 +220,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     const documentPathRef = useRef(documentPath)
     const imageRefreshersRef = useRef<Set<() => void>>(new Set())
     const footnoteRefreshersRef = useRef<Set<() => void>>(new Set())
+    const codeBlockRefreshersRef = useRef<Set<() => void>>(new Set())
 
     onChangeRef.current = onChange
     documentPathRef.current = documentPath
@@ -347,6 +349,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         .use(htmlDetailsSchema)
         .use(remarkDetailsPlugin)
         .use(createFootnotePlugins({ refreshers: footnoteRefreshersRef.current }))
+        .use(createCodeBlockPlugins({ refreshers: codeBlockRefreshersRef.current }))
         .use(history)
         .use(cursor)
         .use(listener)
