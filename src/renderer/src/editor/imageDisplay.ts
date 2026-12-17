@@ -55,6 +55,15 @@ export function resolveRelativeImagePath(documentPath: string, src: string): str
   return normalizeAbsolutePath(`${directory}/${decodeImagePath(src)}`)
 }
 
+// 迁移自博客等站点的文章常把站根图片写成 ../assets/x 或 ./assets/x；文档目录找不到时去掉开头的 ./、../ 再回退查找。
+function relativeFallbackPath(decodedSrc: string): string | null {
+  let trimmed = decodedSrc.replace(/\\/g, '/')
+  while (trimmed.startsWith('./') || trimmed.startsWith('../')) {
+    trimmed = trimmed.slice(trimmed.indexOf('/') + 1)
+  }
+  return normalizeRootRelativeImagePath(trimmed)
+}
+
 export function imageDisplayFor(
   src: string,
   documentPath: string | null,
@@ -86,5 +95,15 @@ export function imageDisplayFor(
   }
   const absolutePath = resolveRelativeImagePath(documentPath, src)
   if (absolutePath === null) return { kind: 'placeholder', text: src }
-  return { kind: 'image', url: `hypora-file://local/${encodeURIComponent(absolutePath)}` }
+  const base = documentDirectoryOf(documentPath)
+  const fallback = relativeFallbackPath(decodedSrc)
+  if (base === null || fallback === null) {
+    return { kind: 'image', url: `hypora-file://local/${encodeURIComponent(absolutePath)}` }
+  }
+  return {
+    kind: 'image',
+    url:
+      `hypora-file://local/${encodeURIComponent(absolutePath)}` +
+      `?base=${encodeURIComponent(base)}&fallback=${encodeURIComponent(fallback)}`,
+  }
 }

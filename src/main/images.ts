@@ -199,27 +199,55 @@ function imageRootCandidates(base: string | null): string[] {
   return roots
 }
 
+async function imageFileResponse(filePath: string): Promise<Response> {
+  const data = await readFile(resolve(filePath))
+  return new Response(data, {
+    status: 200,
+    headers: { ...PROTOCOL_HEADERS, 'content-type': imageMimeType(extname(filePath)) },
+  })
+}
+
+function requestedBase(url: URL): string | null {
+  const baseParam = url.searchParams.get('base')
+  return baseParam !== null && baseParam.length > 0 && isAbsolute(baseParam) ? baseParam : null
+}
+
+async function findImageInRoots(base: string | null, relativePath: string): Promise<Response | null> {
+  for (const root of imageRootCandidates(base)) {
+    const candidate = resolve(root, relativePath)
+    if (!isWithinRoot(root, candidate)) continue
+    try {
+      return await imageFileResponse(candidate)
+    } catch {
+      // 当前目录没有文件时继续尝试上一级目录。
+    }
+  }
+  return null
+}
+
 // 根相对引用（如 /assets/x.png）从文档目录开始逐级向上查找，兼容博客等仓库根目录存放 assets 的结构。
 async function handleRootRelativeImageRequest(url: URL, decoded: string): Promise<Response> {
   if (documentDirectory === null && vaultDirectory === null) return protocolError(403)
   const relativePath = normalizeRootRelativeImagePath(decoded)
   if (relativePath === null || normalizeImageExtension(extname(relativePath)) === null) return protocolError(403)
-  const baseParam = url.searchParams.get('base')
-  const base = baseParam !== null && baseParam.length > 0 && isAbsolute(baseParam) ? baseParam : null
-  for (const root of imageRootCandidates(base)) {
-    const candidate = resolve(root, relativePath)
-    if (!isWithinRoot(root, candidate)) continue
-    try {
-      const data = await readFile(candidate)
-      return new Response(data, {
-        status: 200,
-        headers: { ...PROTOCOL_HEADERS, 'content-type': imageMimeType(extname(candidate)) },
-      })
-    } catch {
-      // 当前目录没有文件时继续尝试上一级目录。
-    }
+  const response = await findImageInRoots(requestedBase(url), relativePath)
+  return response ?? protocolError(404)
+}
+
+async function handleLocalImageRequest(url: URL, decoded: string): Promise<Response> {
+  if (decoded === '' || !isAllowedImagePath(decoded)) return protocolError(403)
+  try {
+    return await imageFileResponse(decoded)
+  } catch {
+    // 文档相对路径在文档目录中不存在时，按去掉开头 ./、../ 后的路径在上级目录中回退查找。
   }
-  return protocolError(404)
+  const fallbackParam = url.searchParams.get('fallback')
+  if (fallbackParam === null || fallbackParam.length === 0) return protocolError(404)
+  if (documentDirectory === null && vaultDirectory === null) return protocolError(404)
+  const relativePath = normalizeRootRelativeImagePath(fallbackParam)
+  if (relativePath === null || normalizeImageExtension(extname(relativePath)) === null) return protocolError(404)
+  const response = await findImageInRoots(requestedBase(url), relativePath)
+  return response ?? protocolError(404)
 }
 
 async function handleProtocolRequest(request: Request): Promise<Response> {
@@ -235,17 +263,7 @@ async function handleProtocolRequest(request: Request): Promise<Response> {
     return protocolError(403)
   }
   if (url.hostname === 'local-root') return handleRootRelativeImageRequest(url, decoded)
-  if (decoded === '' || !isAllowedImagePath(decoded)) return protocolError(403)
-
-  try {
-    const data = await readFile(resolve(decoded))
-    return new Response(data, {
-      status: 200,
-      headers: { ...PROTOCOL_HEADERS, 'content-type': imageMimeType(extname(decoded)) },
-    })
-  } catch {
-    return protocolError(404)
-  }
+  return handleLocalImageRequest(url, decoded)
 }
 
 export function registerImageIpc(): void {

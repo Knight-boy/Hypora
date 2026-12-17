@@ -119,6 +119,43 @@ test('以 / 开头的根相对图片从文档上级目录解析', async () => {
   await app.close()
 })
 
+test('文档相对路径在文档目录不存在时回退到上级站点根目录', async () => {
+  const root = tmpDir()
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+    'base64',
+  )
+  await fs.mkdir(path.join(root, 'assets', 'img', 'blog'), { recursive: true })
+  await fs.writeFile(path.join(root, 'assets', 'img', 'blog', 'fail1.png'), png)
+  await fs.writeFile(path.join(root, 'assets', 'img', 'blog', 'fail2.png'), png)
+  const doc = path.join(root, 'master', '_posts', '2019-02-25-Aliyun-Website-for-Record.md')
+  await fs.mkdir(path.dirname(doc), { recursive: true })
+  await fs.writeFile(
+    doc,
+    '# 站根回退\n\n![Fail1](../assets/img/blog/fail1.png)\n\n![Fail2](./assets/img/blog/fail2.png)\n',
+    'utf8',
+  )
+  const app = await launchApp(doc)
+  const page = await app.firstWindow()
+  const images = page.locator('#app .hypora-image-node img')
+  await expect(images).toHaveCount(2)
+  await expect
+    .poll(() => images.evaluateAll((els) => els.map((el) => (el as HTMLImageElement).naturalWidth)))
+    .toEqual([1, 1])
+  const fallbackStatus = await page.evaluate(async (dir) => {
+    const url =
+      'hypora-file://local/' +
+      encodeURIComponent(dir + '\\assets\\missing.png') +
+      '?base=' +
+      encodeURIComponent(dir) +
+      '&fallback=' +
+      encodeURIComponent('Windows/win.ini')
+    return (await fetch(url)).status
+  }, path.dirname(doc))
+  expect(fallbackStatus).toBe(404)
+  await app.close()
+})
+
 test('打开 _posts 文件夹时根相对图片仍按上级站点目录解析', async () => {
   const root = tmpDir()
   const png = Buffer.from(
