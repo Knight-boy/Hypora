@@ -1,6 +1,12 @@
+import { normalizeRootRelativeImagePath } from '../../../shared/images'
+
 export type ImageDisplay = { kind: 'image'; url: string } | { kind: 'placeholder'; text: string }
 
-const RELATIVE_DISALLOWED_PREFIX = /^(?:[A-Za-z]:|[A-Za-z][A-Za-z0-9+.-]*:|\/|\\)/
+const ABSOLUTE_OR_SCHEME_PREFIX = /^(?:[A-Za-z]:|[A-Za-z][A-Za-z0-9+.-]*:|\/\/|\\\\)/
+
+function isRootRelative(src: string): boolean {
+  return !ABSOLUTE_OR_SCHEME_PREFIX.test(src) && (src.startsWith('/') || src.startsWith('\\'))
+}
 
 function normalizeAbsolutePath(input: string): string {
   const normalized = input.replace(/\\/g, '/')
@@ -37,10 +43,15 @@ function decodeImagePath(src: string): string {
   }
 }
 
-export function resolveRelativeImagePath(documentPath: string, src: string): string | null {
+function documentDirectoryOf(documentPath: string): string | null {
   const lastSeparator = Math.max(documentPath.lastIndexOf('\\'), documentPath.lastIndexOf('/'))
   if (lastSeparator <= 0) return null
-  const directory = documentPath.slice(0, lastSeparator)
+  return documentPath.slice(0, lastSeparator)
+}
+
+export function resolveRelativeImagePath(documentPath: string, src: string): string | null {
+  const directory = documentDirectoryOf(documentPath)
+  if (directory === null) return null
   return normalizeAbsolutePath(`${directory}/${decodeImagePath(src)}`)
 }
 
@@ -50,8 +61,18 @@ export function imageDisplayFor(
   pendingAssetsDir: string | null,
 ): ImageDisplay {
   const decodedSrc = decodeImagePath(src)
-  if (decodedSrc.trim() === '' || RELATIVE_DISALLOWED_PREFIX.test(decodedSrc)) {
+  if (decodedSrc.trim() === '' || ABSOLUTE_OR_SCHEME_PREFIX.test(decodedSrc)) {
     return { kind: 'placeholder', text: src }
+  }
+  if (isRootRelative(decodedSrc)) {
+    if (documentPath === null) return { kind: 'placeholder', text: src }
+    const relativePath = normalizeRootRelativeImagePath(decodedSrc)
+    const base = documentDirectoryOf(documentPath)
+    if (relativePath === null || base === null) return { kind: 'placeholder', text: src }
+    return {
+      kind: 'image',
+      url: `hypora-file://local-root/${encodeURIComponent(relativePath)}?base=${encodeURIComponent(base)}`,
+    }
   }
   if (documentPath === null) {
     if (decodedSrc.startsWith('pending-assets/') && pendingAssetsDir !== null) {

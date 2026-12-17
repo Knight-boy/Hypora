@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
 import { imageDisplayFor, resolveRelativeImagePath } from '../../src/renderer/src/editor/imageDisplay'
+import { normalizeRootRelativeImagePath } from '../../src/shared/images'
 
 test('相对路径解析支持 ./、../、反斜杠、中文和百分号编码', () => {
   expect(resolveRelativeImagePath('D:\\notes\\sub\\a.md', '../assets/p.png')).toBe('D:/notes/assets/p.png')
@@ -33,4 +34,40 @@ test('imageDisplayFor 生成受控的 hypora-file URL，并拒绝绝对路径和
   expect(imageDisplayFor('https://x/a.png', 'D:\\notes\\a.md', null).kind).toBe('placeholder')
   expect(imageDisplayFor('', 'D:\\notes\\a.md', null)).toEqual({ kind: 'placeholder', text: '' })
   expect(imageDisplayFor('assets/p.png', null, null)).toEqual({ kind: 'placeholder', text: 'assets/p.png' })
+})
+
+test('以 / 开头的根相对路径生成带文档目录的 local-root URL', () => {
+  const display = imageDisplayFor('/assets/img/blog/docker_login.png', 'D:\\blog\\master\\_posts\\a.md', null)
+  expect(display.kind).toBe('image')
+  if (display.kind !== 'image') return
+  const url = new URL(display.url)
+  expect(url.hostname).toBe('local-root')
+  expect(decodeURIComponent(url.pathname.slice(1))).toBe('assets/img/blog/docker_login.png')
+  expect(url.searchParams.get('base')).toBe('D:\\blog\\master\\_posts')
+
+  const encoded = imageDisplayFor('/assets/my%20pic.png', 'D:\\blog\\docs\\a.md', null)
+  expect(encoded.kind).toBe('image')
+  if (encoded.kind === 'image') {
+    const encodedUrl = new URL(encoded.url)
+    expect(decodeURIComponent(encodedUrl.pathname.slice(1))).toBe('assets/my pic.png')
+  }
+
+  const backslash = imageDisplayFor('\\assets\\p.png', 'D:\\blog\\docs\\a.md', null)
+  expect(backslash.kind).toBe('image')
+
+  // 根相对路径不能逃出根目录；//host 仍是外链，未保存的文档没有文档目录。
+  expect(imageDisplayFor('/../secret.png', 'D:\\blog\\docs\\a.md', null)).toEqual({
+    kind: 'placeholder',
+    text: '/../secret.png',
+  })
+  expect(imageDisplayFor('//cdn.example.com/a.png', 'D:\\blog\\docs\\a.md', null).kind).toBe('placeholder')
+  expect(imageDisplayFor('/assets/p.png', null, null).kind).toBe('placeholder')
+})
+
+test('normalizeRootRelativeImagePath 规范化根相对路径并拒绝越界', () => {
+  expect(normalizeRootRelativeImagePath('/assets/img/p.png')).toBe('assets/img/p.png')
+  expect(normalizeRootRelativeImagePath('\\assets\\p.png')).toBe('assets/p.png')
+  expect(normalizeRootRelativeImagePath('./assets/../assets/p.png')).toBe('assets/p.png')
+  expect(normalizeRootRelativeImagePath('../secret.png')).toBeNull()
+  expect(normalizeRootRelativeImagePath('/')).toBeNull()
 })

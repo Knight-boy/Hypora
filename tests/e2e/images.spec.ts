@@ -92,6 +92,62 @@ test('单文件打开时支持 ../ 与百分号编码的相对路径图片', asy
   await app.close()
 })
 
+test('以 / 开头的根相对图片从文档上级目录解析', async () => {
+  const root = tmpDir()
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+    'base64',
+  )
+  await fs.mkdir(path.join(root, 'assets', 'img', 'blog'), { recursive: true })
+  await fs.writeFile(path.join(root, 'assets', 'img', 'blog', 'docker_login.png'), png)
+  const doc = path.join(root, 'master', '_posts', 'note.md')
+  await fs.mkdir(path.dirname(doc), { recursive: true })
+  await fs.writeFile(doc, '# 根相对\n\n![docker](/assets/img/blog/docker_login.png)\n', 'utf8')
+  const app = await launchApp(doc)
+  const page = await app.firstWindow()
+  const img = page.locator('#app .hypora-image-node img')
+  await expect(img).toHaveCount(1)
+  await expect(img).toHaveAttribute('src', /^hypora-file:\/\/local-root\//)
+  await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(1)
+  // 根相对协议仍然拒绝非图片和越界路径。
+  const status = await page.evaluate(async () => {
+    const nonImage = await fetch('hypora-file://local-root/Windows%2Fwin.ini')
+    const escaped = await fetch('hypora-file://local-root/..%2F..%2FWindows%2Fwin.png')
+    return { nonImage: nonImage.status, escaped: escaped.status }
+  })
+  expect(status).toEqual({ nonImage: 403, escaped: 403 })
+  await app.close()
+})
+
+test('打开 _posts 文件夹时根相对图片仍按上级站点目录解析', async () => {
+  const root = tmpDir()
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+    'base64',
+  )
+  await fs.mkdir(path.join(root, 'assets', 'img', 'blog'), { recursive: true })
+  await fs.writeFile(path.join(root, 'assets', 'img', 'blog', 'docker_login.png'), png)
+  const posts = path.join(root, 'master', '_posts')
+  await fs.mkdir(posts, { recursive: true })
+  await fs.writeFile(
+    path.join(posts, '2019-08-19-New-horizon.md'),
+    '# 标题\n\n![](/assets/img/blog/docker_login.png)\n',
+    'utf8',
+  )
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await app.evaluate(({ dialog }, folder) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] })
+  }, posts)
+  await page.keyboard.press('Control+Shift+O')
+  await page.getByText('2019-08-19-New-horizon.md').click()
+  await expect(page).toHaveTitle('2019-08-19-New-horizon - Hypora')
+  const img = page.locator('#app .hypora-image-node img')
+  await expect(img).toHaveCount(1)
+  await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(1)
+  await app.close()
+})
+
 test('协议拒绝当前目录之外的路径', async () => {
   const file = await copyFixture('basic.md')
   const app = await launchApp(file)

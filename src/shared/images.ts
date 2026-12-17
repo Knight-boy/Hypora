@@ -43,6 +43,21 @@ export function imageMimeType(extension: string): string {
 export const PENDING_ASSETS_PREFIX = 'pending-assets/'
 export const ASSETS_PREFIX = 'assets/'
 
+// 根相对路径（以 / 或 \ 开头）规范化为不含开头分隔符的相对路径；越出根目录时返回 null。
+export function normalizeRootRelativeImagePath(src: string): string | null {
+  const segments: string[] = []
+  for (const segment of src.replace(/\\/g, '/').split('/')) {
+    if (segment === '' || segment === '.') continue
+    if (segment === '..') {
+      if (segments.length === 0) return null
+      segments.pop()
+      continue
+    }
+    segments.push(segment)
+  }
+  return segments.length === 0 ? null : segments.join('/')
+}
+
 const SAFE_PENDING_NAME = /^[A-Za-z0-9._-]+$/
 const PENDING_IMAGE_REF = /(!\[[^\]]*\]\(\s*)pending-assets\/([A-Za-z0-9._-]+)(?=[\s)])/g
 
