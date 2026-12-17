@@ -24,7 +24,15 @@ export type TabsAction =
   | { type: 'activate'; id: string }
   | { type: 'close'; id: string }
   | { type: 'edit' }
-  | { type: 'saveSucceeded'; id: string; filePath: string; encoding: TextEncoding; lineEnding: LineEnding; markdown: string }
+  | {
+      type: 'saveSucceeded'
+      id: string
+      filePath: string
+      encoding: TextEncoding
+      lineEnding: LineEnding
+      markdown: string
+      keepContent?: boolean
+    }
   | { type: 'saveFailed'; id: string; message: string }
   | { type: 'snapshot'; id: string; markdown: string; scrollTop: number }
   | {
@@ -88,17 +96,20 @@ export function tabsReducer(state: TabsState, action: TabsAction): TabsState {
       return updateTab(state, state.activeId, (tab) => (tab.dirty ? tab : { ...tab, dirty: true }))
     }
     case 'saveSucceeded':
-      return updateTab(state, action.id, (tab) => ({
-        ...tab,
-        filePath: action.filePath,
-        encoding: action.encoding,
-        lineEnding: action.lineEnding,
-        dirty: false,
-        saveError: null,
-        markdown: action.markdown,
-        savedMarkdown: action.markdown,
-        diskBaseline: action.markdown,
-      }))
+      return updateTab(state, action.id, (tab) => {
+        const keepNewerContent = action.keepContent === true && tab.markdown !== action.markdown
+        return {
+          ...tab,
+          filePath: action.filePath,
+          encoding: action.encoding,
+          lineEnding: action.lineEnding,
+          dirty: keepNewerContent,
+          saveError: null,
+          markdown: keepNewerContent ? tab.markdown : action.markdown,
+          savedMarkdown: action.markdown,
+          diskBaseline: action.markdown,
+        }
+      })
     case 'saveFailed':
       return updateTab(state, action.id, (tab) => ({ ...tab, saveError: action.message }))
     case 'snapshot':

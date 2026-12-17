@@ -120,6 +120,35 @@ test('edit 标脏当前标签，saveFailed 记录错误且保持脏，saveSuccee
   expect(tabsReducer(saved, { type: 'edit' })).not.toBe(saved)
 })
 
+test('saveSucceeded 带 keepContent 时保留写入期间的新内容并保持脏', () => {
+  const state = opened(makeTab({ id: 't1', dirty: true, markdown: 'NEWER', savedMarkdown: 'OLD' }))
+  const saved = tabsReducer(state, {
+    type: 'saveSucceeded',
+    id: 't1',
+    filePath: 'D:\\notes\\a.md',
+    encoding: 'utf8',
+    lineEnding: 'lf',
+    markdown: 'WRITTEN',
+    keepContent: true,
+  })
+  expect(activeTabOf(saved)).toMatchObject({
+    dirty: true,
+    markdown: 'NEWER',
+    savedMarkdown: 'WRITTEN',
+    diskBaseline: 'WRITTEN',
+  })
+  const settled = tabsReducer(state, {
+    type: 'saveSucceeded',
+    id: 't1',
+    filePath: 'D:\\notes\\a.md',
+    encoding: 'utf8',
+    lineEnding: 'lf',
+    markdown: 'NEWER',
+    keepContent: true,
+  })
+  expect(activeTabOf(settled)?.dirty).toBe(false)
+})
+
 test('snapshot 只改内容与滚动位置，replaceContent 清空外部修改与保存错误', () => {
   const state = tabsReducer(opened(makeTab({ externalChange: external, saveError: '错误' })), {
     type: 'snapshot',

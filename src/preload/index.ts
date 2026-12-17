@@ -52,6 +52,8 @@ interface PreloadKeyboardEvent {
   shiftKey: boolean
   metaKey: boolean
   repeat: boolean
+  isComposing: boolean
+  keyCode: number
   preventDefault(): void
 }
 
@@ -109,7 +111,8 @@ const preloadWindow = globalThis as unknown as PreloadWindow
 preloadWindow.addEventListener(
   'keydown',
   (event) => {
-    if (event.repeat) return
+    // 输入法组词期间不处理快捷键，避免组合输入被切标签/关闭标签打断。
+    if (event.repeat || event.isComposing || event.keyCode === 229) return
     const action = menuActionForKey(event)
     if (action === null) return
     event.preventDefault()
