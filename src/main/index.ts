@@ -48,7 +48,7 @@ function createWindow(): void {
       defaultId: 0,
       cancelId: 0,
       title: 'Hypora',
-      message: '文档尚未保存，确定要关闭吗？',
+      message: '有文档尚未保存，确定要关闭吗？',
       detail: '关闭后未保存的修改将丢失。',
     })
     if (choice === 1) event.preventDefault()

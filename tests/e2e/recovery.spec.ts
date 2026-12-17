@@ -41,7 +41,9 @@ test('文件文档崩溃后可恢复，保存后清除恢复副本且不再提�
 
   const app3 = await launchAppWithUserData(userData)
   const page3 = await app3.firstWindow()
-  await expect(page3.getByRole('heading', { name: 'Hypora' })).toBeVisible()
+  await expect(page3.locator('.tab')).toHaveCount(1)
+  await expect(page3.locator('.tab')).toContainText('basic')
+  await expect(page3).toHaveTitle('basic - Hypora')
   await expect(page3.locator('.recovery-banner')).toHaveCount(0)
   await app3.close()
 })

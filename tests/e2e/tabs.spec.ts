@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { expect, test } from '@playwright/test'
-import { copyFixture, copyFixtureDir, launchApp, tmpDir } from './helpers'
+import { copyFixture, copyFixtureDir, launchApp, launchAppWithUserData, tmpDir } from './helpers'
 
 async function writeSecond(): Promise<string> {
   const second = path.join(tmpDir(), '第二篇.md')
@@ -201,4 +201,72 @@ test('源码模式下切换标签保持源码模式并显示目标标签内容',
   await expect(page).toHaveTitle('第二篇 - Hypora')
   await expect(textarea).toHaveValue('# 第二篇\n\n正文\n')
   await app.close()
+})
+
+test('重启后恢复上次打开的标签和当前标签，缺失文件被跳过', async () => {
+  const userData = tmpDir()
+  const first = await copyFixture('basic.md')
+  const second = await writeSecond()
+  const third = path.join(tmpDir(), '第三篇.md')
+  await fs.writeFile(third, '# 第三篇\n\n正文\n', 'utf8')
+  const app1 = await launchAppWithUserData(userData, first)
+  const page1 = await app1.firstWindow()
+  await expect(page1.locator('.tab')).toHaveCount(1)
+  await mockOpenFile(app1, second)
+  await page1.keyboard.press('Control+O')
+  await expect(page1.locator('.tab')).toHaveCount(2)
+  await mockOpenFile(app1, third)
+  await page1.keyboard.press('Control+O')
+  await expect(page1.locator('.tab')).toHaveCount(3)
+  await page1.locator('.tab', { hasText: '第二篇' }).click()
+  await expect(page1).toHaveTitle('第二篇 - Hypora')
+  await expect
+    .poll(() => page1.evaluate(() => window.hypora.getSettings().then((settings) => settings.session)))
+    .toEqual({ files: [first, second, third], activeFile: second })
+  await app1.close()
+
+  await fs.rm(third)
+  const app2 = await launchAppWithUserData(userData)
+  const page2 = await app2.firstWindow()
+  await expect(page2.locator('.tab')).toHaveCount(2)
+  await expect(page2).toHaveTitle('第二篇 - Hypora')
+  await page2.locator('.tab', { hasText: 'basic' }).click()
+  await expect(page2).toHaveTitle('basic - Hypora')
+  await expect(page2.locator('#app .ProseMirror')).toContainText('列表项')
+  await expect
+    .poll(() =>
+      page2.evaluate(() => window.hypora.getSettings().then((settings) => settings.session?.files ?? [])),
+    )
+    .not.toContain(third)
+  await app2.close()
+})
+
+test('未命名标签首次保存后，重启恢复到新路径', async () => {
+  const userData = tmpDir()
+  const target = path.join(tmpDir(), 'saved.md')
+  const app = await launchAppWithUserData(userData)
+  const page = await app.firstWindow()
+  await expect(page.locator('#app')).toBeVisible()
+  await page.keyboard.press('Control+N')
+  await expect(page).toHaveTitle('未命名 - Hypora')
+  await page.locator('#app .ProseMirror').click()
+  await page.keyboard.insertText('首次保存内容')
+  await app.evaluate(({ dialog }, t) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: t })
+  }, target)
+  await page.keyboard.press('Control+S')
+  await expect(page).toHaveTitle('saved - Hypora')
+  await expect
+    .poll(() =>
+      page.evaluate(() => window.hypora.getSettings().then((settings) => settings.session?.files ?? [])),
+    )
+    .toContain(target)
+  await app.close()
+
+  const app2 = await launchAppWithUserData(userData)
+  const page2 = await app2.firstWindow()
+  await expect(page2.locator('.tab')).toHaveCount(1)
+  await expect(page2).toHaveTitle('saved - Hypora')
+  await expect(page2.locator('#app .ProseMirror')).toContainText('首次保存内容')
+  await app2.close()
 })

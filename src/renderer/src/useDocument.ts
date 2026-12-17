@@ -16,6 +16,7 @@ import { extractHeadings, type Heading } from './outline/extractHeadings'
 import {
   activeTabOf,
   anyDirty,
+  sessionFromState,
   tabForPath,
   tabsReducer,
   tabsTitle,
@@ -127,6 +128,7 @@ export function useDocument(): UseDocument {
   const savingRef = useRef(false)
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const sessionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const autosaveFnRef = useRef<() => Promise<void>>(() => Promise.resolve())
   const savingWaitersRef = useRef<Array<() => void>>([])
   const settingsRef = useRef<Settings>({ ...DEFAULT_SETTINGS })
@@ -274,6 +276,23 @@ export function useDocument(): UseDocument {
     },
     [ensureSettingsLoaded],
   )
+
+  const persistSessionNow = useCallback((): Promise<void> => {
+    return ensureSettingsLoaded()
+      .then(() => window.hypora.updateSettings({ session: sessionFromState(stateRef.current) }))
+      .then(() => undefined)
+      .catch((error: unknown) => {
+        console.error('[Hypora] 保存会话失败', error)
+      })
+  }, [ensureSettingsLoaded])
+
+  const schedulePersistSession = useCallback((): void => {
+    if (sessionTimerRef.current !== null) clearTimeout(sessionTimerRef.current)
+    sessionTimerRef.current = setTimeout(() => {
+      sessionTimerRef.current = null
+      void persistSessionNow()
+    }, 500)
+  }, [persistSessionNow])
 
   const clearAutosaveTimer = useCallback((): void => {
     if (autosaveTimerRef.current !== null) {
@@ -463,6 +482,7 @@ export function useDocument(): UseDocument {
         }
         setNotice(null)
         recordRecentDocument(filePath)
+        schedulePersistSession()
         const clearedUntitledId = latest.filePath === null ? latest.untitledRecoveryId : null
         if (clearedUntitledId !== null) {
           apply({ type: 'setUntitledRecoveryId', id: targetId, untitledRecoveryId: null })
@@ -516,7 +536,16 @@ export function useDocument(): UseDocument {
         for (const resolve of waiters) resolve()
       }
     },
-    [apply, clearAutosaveTimer, readCurrentMarkdown, recordRecentDocument, scheduleAutosave, showNotice, tabOf],
+    [
+      apply,
+      clearAutosaveTimer,
+      readCurrentMarkdown,
+      recordRecentDocument,
+      scheduleAutosave,
+      schedulePersistSession,
+      showNotice,
+      tabOf,
+    ],
   )
 
   const autosave = useCallback((): Promise<void> => {
@@ -648,6 +677,7 @@ export function useDocument(): UseDocument {
       const active = tabOf(id)
       if (active === null) return
       remountTab(active.id, active.markdown)
+      schedulePersistSession()
       setTableDialogOpen(false)
       setOpenError(null)
       setNotice(null)
@@ -655,7 +685,7 @@ export function useDocument(): UseDocument {
         console.error('[Hypora] 切换当前文档目录失败', error)
       })
     },
-    [apply, leaveActiveTab, remountTab, tabOf],
+    [apply, leaveActiveTab, remountTab, schedulePersistSession, tabOf],
   )
 
   const activateTab = useCallback(
@@ -721,6 +751,7 @@ export function useDocument(): UseDocument {
           })
           apply({ type: 'open', tab })
           mountTab(tab.markdown, tab.editorKey)
+          schedulePersistSession()
           recordRecentDocument(filePath)
           void window.hypora.activateDocument(filePath).catch((error: unknown) => {
             console.error('[Hypora] 切换当前文档目录失败', error)
@@ -731,7 +762,7 @@ export function useDocument(): UseDocument {
         }
       })()
     },
-    [activateTab, apply, buildTab, clearAutosaveTimer, leaveActiveTab, mountTab, recordRecentDocument],
+    [activateTab, apply, buildTab, clearAutosaveTimer, leaveActiveTab, mountTab, recordRecentDocument, schedulePersistSession],
   )
 
   const openInCurrentTab = useCallback(
@@ -810,6 +841,7 @@ export function useDocument(): UseDocument {
         })
         apply({ type: 'open', tab })
         mountTab(tab.markdown, tab.editorKey)
+        schedulePersistSession()
         setOpenError(null)
         setNotice(null)
         setTableDialogOpen(false)
@@ -829,6 +861,7 @@ export function useDocument(): UseDocument {
       openPath,
       performSave,
       recordRecentDocument,
+      schedulePersistSession,
       snapshotActive,
       tabOf,
       waitForSave,
@@ -866,11 +899,12 @@ export function useDocument(): UseDocument {
       })
       apply({ type: 'open', tab })
       mountTab('', tab.editorKey)
+      schedulePersistSession()
       void window.hypora.activateDocument(null).catch((error: unknown) => {
         console.error('[Hypora] 重置图片保存位置失败', error)
       })
     })()
-  }, [apply, buildTab, clearAutosaveTimer, leaveActiveTab, mountTab, snapshotActive])
+  }, [apply, buildTab, clearAutosaveTimer, leaveActiveTab, mountTab, schedulePersistSession, snapshotActive])
 
   const closeTab = useCallback(
     (id: string): void => {
@@ -909,6 +943,7 @@ export function useDocument(): UseDocument {
         }
         clearRecoveryForTab(closing)
         apply({ type: 'close', id })
+        schedulePersistSession()
         setTableDialogOpen(false)
         if (closingActive) {
           setOpenError(null)
@@ -928,7 +963,17 @@ export function useDocument(): UseDocument {
         }
       })()
     },
-    [apply, clearAutosaveTimer, clearRecoveryForTab, performSave, remountTab, snapshotActive, tabOf, waitForSave],
+    [
+      apply,
+      clearAutosaveTimer,
+      clearRecoveryForTab,
+      performSave,
+      remountTab,
+      schedulePersistSession,
+      snapshotActive,
+      tabOf,
+      waitForSave,
+    ],
   )
 
   const closeDocument = useCallback((): void => {
@@ -983,6 +1028,59 @@ export function useDocument(): UseDocument {
     },
     [ensureSettingsLoaded, openPath, refreshVault],
   )
+
+  const restoreSession = useCallback(async (): Promise<void> => {
+    try {
+      await ensureSettingsLoaded()
+      const session = settingsRef.current.session ?? null
+      if (session !== null && Array.isArray(session.files) && session.files.length > 0) {
+        const restored: Array<{ tab: Tab; filePath: string }> = []
+        for (const filePath of session.files) {
+          if (restored.some((item) => samePath(item.filePath, filePath))) continue
+          try {
+            const result = await window.hypora.readDocument(filePath)
+            if (!result.ok) continue
+            const tab = buildTab({
+              filePath,
+              markdown: result.content,
+              savedMarkdown: result.content,
+              diskBaseline: result.content,
+              encoding: result.encoding,
+              lineEnding: result.lineEnding,
+              dirty: false,
+            })
+            restored.push({ tab, filePath })
+          } catch (error) {
+            console.error('[Hypora] 读取会话文件失败', error)
+          }
+        }
+        if (restored.length > 0) {
+          for (const item of restored) apply({ type: 'open', tab: item.tab })
+          const activeFile = session.activeFile
+          const preferred =
+            activeFile !== null
+              ? restored.find((item) => samePath(item.filePath, activeFile))
+              : undefined
+          const activeItem = preferred ?? restored[restored.length - 1]
+          apply({ type: 'activate', id: activeItem.tab.id })
+          mountTab(activeItem.tab.markdown, activeItem.tab.editorKey)
+          schedulePersistSession()
+          void window.hypora.activateDocument(activeItem.filePath).catch((error: unknown) => {
+            console.error('[Hypora] 切换当前文档目录失败', error)
+          })
+          void restoreLastFolder(true)
+          return
+        }
+        settingsRef.current = { ...settingsRef.current, session: null }
+        await window.hypora.updateSettings({ session: null }).catch((error: unknown) => {
+          console.error('[Hypora] 清空会话失败', error)
+        })
+      }
+    } catch (error) {
+      console.error('[Hypora] 恢复上次会话失败', error)
+    }
+    await restoreLastFolder(false)
+  }, [apply, buildTab, ensureSettingsLoaded, mountTab, restoreLastFolder, schedulePersistSession])
 
   const applyDiskVersion = useCallback(
     (tabId: string, change: Extract<ExternalChange, { kind: 'content' }>): void => {
@@ -1078,6 +1176,7 @@ export function useDocument(): UseDocument {
           diskBaseline: diskContent ?? '',
         })
         mountTab(content.markdown, key)
+        schedulePersistSession()
         setOpenError(null)
         setNotice(null)
         setTableDialogOpen(false)
@@ -1117,6 +1216,7 @@ export function useDocument(): UseDocument {
         })
         apply({ type: 'open', tab })
         mountTab(tab.markdown, tab.editorKey)
+        schedulePersistSession()
         recordRecentDocument(entryFilePath)
         void window.hypora.activateDocument(entryFilePath).catch((error: unknown) => {
           console.error('[Hypora] 切换当前文档目录失败', error)
@@ -1134,13 +1234,14 @@ export function useDocument(): UseDocument {
         })
         apply({ type: 'open', tab })
         mountTab(tab.markdown, tab.editorKey)
+        schedulePersistSession()
         void window.hypora.activateDocument(null).catch((error: unknown) => {
           console.error('[Hypora] 重置图片保存位置失败', error)
         })
       }
       setRecoveries((list) => list.filter((item) => item.id !== entry.id))
     },
-    [apply, buildTab, leaveActiveTab, mountTab, recordRecentDocument, switchToTab, tabOf],
+    [apply, buildTab, leaveActiveTab, mountTab, recordRecentDocument, schedulePersistSession, switchToTab, tabOf],
   )
 
   const toggleAutoSave = useCallback((): void => {
@@ -1362,6 +1463,7 @@ export function useDocument(): UseDocument {
     return () => {
       if (noticeTimerRef.current !== null) clearTimeout(noticeTimerRef.current)
       if (autosaveTimerRef.current !== null) clearTimeout(autosaveTimerRef.current)
+      if (sessionTimerRef.current !== null) clearTimeout(sessionTimerRef.current)
     }
   }, [])
 
@@ -1369,12 +1471,27 @@ export function useDocument(): UseDocument {
     if (initialOpenRef.current) return
     initialOpenRef.current = true
     const file = window.hypora.initialFile
-    if (file) openPath(file)
-    void restoreLastFolder(file !== null)
-  }, [openPath, restoreLastFolder])
+    if (file) {
+      openPath(file)
+      void restoreLastFolder(true)
+      return
+    }
+    // 页面刷新（开发调试或测试里用于重置界面）沿用旧行为，不恢复上次会话。
+    const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
+    if (navigation?.type === 'reload') {
+      void restoreLastFolder(false)
+      return
+    }
+    void restoreSession()
+  }, [openPath, restoreLastFolder, restoreSession])
 
   useEffect(() => {
     const handleBeforeUnload = (event: BeforeUnloadEvent): void => {
+      if (sessionTimerRef.current !== null) {
+        clearTimeout(sessionTimerRef.current)
+        sessionTimerRef.current = null
+      }
+      void persistSessionNow()
       if (!anyDirty(stateRef.current)) return
       // 由主进程监听 will-prevent-unload 弹出原生确认框；这里只阻止卸载。
       event.preventDefault()
@@ -1385,7 +1502,7 @@ export function useDocument(): UseDocument {
     return () => {
       if (window.onbeforeunload === handleBeforeUnload) window.onbeforeunload = previous
     }
-  }, [])
+  }, [persistSessionNow])
 
   return {
     tabs: state.kind === 'tabs' ? state.tabs : [],
