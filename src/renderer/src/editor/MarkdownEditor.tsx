@@ -73,6 +73,7 @@ export type MarkdownEditorHandle = {
 export type MarkdownEditorProps = {
   markdown: string // 初始内容
   documentPath: string | null // 当前文档路径；未命名文档为 null
+  initialScrollTop?: number // 重新挂载时恢复的滚动位置
   onChange: () => void // 用户的编辑导致内容变化时调用
 }
 
@@ -241,9 +242,10 @@ function createTableKeymap() {
 }
 
 export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
-  function MarkdownEditor({ markdown, documentPath, onChange }, ref) {
+  function MarkdownEditor({ markdown, documentPath, initialScrollTop = 0, onChange }, ref) {
     const rootRef = useRef<HTMLDivElement>(null)
     const scrollRef = useRef<HTMLDivElement>(null)
+    const initialScrollTopRef = useRef(initialScrollTop)
     const initialSplit = useRef(splitFrontMatter(markdown)).current
     const initialBodyRef = useRef(initialSplit.body)
     const frontMatterRef = useRef(initialSplit.frontMatter)
@@ -426,6 +428,9 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
               if (nextMarkdown !== prevMarkdown) onChangeRef.current()
             })
           })
+          if (scrollRef.current !== null && initialScrollTopRef.current > 0) {
+            scrollRef.current.scrollTop = initialScrollTopRef.current
+          }
         })
         .catch((error) => {
           if (!disposed) console.error('[MarkdownEditor] 创建编辑器失败', error)

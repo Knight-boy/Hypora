@@ -65,11 +65,14 @@ function menuActionForKey(event: PreloadKeyboardEvent): MenuAction | null {
   if (event.shiftKey) {
     if (key === 'o') return 'openFolder'
     if (key === 'l') return 'toggleSidebar'
+    if (key === 'tab') return 'prevTab'
     return null
   }
   if (key === 'n') return 'new'
   if (key === 'o') return 'open'
   if (key === 's') return 'save'
+  if (key === 'w') return 'closeTab'
+  if (key === 'tab') return 'nextTab'
   if (key === '/') return 'toggleSourceMode'
   return null
 }

@@ -33,6 +33,11 @@ export function installMenu(win: BrowserWindow): void {
           accelerator: 'CommandOrControl+S',
           click: () => sendMenuAction(win, 'save'),
         },
+        {
+          label: '关闭标签页',
+          accelerator: 'CommandOrControl+W',
+          click: () => sendMenuAction(win, 'closeTab'),
+        },
         { type: 'separator' },
         {
           label: '导出为 HTML…',

@@ -1,0 +1,90 @@
+.tab-bar {
+  display: flex;
+  align-items: stretch;
+  flex-shrink: 0;
+  min-height: 34px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  background: var(--hypora-surface);
+  border-bottom: 1px solid var(--hypora-border);
+  scrollbar-width: thin;
+}
+
+.tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 200px;
+  padding: 0 6px 0 12px;
+  border-right: 1px solid var(--hypora-border);
+  color: var(--hypora-muted);
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+
+.tab:hover {
+  background: var(--hypora-bg);
+}
+
+.tab[aria-selected='true'] {
+  background: var(--hypora-bg);
+  color: var(--hypora-fg);
+  box-shadow: inset 0 -2px 0 var(--hypora-accent);
+}
+
+.tab:focus-visible {
+  outline: 2px solid var(--hypora-accent);
+  outline-offset: -2px;
+}
+
+.tab-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tab-dirty {
+  flex: none;
+  color: var(--hypora-warning-fg);
+  font-size: 14px;
+  line-height: 1;
+}
+
+.tab-close,
+.tab-new {
+  flex: none;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.tab-close {
+  width: 20px;
+  height: 20px;
+  border-radius: 3px;
+  font-size: 15px;
+  opacity: 0.6;
+}
+
+.tab-close:hover {
+  background: var(--hypora-border);
+  opacity: 1;
+}
+
+.tab-new {
+  width: 32px;
+  font-size: 18px;
+  color: var(--hypora-muted);
+}
+
+.tab-new:hover {
+  background: var(--hypora-bg);
+  color: var(--hypora-fg);
+}

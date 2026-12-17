@@ -66,3 +66,38 @@
 .vault-file-active:hover {
   background: var(--hypora-accent-bg);
 }
+
+.vault-menu {
+  position: fixed;
+  z-index: 1000;
+  min-width: 160px;
+  padding: 4px 0;
+  border: 1px solid var(--hypora-border-strong);
+  border-radius: 6px;
+  background: var(--hypora-bg);
+  color: var(--hypora-fg);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
+}
+
+.vault-menu-item {
+  display: block;
+  width: 100%;
+  padding: 6px 12px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.vault-menu-item:hover {
+  background: var(--hypora-surface-hover);
+}
+
+.vault-menu-item:focus-visible {
+  outline: 2px solid var(--hypora-accent);
+  outline-offset: -2px;
+}

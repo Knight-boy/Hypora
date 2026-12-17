@@ -1246,6 +1246,9 @@ export function useDocument(): UseDocument {
       else if (action === 'open') openDialog()
       else if (action === 'openFolder') openFolder()
       else if (action === 'save') void save()
+      else if (action === 'closeTab') closeDocument()
+      else if (action === 'nextTab') nextTab()
+      else if (action === 'prevTab') prevTab()
       else if (action === 'toggleAutoSave') toggleAutoSave()
       else if (action === 'insertTable') {
         if (activeTabOf(stateRef.current) !== null && !sourceModeRef.current) setTableDialogOpen(true)
@@ -1263,10 +1266,13 @@ export function useDocument(): UseDocument {
     [
       changeFontSize,
       changeTheme,
+      closeDocument,
       createNew,
       exportDocument,
+      nextTab,
       openDialog,
       openFolder,
+      prevTab,
       save,
       toggleAutoSave,
       toggleSidebar,

@@ -4,6 +4,7 @@ import { InsertTableDialog } from './editor/InsertTableDialog'
 import { MarkdownEditor, type MarkdownEditorHandle } from './editor/MarkdownEditor'
 import { Outline } from './outline/Outline'
 import { SourceEditor, type SourceEditorHandle } from './source/SourceEditor'
+import { TabBar } from './tabs/TabBar'
 import './sidebar.css'
 import { useDocument } from './useDocument'
 import { VaultTree } from './vault/VaultTree'
@@ -289,6 +290,15 @@ function App(): React.JSX.Element {
           {doc.openError}
         </div>
       )}
+      {doc.tabs.length > 0 && activeTab !== null && (
+        <TabBar
+          tabs={doc.tabs}
+          activeId={activeTab.id}
+          onActivate={doc.activateTab}
+          onClose={doc.closeTab}
+          onNew={doc.createNew}
+        />
+      )}
       <div className="workspace" style={workspaceStyle}>
         {doc.sidebarVisible && (doc.vault !== null || activeTab !== null) && (
           <div className="left-sidebar" style={leftSidebarStyle}>
@@ -322,6 +332,7 @@ function App(): React.JSX.Element {
                   tree={doc.vault.entries}
                   currentPath={activeTab?.filePath ?? null}
                   onOpen={doc.openPath}
+                  onOpenInCurrent={doc.openInCurrentTab}
                 />
               </aside>
             )}
@@ -354,6 +365,7 @@ function App(): React.JSX.Element {
                 ref={setEditorRef}
                 markdown={doc.editorSession.markdown}
                 documentPath={activeTab.filePath}
+                initialScrollTop={activeTab.scrollTop}
                 onChange={doc.onEditorChange}
               />
             </div>
