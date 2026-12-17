@@ -30,6 +30,11 @@ export function normalizeWindowBounds(value: unknown): WindowBounds | null {
   return { x, y, width, height, maximized }
 }
 
+export type SessionSettings = {
+  files: string[]
+  activeFile: string | null
+}
+
 export type Settings = {
   recentDocuments: string[]
   lastFolder: string | null
@@ -39,6 +44,7 @@ export type Settings = {
   fontSize: number
   windowBounds: WindowBounds | null
   sidebarVisible: boolean
+  session: SessionSettings | null
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -50,6 +56,7 @@ export const DEFAULT_SETTINGS: Settings = {
   fontSize: FONT_SIZE_DEFAULT,
   windowBounds: null,
   sidebarVisible: true,
+  session: null,
 }
 
 const MAX_RECENT_DOCUMENTS = 10
@@ -65,6 +72,15 @@ function isStringRecord(value: unknown): value is Record<string, string> {
 
 function isThemeSetting(value: unknown): value is ThemeSetting {
   return value === 'light' || value === 'dark' || value === 'system'
+}
+
+function normalizeSession(value: unknown): SessionSettings | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  const { files, activeFile } = value as Record<string, unknown>
+  if (!isStringArray(files) || files.length === 0) return null
+  if (activeFile !== null && typeof activeFile !== 'string') return null
+  if (typeof activeFile === 'string' && !files.includes(activeFile)) return null
+  return { files: [...files], activeFile }
 }
 
 export function addRecentDocument(settings: Settings, filePath: string): Settings {
@@ -84,8 +100,17 @@ export function mergeSettings(base: Settings, patch: unknown): Settings {
     lastFileByFolder: { ...base.lastFileByFolder },
   }
   if (typeof patch !== 'object' || patch === null) return merged
-  const { recentDocuments, lastFolder, lastFileByFolder, autoSave, theme, fontSize, windowBounds, sidebarVisible } =
-    patch as Record<string, unknown>
+  const {
+    recentDocuments,
+    lastFolder,
+    lastFileByFolder,
+    autoSave,
+    theme,
+    fontSize,
+    windowBounds,
+    sidebarVisible,
+    session,
+  } = patch as Record<string, unknown>
   if (windowBounds === null) {
     merged.windowBounds = null
   } else {
@@ -103,5 +128,6 @@ export function mergeSettings(base: Settings, patch: unknown): Settings {
     merged.fontSize = fontSize
   }
   if (typeof sidebarVisible === 'boolean') merged.sidebarVisible = sidebarVisible
+  if (session !== undefined) merged.session = normalizeSession(session)
   return merged
 }
