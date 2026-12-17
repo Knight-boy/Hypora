@@ -16,7 +16,9 @@ test('粘贴图片会保存到 assets 并插入引用', async () => {
     Object.defineProperty(ev, 'clipboardData', { value: dt })
     document.querySelector('.ProseMirror')!.dispatchEvent(ev)
   }, 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==')
-  await expect.poll(async () => (await fs.readdir(path.join(path.dirname(file), 'assets'))).length).toBe(1)
+  await expect
+    .poll(async () => (await fs.readdir(path.join(path.dirname(file), 'assets')).catch(() => [])).length)
+    .toBe(1)
   const md = await page.evaluate(() => (window as any).__editor.getMarkdown() as string)
   expect(md).toMatch(/!\[[^\]]*\]\(assets\/[^)]+\.png\)/)
   await app.close()
@@ -38,7 +40,9 @@ test('同一毫秒连续粘贴两张图片不会互相覆盖', async () => {
     }, 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==')
   await paste()
   await paste()
-  await expect.poll(async () => (await fs.readdir(path.join(path.dirname(file), 'assets'))).length).toBe(2)
+  await expect
+    .poll(async () => (await fs.readdir(path.join(path.dirname(file), 'assets')).catch(() => [])).length)
+    .toBe(2)
   const md = await page.evaluate(() => (window as any).__editor.getMarkdown() as string)
   const refs = md.match(/assets\/[^)]+\.png/g)!
   expect(new Set(refs).size).toBe(2) // 两个引用指向两个不同的文件

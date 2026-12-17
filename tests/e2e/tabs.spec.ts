@@ -1,4 +1,4 @@
-import { promises as fs } from 'node:fs'
+import { existsSync, promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { expect, test } from '@playwright/test'
 import { copyFixture, copyFixtureDir, launchApp, launchAppWithUserData, tmpDir } from './helpers'
@@ -269,4 +269,224 @@ test('未命名标签首次保存后，重启恢复到新路径', async () => {
   await expect(page2).toHaveTitle('saved - Hypora')
   await expect(page2.locator('#app .ProseMirror')).toContainText('首次保存内容')
   await app2.close()
+})
+
+test('后台标签被外部修改时静默更新，切过去看到新内容且不弹横幅', async () => {
+  const first = await copyFixture('basic.md')
+  const second = await writeSecond()
+  const app = await launchApp(first)
+  const page = await app.firstWindow()
+  await expect(page.locator('.tab')).toHaveCount(1)
+  await mockOpenFile(app, second)
+  await page.keyboard.press('Control+O')
+  await expect(page).toHaveTitle('第二篇 - Hypora')
+  await fs.writeFile(first, '# 后台外部修改\n\n正文\n', 'utf8')
+  await page.waitForTimeout(400)
+  await expect(page.locator('.external-banner')).toHaveCount(0)
+  await expect(page).toHaveTitle('第二篇 - Hypora')
+  await page.locator('.tab', { hasText: 'basic' }).click()
+  await expect(page.locator('#app h1')).toHaveText('后台外部修改')
+  await expect(page.locator('.external-banner')).toHaveCount(0)
+  await expect(page).toHaveTitle('basic - Hypora')
+  await app.close()
+})
+
+test('后台标签有未保存修改时外部修改等切过去才提示且不写盘', async () => {
+  const first = await copyFixture('basic.md')
+  const second = await writeSecond()
+  const app = await launchApp(first)
+  const page = await app.firstWindow()
+  await page.evaluate(() => window.hypora.updateSettings({ autoSave: false }))
+  await page.reload()
+  await expect(page).toHaveTitle('basic - Hypora')
+  await page.locator('#app .ProseMirror').click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.insertText('我的修改')
+  await expect(page).toHaveTitle('basic * - Hypora')
+  await mockOpenFile(app, second)
+  await page.keyboard.press('Control+O')
+  await expect(page).toHaveTitle('第二篇 - Hypora')
+  await fs.writeFile(first, '# 外部写入\n', 'utf8')
+  await page.waitForTimeout(1600)
+  await expect(page.locator('.external-banner')).toHaveCount(0)
+  expect(await fs.readFile(first, 'utf8')).toBe('# 外部写入\n')
+  await page.locator('.tab', { hasText: 'basic' }).click()
+  await expect(page).toHaveTitle('basic * - Hypora')
+  await expect(page.getByText('文件已被其他程序修改')).toBeVisible()
+  await expect(page.locator('#app .ProseMirror')).toContainText('我的修改')
+  await app.close()
+})
+
+test('自动保存开启时关闭标签保存失败则保留标签并显示错误', async () => {
+  const file = await copyFixture('basic.md')
+  const app = await launchApp(file)
+  const page = await app.firstWindow()
+  await expect(page).toHaveTitle('basic - Hypora')
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('document:write')
+    ipcMain.handle('document:write', () => ({ ok: false, code: 'io', message: '磁盘已满' }))
+  })
+  await page.locator('#app .ProseMirror').click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.insertText('待保存内容')
+  await expect(page).toHaveTitle('basic * - Hypora')
+  await page.keyboard.press('Control+W')
+  await expect(page.locator('.tab')).toHaveCount(1)
+  await expect(page.locator('.status-error')).toContainText('保存失败：磁盘已满')
+  await expect(page).toHaveTitle('basic * - Hypora')
+  await app.close()
+})
+
+test('另存为到另一标签已打开的文件被拒绝', async () => {
+  const basic = await copyFixture('basic.md')
+  const before = await fs.readFile(basic)
+  const app = await launchApp(basic)
+  const page = await app.firstWindow()
+  await expect(page.locator('.tab')).toHaveCount(1)
+  await page.keyboard.press('Control+N')
+  await expect(page).toHaveTitle('未命名 - Hypora')
+  await page.locator('#app .ProseMirror').click()
+  await page.keyboard.insertText('冲突内容')
+  await expect(page).toHaveTitle('未命名 * - Hypora')
+  await app.evaluate(({ dialog }, target) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: target })
+  }, basic)
+  await page.keyboard.press('Control+S')
+  await expect(page.locator('.status-notice')).toHaveText('该文件已在另一个标签页打开，请先关闭那个标签')
+  await expect(page).toHaveTitle('未命名 * - Hypora')
+  expect(await fs.readFile(basic)).toEqual(before)
+  await app.close()
+})
+
+test('切换标签后粘贴的图片保存到当前标签所在目录', async () => {
+  const dirA = tmpDir()
+  const dirB = tmpDir()
+  const a = path.join(dirA, 'noteA.md')
+  const b = path.join(dirB, 'noteB.md')
+  await fs.writeFile(a, '# A\n\n正文\n', 'utf8')
+  await fs.writeFile(b, '# B\n\n正文\n', 'utf8')
+  const app = await launchApp(a)
+  const page = await app.firstWindow()
+  await expect(page.locator('.tab')).toHaveCount(1)
+  await mockOpenFile(app, b)
+  await page.keyboard.press('Control+O')
+  await expect(page).toHaveTitle('noteB - Hypora')
+  await page.locator('.tab', { hasText: 'noteA' }).click()
+  await expect(page).toHaveTitle('noteA - Hypora')
+  await page.locator('#app .ProseMirror').click()
+  await page.evaluate((b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+    const dt = new DataTransfer()
+    dt.items.add(new File([bytes], 'shot.png', { type: 'image/png' }))
+    const ev = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(ev, 'clipboardData', { value: dt })
+    document.querySelector('.ProseMirror')!.dispatchEvent(ev)
+  }, 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==')
+  await expect
+    .poll(async () => (await fs.readdir(path.join(dirA, 'assets')).catch(() => [])).length)
+    .toBe(1)
+  const bAssetsDir = path.join(dirB, 'assets')
+  const bAssets = existsSync(bAssetsDir) ? await fs.readdir(bAssetsDir) : []
+  expect(bAssets).toEqual([])
+  await app.close()
+})
+
+test('保存进行中关闭标签会等待写入完成再关闭，且内容写入正确文件', async () => {
+  const basic = await copyFixture('basic.md')
+  const originalBasic = await fs.readFile(basic, 'utf8')
+  const second = await writeSecond()
+  const app = await launchApp(basic)
+  const page = await app.firstWindow()
+  await expect(page.locator('.tab')).toHaveCount(1)
+  await mockOpenFile(app, second)
+  await page.keyboard.press('Control+O')
+  await expect(page).toHaveTitle('第二篇 - Hypora')
+  await app.evaluate(({ ipcMain }) => {
+    const g = globalThis as unknown as { __writes: Array<{ filePath: string; content: string }> }
+    g.__writes = []
+    ipcMain.removeHandler('document:write')
+    ipcMain.handle('document:write', async (_event, filePath: string, content: string) => {
+      g.__writes.push({ filePath, content })
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      const fs = process.getBuiltinModule('node:fs') as typeof import('node:fs')
+      fs.writeFileSync(filePath, content, 'utf8')
+      return { ok: true, content }
+    })
+  })
+  await page.locator('#app .ProseMirror').click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.insertText('关闭前保存')
+  await expect(page).toHaveTitle('第二篇 * - Hypora')
+  await page.keyboard.press('Control+W')
+  await page.waitForTimeout(150)
+  await expect(page.locator('.tab')).toHaveCount(2)
+  await expect(page.locator('.tab')).toHaveCount(1)
+  await expect(page).toHaveTitle('basic - Hypora')
+  await expect.poll(() => fs.readFile(second, 'utf8')).toContain('关闭前保存')
+  expect(await fs.readFile(basic, 'utf8')).toBe(originalBasic)
+  const writes = await app.evaluate(() => (globalThis as unknown as { __writes: Array<{ filePath: string }> }).__writes)
+  expect(writes).toHaveLength(1)
+  expect(writes[0]?.filePath).toBe(second)
+  await app.close()
+})
+
+test('后台脏标签也会写入恢复副本', async () => {
+  const basic = await copyFixture('basic.md')
+  const second = await writeSecond()
+  const third = path.join(tmpDir(), '第三篇.md')
+  await fs.writeFile(third, '# 第三篇\n\n正文\n', 'utf8')
+  const app = await launchApp(basic)
+  const page = await app.firstWindow()
+  await page.evaluate(() => window.hypora.updateSettings({ autoSave: false }))
+  await page.reload()
+  await expect(page).toHaveTitle('basic - Hypora')
+  await mockOpenFile(app, second)
+  await page.keyboard.press('Control+O')
+  await expect(page).toHaveTitle('第二篇 - Hypora')
+  await page.locator('.tab', { hasText: 'basic' }).click()
+  await expect(page).toHaveTitle('basic - Hypora')
+  await page.locator('#app .ProseMirror').click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.insertText('后台脏内容')
+  await expect(page).toHaveTitle('basic * - Hypora')
+  await mockOpenFile(app, third)
+  await page.keyboard.press('Control+O')
+  await expect(page).toHaveTitle('第三篇 - Hypora')
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          (p) =>
+            window.hypora
+              .listRecoveries()
+              .then((list) =>
+                list.some(
+                  (entry) =>
+                    entry.kind === 'file' &&
+                    entry.filePath !== null &&
+                    entry.filePath.toLowerCase() === p.toLowerCase(),
+                ),
+              ),
+          basic,
+        ),
+      { timeout: 15000 },
+    )
+    .toBe(true)
+  expect(await fs.readFile(basic, 'utf8')).not.toContain('后台脏内容')
+  await page.locator('.tab', { hasText: 'basic' }).click()
+  await expect(page).toHaveTitle('basic * - Hypora')
+  await expect(page.locator('#app .ProseMirror')).toContainText('后台脏内容')
+  const recoveryId = await page.evaluate(
+    (p) =>
+      window.hypora
+        .listRecoveries()
+        .then((list) => list.find((entry) => entry.kind === 'file' && entry.filePath?.toLowerCase() === p.toLowerCase())?.id ?? null),
+    basic,
+  )
+  expect(recoveryId).not.toBeNull()
+  await page.evaluate((id) => window.hypora.discardRecovery(id), recoveryId!)
+  await expect
+    .poll(() => page.evaluate(() => window.hypora.listRecoveries().then((list) => list.length)))
+    .toBe(0)
+  await app.close()
 })

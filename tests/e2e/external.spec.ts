@@ -81,11 +81,8 @@ test('自动保存开启时外部修改不会被自动保存覆盖，提示保�
   await expect(page.getByText('文件已被其他程序修改')).toHaveCount(0)
   expect(await page.evaluate(() => (window as unknown as { __confirmCalls: number }).__confirmCalls)).toBe(0)
   expect(await fs.readFile(file, 'utf8')).toBe('# 外部写入\n')
-  // 再次打开同一文件只会激活已有标签，横幅与本地修改仍在。
-  await app.evaluate(({ dialog }, f) => {
-    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] })
-  }, file)
-  await page.keyboard.press('Control+O')
+  // 切回 basic 标签时横幅与本地修改仍在，磁盘仍是外部内容。
+  await page.locator('.tab', { hasText: 'basic' }).click()
   await expect(page).toHaveTitle('basic * - Hypora')
   await expect(page.getByText('文件已被其他程序修改')).toBeVisible()
   await expect(page.locator('#app .ProseMirror')).toContainText('我的修改')
