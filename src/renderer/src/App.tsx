@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { CSSProperties } from 'react'
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
+import { SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from '../../shared/settings'
 import { InsertTableDialog } from './editor/InsertTableDialog'
 import { MarkdownEditor, type MarkdownEditorHandle } from './editor/MarkdownEditor'
 import { Outline } from './outline/Outline'
@@ -128,17 +129,22 @@ const workspaceStyle: CSSProperties = {
   overflow: 'hidden',
 }
 
+const SIDEBAR_MIN_EDITOR_WIDTH = 240
+
 const leftSidebarStyle: CSSProperties = {
+  position: 'relative',
   boxSizing: 'border-box',
   display: 'flex',
-  flex: '0 0 240px',
   flexDirection: 'column',
-  width: 240,
   minHeight: 0,
   overflow: 'hidden',
   borderRight: '1px solid var(--hypora-border)',
   background: 'var(--hypora-surface)',
   color: 'var(--hypora-fg)',
+}
+
+function sidebarMaxWidth(): number {
+  return Math.min(SIDEBAR_WIDTH_MAX, Math.max(SIDEBAR_WIDTH_MIN, Math.round(window.innerWidth - SIDEBAR_MIN_EDITOR_WIDTH)))
 }
 
 const mainColumnStyle: CSSProperties = {
@@ -153,6 +159,7 @@ function App(): React.JSX.Element {
   const doc = useDocument()
   const { activeTab, editorRef } = doc
   const sourceRef = useRef<SourceEditorHandle>(null)
+  const sidebarRef = useRef<HTMLDivElement>(null)
   const [sidebarTab, setSidebarTab] = useState<'files' | 'outline'>('files')
   const hasFiles = doc.vault !== null
   const hasOutline = activeTab !== null
@@ -196,6 +203,61 @@ function App(): React.JSX.Element {
     },
     [doc.sourceMode, editorRef],
   )
+
+  const startSidebarResize = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (event.button !== 0) return
+    event.preventDefault()
+    const startX = event.clientX
+    const startWidth = Math.round(sidebarRef.current?.getBoundingClientRect().width ?? doc.sidebarWidth)
+    let latest = startWidth
+    let finished = false
+    const target = event.currentTarget
+    const onMove = (moveEvent: PointerEvent): void => {
+      const max = sidebarMaxWidth()
+      latest = Math.min(max, Math.max(SIDEBAR_WIDTH_MIN, Math.round(startWidth + moveEvent.clientX - startX)))
+      doc.previewSidebarWidth(latest)
+    }
+    const finish = (): void => {
+      if (finished) return
+      finished = true
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', finish)
+      window.removeEventListener('pointercancel', finish)
+      window.removeEventListener('blur', finish)
+      try {
+        if (target.hasPointerCapture(event.pointerId)) target.releasePointerCapture(event.pointerId)
+      } catch {
+        // 指针捕获已释放时忽略。
+      }
+      document.body.classList.remove('hypora-resizing-sidebar')
+      doc.commitSidebarWidth(latest)
+    }
+    try {
+      target.setPointerCapture(event.pointerId)
+    } catch {
+      // 不支持指针捕获时仍可通过 window 监听拖动。
+    }
+    document.body.classList.add('hypora-resizing-sidebar')
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', finish)
+    window.addEventListener('pointercancel', finish)
+    window.addEventListener('blur', finish)
+  }
+
+  const handleSidebarResizerKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    const boxWidth = sidebarRef.current?.getBoundingClientRect().width
+    const current = Math.round(boxWidth ?? doc.sidebarWidth)
+    const max = sidebarMaxWidth()
+    const step = event.shiftKey ? 40 : 16
+    let next: number | null = null
+    if (event.key === 'ArrowLeft') next = current - step
+    else if (event.key === 'ArrowRight') next = current + step
+    else if (event.key === 'Home') next = SIDEBAR_WIDTH_MIN
+    else if (event.key === 'End') next = max
+    if (next === null) return
+    event.preventDefault()
+    doc.commitSidebarWidth(Math.min(max, Math.max(SIDEBAR_WIDTH_MIN, next)))
+  }
 
   return (
     <div id="app" style={appStyle}>
@@ -301,7 +363,16 @@ function App(): React.JSX.Element {
       )}
       <div className="workspace" style={workspaceStyle}>
         {doc.sidebarVisible && (doc.vault !== null || activeTab !== null) && (
-          <div className="left-sidebar" style={leftSidebarStyle}>
+          <div
+            className="left-sidebar"
+            ref={sidebarRef}
+            style={{
+              ...leftSidebarStyle,
+              flex: `0 0 ${doc.sidebarWidth}px`,
+              width: doc.sidebarWidth,
+              maxWidth: `calc(100% - ${SIDEBAR_MIN_EDITOR_WIDTH}px)`,
+            }}
+          >
             <div className="sidebar-tabs" role="tablist" aria-label="侧边栏">
               {hasFiles && (
                 <button
@@ -339,6 +410,19 @@ function App(): React.JSX.Element {
             {activeSidebarTab === 'outline' && activeTab !== null && (
               <Outline headings={doc.headings} onSelect={scrollToHeading} />
             )}
+            <div
+              className="sidebar-resizer"
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="调整侧边栏宽度"
+              aria-valuemin={SIDEBAR_WIDTH_MIN}
+              aria-valuemax={SIDEBAR_WIDTH_MAX}
+              aria-valuenow={doc.sidebarWidth}
+              tabIndex={0}
+              title="拖动调整侧边栏宽度"
+              onPointerDown={startSidebarResize}
+              onKeyDown={handleSidebarResizerKeyDown}
+            />
           </div>
         )}
         <div className="main-column" style={mainColumnStyle}>

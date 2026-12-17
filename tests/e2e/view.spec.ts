@@ -108,6 +108,58 @@ test('菜单与快捷键可隐藏和显示侧边栏', async () => {
   await app.close()
 })
 
+test('侧边栏可拖动缩放并持久化宽度', async () => {
+  const userData = tmpDir()
+  const dir = await copyFixtureDir('vault')
+  const app = await launchAppWithUserData(userData)
+  const page = await app.firstWindow()
+  await app.evaluate(({ dialog }, folder) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] })
+  }, dir)
+  await page.keyboard.press('Control+Shift+O')
+  await page.getByText('笔记一.md').click()
+  await expect(page).toHaveTitle('笔记一 - Hypora')
+
+  const sidebar = page.locator('.left-sidebar')
+  const resizer = page.locator('.sidebar-resizer')
+  await expect(resizer).toBeVisible()
+  await expect.poll(() => sidebar.boundingBox().then((box) => Math.round(box?.width ?? 0))).toBe(240)
+  const handle = await resizer.boundingBox()
+  expect(handle).not.toBeNull()
+  const startX = handle!.x + handle!.width / 2
+  const midY = handle!.y + handle!.height / 2
+  await page.mouse.move(startX, midY)
+  await page.mouse.down()
+  await page.mouse.move(startX + 100, midY, { steps: 5 })
+  await page.mouse.up()
+  await expect.poll(() => sidebar.boundingBox().then((box) => Math.round(box?.width ?? 0))).toBe(340)
+  await expect.poll(() => page.evaluate(() => window.hypora.getSettings().then((s) => s.sidebarWidth))).toBe(340)
+
+  const handle2 = await resizer.boundingBox()
+  await page.mouse.move(handle2!.x + handle2!.width / 2, midY)
+  await page.mouse.down()
+  await page.mouse.move(0, midY, { steps: 5 })
+  await page.mouse.up()
+  await expect.poll(() => sidebar.boundingBox().then((box) => Math.round(box?.width ?? 0))).toBe(160)
+  await expect.poll(() => page.evaluate(() => window.hypora.getSettings().then((s) => s.sidebarWidth))).toBe(160)
+
+  await resizer.focus()
+  await page.keyboard.press('ArrowRight')
+  await expect.poll(() => sidebar.boundingBox().then((box) => Math.round(box?.width ?? 0))).toBe(176)
+  await expect.poll(() => page.evaluate(() => window.hypora.getSettings().then((s) => s.sidebarWidth))).toBe(176)
+  await expect(resizer).toHaveAttribute('aria-valuenow', '176')
+
+  await expect.poll(() => page.evaluate(() => window.hypora.getSettings().then((s) => s.lastFolder))).toBe(dir)
+  await app.close()
+  const app2 = await launchAppWithUserData(userData)
+  const page2 = await app2.firstWindow()
+  await expect(page2.locator('.left-sidebar')).toBeVisible()
+  await expect
+    .poll(() => page2.locator('.left-sidebar').boundingBox().then((box) => Math.round(box?.width ?? 0)))
+    .toBe(176)
+  await app2.close()
+})
+
 test('源码模式下的未保存修改会写入崩溃恢复副本', async () => {
   test.setTimeout(60000)
   const userData = tmpDir()

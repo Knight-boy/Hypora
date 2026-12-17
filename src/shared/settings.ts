@@ -4,6 +4,15 @@ export const FONT_SIZE_MIN = 12
 export const FONT_SIZE_MAX = 24
 export const FONT_SIZE_DEFAULT = 16
 
+export const SIDEBAR_WIDTH_MIN = 160
+export const SIDEBAR_WIDTH_MAX = 480
+export const SIDEBAR_WIDTH_DEFAULT = 240
+
+export function clampSidebarWidth(value: number): number {
+  if (!Number.isFinite(value)) return SIDEBAR_WIDTH_DEFAULT
+  return Math.min(SIDEBAR_WIDTH_MAX, Math.max(SIDEBAR_WIDTH_MIN, Math.round(value)))
+}
+
 export type WindowBounds = {
   x: number
   y: number
@@ -44,6 +53,7 @@ export type Settings = {
   fontSize: number
   windowBounds: WindowBounds | null
   sidebarVisible: boolean
+  sidebarWidth: number
   session: SessionSettings | null
 }
 
@@ -56,6 +66,7 @@ export const DEFAULT_SETTINGS: Settings = {
   fontSize: FONT_SIZE_DEFAULT,
   windowBounds: null,
   sidebarVisible: true,
+  sidebarWidth: SIDEBAR_WIDTH_DEFAULT,
   session: null,
 }
 
@@ -109,6 +120,7 @@ export function mergeSettings(base: Settings, patch: unknown): Settings {
     fontSize,
     windowBounds,
     sidebarVisible,
+    sidebarWidth,
     session,
   } = patch as Record<string, unknown>
   if (windowBounds === null) {
@@ -128,6 +140,14 @@ export function mergeSettings(base: Settings, patch: unknown): Settings {
     merged.fontSize = fontSize
   }
   if (typeof sidebarVisible === 'boolean') merged.sidebarVisible = sidebarVisible
+  if (
+    typeof sidebarWidth === 'number' &&
+    Number.isInteger(sidebarWidth) &&
+    sidebarWidth >= SIDEBAR_WIDTH_MIN &&
+    sidebarWidth <= SIDEBAR_WIDTH_MAX
+  ) {
+    merged.sidebarWidth = sidebarWidth
+  }
   if (session !== undefined) merged.session = normalizeSession(session)
   return merged
 }

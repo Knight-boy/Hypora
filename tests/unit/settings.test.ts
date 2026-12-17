@@ -4,6 +4,9 @@ import {
   DEFAULT_SETTINGS,
   mergeSettings,
   normalizeWindowBounds,
+  SIDEBAR_WIDTH_DEFAULT,
+  SIDEBAR_WIDTH_MAX,
+  SIDEBAR_WIDTH_MIN,
   type Settings,
 } from '../../src/shared/settings'
 
@@ -80,6 +83,25 @@ test('合并设置校验 sidebarVisible', () => {
   expect(DEFAULT_SETTINGS.sidebarVisible).toBe(true)
   expect(mergeSettings(base, { sidebarVisible: false })).toMatchObject({ sidebarVisible: false })
   expect(mergeSettings(base, { sidebarVisible: 'no' })).toMatchObject({ sidebarVisible: true })
+})
+
+test('合并设置校验 sidebarWidth', () => {
+  const base = { ...DEFAULT_SETTINGS }
+  expect(DEFAULT_SETTINGS.sidebarWidth).toBe(SIDEBAR_WIDTH_DEFAULT)
+  expect(SIDEBAR_WIDTH_DEFAULT).toBe(240)
+  expect(mergeSettings(base, { sidebarWidth: 320 })).toMatchObject({ sidebarWidth: 320 })
+  expect(mergeSettings(base, { sidebarWidth: SIDEBAR_WIDTH_MIN })).toMatchObject({ sidebarWidth: SIDEBAR_WIDTH_MIN })
+  expect(mergeSettings(base, { sidebarWidth: SIDEBAR_WIDTH_MAX })).toMatchObject({ sidebarWidth: SIDEBAR_WIDTH_MAX })
+  expect(mergeSettings(base, { sidebarWidth: SIDEBAR_WIDTH_MIN - 1 })).toMatchObject({
+    sidebarWidth: SIDEBAR_WIDTH_DEFAULT,
+  })
+  expect(mergeSettings(base, { sidebarWidth: SIDEBAR_WIDTH_MAX + 1 })).toMatchObject({
+    sidebarWidth: SIDEBAR_WIDTH_DEFAULT,
+  })
+  expect(mergeSettings(base, { sidebarWidth: '320' })).toMatchObject({ sidebarWidth: SIDEBAR_WIDTH_DEFAULT })
+  expect(mergeSettings(base, { sidebarWidth: 200.5 })).toMatchObject({ sidebarWidth: SIDEBAR_WIDTH_DEFAULT })
+  const custom: Settings = { ...base, sidebarWidth: 300 }
+  expect(mergeSettings(custom, { sidebarWidth: 9999 })).toMatchObject({ sidebarWidth: 300 })
 })
 
 test('session 字段只接受合法值', () => {

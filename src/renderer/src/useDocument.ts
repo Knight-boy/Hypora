@@ -4,6 +4,7 @@ import type { ExportFormat, ExternalChange, MenuAction, RecoveryEntry, VaultList
 import { rewritePendingImageRefs } from '../../shared/images'
 import {
   addRecentDocument,
+  clampSidebarWidth,
   DEFAULT_SETTINGS,
   FONT_SIZE_DEFAULT,
   FONT_SIZE_MAX,
@@ -43,9 +44,12 @@ export type UseDocument = {
   confirmInsertTable: (row: number, col: number) => void
   sourceMode: boolean
   sidebarVisible: boolean
+  sidebarWidth: number
   sourceSession: EditorSession
   toggleSourceMode: () => void
   toggleSidebar: () => void
+  previewSidebarWidth: (width: number) => void
+  commitSidebarWidth: (width: number) => void
   onSourceChange: (markdown: string) => void
   vault: VaultListing | null
   headings: Heading[]
@@ -115,6 +119,7 @@ export function useDocument(): UseDocument {
   const [tableDialogOpen, setTableDialogOpen] = useState(false)
   const [sourceMode, setSourceMode] = useState(false)
   const [sidebarVisible, setSidebarVisible] = useState(DEFAULT_SETTINGS.sidebarVisible)
+  const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SETTINGS.sidebarWidth)
   const [sourceSession, setSourceSession] = useState<EditorSession>({ key: 0, markdown: '' })
 
   const stateRef = useRef<TabsState>(state)
@@ -242,6 +247,7 @@ export function useDocument(): UseDocument {
           setTheme(settings.theme)
           setFontSize(settings.fontSize)
           setSidebarVisible(settings.sidebarVisible)
+          setSidebarWidth(settings.sidebarWidth)
         })
         .catch((error: unknown) => {
           console.error('[Hypora] 读取设置失败', error)
@@ -683,6 +689,30 @@ export function useDocument(): UseDocument {
         console.error('[Hypora] 更新侧边栏设置失败', error)
       })
   }, [ensureSettingsLoaded])
+
+  const previewSidebarWidth = useCallback((width: number): void => {
+    const next = clampSidebarWidth(width)
+    settingsRef.current = { ...settingsRef.current, sidebarWidth: next }
+    setSidebarWidth(next)
+  }, [])
+
+  const commitSidebarWidth = useCallback(
+    (width: number): void => {
+      const next = clampSidebarWidth(width)
+      settingsRef.current = { ...settingsRef.current, sidebarWidth: next }
+      setSidebarWidth(next)
+      void ensureSettingsLoaded()
+        .then(() => window.hypora.updateSettings({ sidebarWidth: next }))
+        .then((settings) => {
+          settingsRef.current = settings
+          setSidebarWidth(settings.sidebarWidth)
+        })
+        .catch((error: unknown) => {
+          console.error('[Hypora] 更新侧边栏宽度失败', error)
+        })
+    },
+    [ensureSettingsLoaded],
+  )
 
   const switchToTab = useCallback(
     async (id: string): Promise<void> => {
@@ -1597,9 +1627,12 @@ export function useDocument(): UseDocument {
     confirmInsertTable,
     sourceMode,
     sidebarVisible,
+    sidebarWidth,
     sourceSession,
     toggleSourceMode,
     toggleSidebar,
+    previewSidebarWidth,
+    commitSidebarWidth,
     onSourceChange,
     vault,
     headings,
