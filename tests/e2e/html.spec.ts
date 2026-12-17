@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { promises as fs, readFileSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { expect, test } from '@playwright/test'
 import { copyFixture, launchApp, tmpDir } from './helpers'
@@ -61,6 +61,80 @@ test('原生 HTML 渲染标签、样式与属性，净化危险内容并保持�
   expect(saved).toContain('<span style="color:red" onclick="alert(1)">红字</span>')
   expect(saved).toContain('<img src="a.png" alt="图">')
   expect(saved).toContain('<script>alert(2)</script>')
+  await app.close()
+})
+
+test('原生 HTML 中的 figure/video 使用受控协议渲染并支持 Range，源码保持原样', async () => {
+  const root = tmpDir()
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+    'base64',
+  )
+  const postDir = path.join(root, 'master', '_posts')
+  await fs.mkdir(path.join(root, 'assets', 'video'), { recursive: true })
+  await fs.mkdir(path.join(root, 'assets', 'img', 'blog'), { recursive: true })
+  await fs.writeFile(path.join(root, 'assets', 'video', 'Unstoppable clip.mp4'), Buffer.from('0123456789abcdef'))
+  await fs.writeFile(path.join(root, 'assets', 'video', 'source.webm'), Buffer.from('webmdata'))
+  await fs.writeFile(path.join(root, 'assets', 'img', 'blog', 'music.png'), png)
+  await fs.mkdir(postDir, { recursive: true })
+  const filePath = path.join(postDir, 'music.md')
+  const source =
+    '# 音乐\n\n' +
+    '<figure>\n' +
+    '  <video src="/assets/video/Unstoppable clip.mp4" class="border" controls preload><img data-ignore alt="Unstoppable" src="/assets/img/blog/music.png"/></video>\n' +
+    '  <figcaption>Click to begin the Unstoppable MV.</figcaption>\n' +
+    '</figure>\n\n' +
+    '<figure>\n' +
+    '  <video controls><source src="/assets/video/source.webm" type="video/webm"></video>\n' +
+    '  <figcaption>第二段</figcaption>\n' +
+    '</figure>\n'
+  await fs.writeFile(filePath, source, 'utf8')
+
+  const app = await launchApp(filePath)
+  const page = await app.firstWindow()
+  await expect(page.locator('meta[http-equiv="Content-Security-Policy"]')).toHaveAttribute('content', /media-src[^;]*hypora-file:/)
+  const editor = page.locator('#app .ProseMirror')
+  const figures = editor.locator('.hypora-html-block figure')
+  await expect(figures).toHaveCount(2)
+  await expect(figures.first().locator('figcaption')).toHaveText('Click to begin the Unstoppable MV.')
+
+  const video = figures.first().locator('video')
+  await expect(video).toHaveAttribute('src', /^hypora-file:\/\/local-root\//)
+  const videoSrc = await video.getAttribute('src')
+  expect(new URL(videoSrc!).searchParams.get('base')).toBe(postDir)
+  await expect(video).toHaveAttribute('poster', /^hypora-file:\/\/local-root\//)
+  const poster = figures.first().locator('img')
+  await expect(poster).toHaveAttribute('src', /^hypora-file:\/\/local-root\//)
+  expect(await poster.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(1)
+
+  const sourceElement = figures.nth(1).locator('source')
+  await expect(sourceElement).toHaveAttribute('src', /^hypora-file:\/\/local-root\//)
+
+  const responses = await page.evaluate(async (url) => {
+    const full = await fetch(url)
+    const ranged = await fetch(url, { headers: { Range: 'bytes=2-5' } })
+    return {
+      fullStatus: full.status,
+      fullType: full.headers.get('content-type'),
+      fullLength: (await full.arrayBuffer()).byteLength,
+      rangeStatus: ranged.status,
+      rangeHeader: ranged.headers.get('content-range'),
+      rangeBody: await ranged.text(),
+    }
+  }, videoSrc!)
+  expect(responses).toEqual({
+    fullStatus: 200,
+    fullType: 'video/mp4',
+    fullLength: 16,
+    rangeStatus: 206,
+    rangeHeader: 'bytes 2-5/16',
+    rangeBody: '2345',
+  })
+
+  // 渲染层改写的只是 DOM 属性，Markdown 源码和保存结果保持原始相对路径。
+  const markdown = await page.evaluate(() => (window as any).__editor.getMarkdown() as string)
+  expect(markdown).toContain('<video src="/assets/video/Unstoppable clip.mp4" class="border" controls preload>')
+  expect(markdown).not.toContain('hypora-file://')
   await app.close()
 })
 

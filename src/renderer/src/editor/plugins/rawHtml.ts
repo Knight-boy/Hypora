@@ -92,9 +92,8 @@ export type RawHtmlViewContext = {
   refreshers: Set<() => void>
 }
 
-function rewriteRawHtmlImages(root: ParentNode, context: RawHtmlViewContext): void {
-  const images = Array.from(root.querySelectorAll('img'))
-  for (const img of images) {
+function rewriteRawHtmlMedia(root: ParentNode, context: RawHtmlViewContext): void {
+  for (const img of Array.from(root.querySelectorAll('img'))) {
     const src = img.getAttribute('src') ?? ''
     if (src.trim() === '' || src.startsWith('data:')) continue
     const display = imageDisplayFor(src, context.getDocumentPath(), context.getPendingAssetsDir())
@@ -108,6 +107,26 @@ function rewriteRawHtmlImages(root: ParentNode, context: RawHtmlViewContext): vo
     placeholder.title = display.text
     img.replaceWith(placeholder)
   }
+  for (const element of Array.from(root.querySelectorAll('video, audio, source, track'))) {
+    const src = element.getAttribute('src')
+    if (src === null || src.trim() === '' || src.startsWith('data:')) continue
+    const display = imageDisplayFor(src, context.getDocumentPath(), context.getPendingAssetsDir())
+    if (display.kind === 'image') element.setAttribute('src', display.url)
+  }
+  for (const video of Array.from(root.querySelectorAll('video'))) {
+    const poster = video.getAttribute('poster')
+    if (poster !== null && poster.trim() !== '' && !poster.startsWith('data:')) {
+      const display = imageDisplayFor(poster, context.getDocumentPath(), context.getPendingAssetsDir())
+      if (display.kind === 'image') video.setAttribute('poster', display.url)
+      continue
+    }
+    if (poster === null) {
+      const fallbackSrc = video.querySelector('img')?.getAttribute('src') ?? ''
+      if (fallbackSrc.startsWith('hypora-file://') || fallbackSrc.startsWith('data:')) {
+        video.setAttribute('poster', fallbackSrc)
+      }
+    }
+  }
 }
 
 function renderHtmlBlock(dom: HTMLElement, raw: string, context: RawHtmlViewContext): void {
@@ -119,7 +138,7 @@ function renderHtmlBlock(dom: HTMLElement, raw: string, context: RawHtmlViewCont
   }
   dom.classList.remove('hypora-html-source')
   dom.replaceChildren(fragment)
-  rewriteRawHtmlImages(dom, context)
+  rewriteRawHtmlMedia(dom, context)
 }
 
 function createRawInlineView(context: RawHtmlViewContext) {
@@ -139,7 +158,7 @@ function createRawInlineView(context: RawHtmlViewContext) {
         if (fragment.childNodes.length > 0) {
           dom.classList.remove('hypora-html-source')
           dom.appendChild(fragment)
-          rewriteRawHtmlImages(dom, context)
+          rewriteRawHtmlMedia(dom, context)
           return
         }
       }

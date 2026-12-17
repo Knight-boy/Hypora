@@ -1,14 +1,16 @@
 import { app, ipcMain, protocol } from 'electron'
 import { randomBytes } from 'node:crypto'
-import { constants as fsConstants } from 'node:fs'
-import { access, copyFile, mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
+import { constants as fsConstants, createReadStream } from 'node:fs'
+import { access, copyFile, mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
 import { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
+import { Readable } from 'node:stream'
 import { IPC, type ImageSaveResult } from '../shared/ipc'
 import {
   ASSETS_PREFIX,
   PENDING_ASSETS_PREFIX,
-  imageMimeType,
+  mediaMimeType,
   normalizeImageExtension,
+  normalizeMediaExtension,
   normalizeRootRelativeImagePath,
   rewritePendingImageRefs,
 } from '../shared/images'
@@ -38,12 +40,12 @@ function isWithinRoot(root: string, candidate: string): boolean {
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
 }
 
-function isAllowedImagePath(candidate: string): boolean {
+function isAllowedMediaPath(candidate: string): boolean {
   const resolved = resolve(candidate)
   const roots = [documentDirectory, vaultDirectory, pendingAssetsDir()]
   if (roots.some((root) => root !== null && isWithinRoot(root, resolved))) return true
-  // 文档中的相对路径可以用 ../ 指向文档目录之外；只放行图片扩展名，避免把协议变成任意文件读取接口。
-  return documentDirectory !== null && normalizeImageExtension(extname(resolved)) !== null
+  // 文档中的相对路径可以用 ../ 指向文档目录之外；只放行图片/音视频扩展名，避免把协议变成任意文件读取接口。
+  return documentDirectory !== null && normalizeMediaExtension(extname(resolved)) !== null
 }
 
 // 由主进程根据已成功的文档读写更新允许读取的目录，渲染进程无法指定。
@@ -64,7 +66,7 @@ export function registerImageScheme(): void {
   protocol.registerSchemesAsPrivileged([
     {
       scheme: SCHEME,
-      privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true },
+      privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
     },
   ])
 }
@@ -174,13 +176,17 @@ export async function prepareImagesForDocumentWrite(filePath: string, content: s
   }
 }
 
-const PROTOCOL_HEADERS = { 'Access-Control-Allow-Origin': '*' }
+const PROTOCOL_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'Range',
+  'Access-Control-Expose-Headers': 'Content-Range, Content-Length, Accept-Ranges',
+}
 
 function protocolError(status: number): Response {
   return new Response(null, { status, headers: PROTOCOL_HEADERS })
 }
 
-function imageRootCandidates(base: string | null): string[] {
+function mediaRootCandidates(base: string | null): string[] {
   const roots: string[] = []
   const addChain = (start: string | null): void => {
     if (start === null || start === '') return
@@ -199,12 +205,52 @@ function imageRootCandidates(base: string | null): string[] {
   return roots
 }
 
-async function imageFileResponse(filePath: string): Promise<Response> {
-  const data = await readFile(resolve(filePath))
-  return new Response(data, {
-    status: 200,
-    headers: { ...PROTOCOL_HEADERS, 'content-type': imageMimeType(extname(filePath)) },
-  })
+function parseRangeHeader(header: string, size: number): { start: number; end: number } | 'unsatisfiable' | null {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim())
+  if (match === null) return null
+  const startText = match[1] ?? ''
+  const endText = match[2] ?? ''
+  if (startText === '' && endText === '') return null
+  if (size === 0) return 'unsatisfiable'
+  if (startText === '') {
+    const suffix = Number(endText)
+    if (!Number.isSafeInteger(suffix) || suffix <= 0) return 'unsatisfiable'
+    return { start: Math.max(0, size - suffix), end: size - 1 }
+  }
+  const start = Number(startText)
+  if (!Number.isSafeInteger(start) || start < 0 || start >= size) return 'unsatisfiable'
+  const end = endText === '' ? size - 1 : Math.min(Number(endText), size - 1)
+  if (!Number.isSafeInteger(end) || end < start) return 'unsatisfiable'
+  return { start, end }
+}
+
+async function mediaFileResponse(filePath: string, request: Request): Promise<Response> {
+  const target = resolve(filePath)
+  const fileStat = await stat(target)
+  if (!fileStat.isFile()) throw new Error('not a file')
+  const size = fileStat.size
+  const rangeHeader = request.headers.get('range')
+  const range = rangeHeader === null ? null : parseRangeHeader(rangeHeader, size)
+  if (range === 'unsatisfiable') {
+    return new Response(null, {
+      status: 416,
+      headers: { ...PROTOCOL_HEADERS, 'Content-Range': `bytes */${size}`, 'Accept-Ranges': 'bytes' },
+    })
+  }
+  const start = range === null ? 0 : range.start
+  const end = range === null ? size - 1 : range.end
+  const status = range === null ? 200 : 206
+  const headers: Record<string, string> = {
+    ...PROTOCOL_HEADERS,
+    'Content-Type': mediaMimeType(extname(target)),
+    'Accept-Ranges': 'bytes',
+    'Content-Length': String(range === null ? size : end - start + 1),
+  }
+  if (range !== null) headers['Content-Range'] = `bytes ${start}-${end}/${size}`
+  if (request.method === 'HEAD' || size === 0) return new Response(null, { status, headers })
+  const stream = createReadStream(target, { start, end })
+  const body = Readable.toWeb(stream) as unknown as ConstructorParameters<typeof Response>[0]
+  return new Response(body, { status, headers })
 }
 
 function requestedBase(url: URL): string | null {
@@ -212,12 +258,12 @@ function requestedBase(url: URL): string | null {
   return baseParam !== null && baseParam.length > 0 && isAbsolute(baseParam) ? baseParam : null
 }
 
-async function findImageInRoots(base: string | null, relativePath: string): Promise<Response | null> {
-  for (const root of imageRootCandidates(base)) {
+async function findMediaInRoots(base: string | null, relativePath: string, request: Request): Promise<Response | null> {
+  for (const root of mediaRootCandidates(base)) {
     const candidate = resolve(root, relativePath)
     if (!isWithinRoot(root, candidate)) continue
     try {
-      return await imageFileResponse(candidate)
+      return await mediaFileResponse(candidate, request)
     } catch {
       // 当前目录没有文件时继续尝试上一级目录。
     }
@@ -226,18 +272,18 @@ async function findImageInRoots(base: string | null, relativePath: string): Prom
 }
 
 // 根相对引用（如 /assets/x.png）从文档目录开始逐级向上查找，兼容博客等仓库根目录存放 assets 的结构。
-async function handleRootRelativeImageRequest(url: URL, decoded: string): Promise<Response> {
+async function handleRootRelativeMediaRequest(url: URL, decoded: string, request: Request): Promise<Response> {
   if (documentDirectory === null && vaultDirectory === null) return protocolError(403)
   const relativePath = normalizeRootRelativeImagePath(decoded)
-  if (relativePath === null || normalizeImageExtension(extname(relativePath)) === null) return protocolError(403)
-  const response = await findImageInRoots(requestedBase(url), relativePath)
+  if (relativePath === null || normalizeMediaExtension(extname(relativePath)) === null) return protocolError(403)
+  const response = await findMediaInRoots(requestedBase(url), relativePath, request)
   return response ?? protocolError(404)
 }
 
-async function handleLocalImageRequest(url: URL, decoded: string): Promise<Response> {
-  if (decoded === '' || !isAllowedImagePath(decoded)) return protocolError(403)
+async function handleLocalMediaRequest(url: URL, decoded: string, request: Request): Promise<Response> {
+  if (decoded === '' || !isAllowedMediaPath(decoded)) return protocolError(403)
   try {
-    return await imageFileResponse(decoded)
+    return await mediaFileResponse(decoded, request)
   } catch {
     // 文档相对路径在文档目录中不存在时，按去掉开头 ./、../ 后的路径在上级目录中回退查找。
   }
@@ -245,8 +291,8 @@ async function handleLocalImageRequest(url: URL, decoded: string): Promise<Respo
   if (fallbackParam === null || fallbackParam.length === 0) return protocolError(404)
   if (documentDirectory === null && vaultDirectory === null) return protocolError(404)
   const relativePath = normalizeRootRelativeImagePath(fallbackParam)
-  if (relativePath === null || normalizeImageExtension(extname(relativePath)) === null) return protocolError(404)
-  const response = await findImageInRoots(requestedBase(url), relativePath)
+  if (relativePath === null || normalizeMediaExtension(extname(relativePath)) === null) return protocolError(404)
+  const response = await findMediaInRoots(requestedBase(url), relativePath, request)
   return response ?? protocolError(404)
 }
 
@@ -262,8 +308,8 @@ async function handleProtocolRequest(request: Request): Promise<Response> {
   } catch {
     return protocolError(403)
   }
-  if (url.hostname === 'local-root') return handleRootRelativeImageRequest(url, decoded)
-  return handleLocalImageRequest(url, decoded)
+  if (url.hostname === 'local-root') return handleRootRelativeMediaRequest(url, decoded, request)
+  return handleLocalMediaRequest(url, decoded, request)
 }
 
 export function registerImageIpc(): void {

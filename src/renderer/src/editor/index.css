@@ -132,6 +132,24 @@
   max-width: 100%;
 }
 
+.markdown-editor .ProseMirror .hypora-html-block figure {
+  margin: 0 0 1em;
+}
+
+.markdown-editor .ProseMirror .hypora-html-block video,
+.markdown-editor .ProseMirror .hypora-html-inline video {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.markdown-editor .ProseMirror .hypora-html-block figcaption {
+  margin-top: 0.5em;
+  color: var(--hypora-muted);
+  font-size: 0.9em;
+  text-align: center;
+}
+
 .markdown-editor .ProseMirror .hypora-html-source {
   color: var(--hypora-muted);
   font-family: Consolas, 'Courier New', monospace;

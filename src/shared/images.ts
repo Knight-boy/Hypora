@@ -1,10 +1,47 @@
 export const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'ico', 'avif'] as const
+export const MEDIA_EXTENSIONS = [
+  'mp4',
+  'm4v',
+  'webm',
+  'ogv',
+  'ogg',
+  'mov',
+  'mp3',
+  'wav',
+  'm4a',
+  'flac',
+  'aac',
+  'oga',
+] as const
 
 const IMAGE_EXTENSION_SET = new Set<string>(IMAGE_EXTENSIONS)
+const MEDIA_EXTENSION_SET = new Set<string>(MEDIA_EXTENSIONS)
+
+const MEDIA_MIME_TYPES: Record<string, string> = {
+  mp4: 'video/mp4',
+  m4v: 'video/mp4',
+  webm: 'video/webm',
+  ogv: 'video/ogg',
+  ogg: 'video/ogg',
+  mov: 'video/quicktime',
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  m4a: 'audio/mp4',
+  flac: 'audio/flac',
+  aac: 'audio/aac',
+  oga: 'audio/ogg',
+}
 
 export function normalizeImageExtension(extension: string): string | null {
   const value = extension.trim().replace(/^\.+/, '').toLowerCase()
   return IMAGE_EXTENSION_SET.has(value) ? value : null
+}
+
+export function normalizeMediaExtension(extension: string): string | null {
+  const value = normalizeImageExtension(extension)
+  if (value !== null) return value
+  const normalized = extension.trim().replace(/^\.+/, '').toLowerCase()
+  return MEDIA_EXTENSION_SET.has(normalized) ? normalized : null
 }
 
 export function imageExtensionFromMime(mime: string): string | null {
@@ -38,6 +75,12 @@ export function imageMimeType(extension: string): string {
     default:
       return 'application/octet-stream'
   }
+}
+
+export function mediaMimeType(extension: string): string {
+  const normalized = normalizeMediaExtension(extension)
+  if (normalized === null) return 'application/octet-stream'
+  return MEDIA_MIME_TYPES[normalized] ?? imageMimeType(normalized)
 }
 
 export const PENDING_ASSETS_PREFIX = 'pending-assets/'
