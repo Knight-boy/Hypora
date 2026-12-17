@@ -72,6 +72,8 @@ export const IPC = {
   writeDocument: 'document:write',
   externalChanged: 'document:external-changed',
   clearCurrentDocument: 'document:clear-current',
+  unwatchDocument: 'document:unwatch',
+  activateDocument: 'document:activate',
   saveImage: 'image:save',
   importImage: 'image:import',
   pickDocument: 'dialog:pick-document',

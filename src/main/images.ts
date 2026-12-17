@@ -50,6 +50,11 @@ export function noteDocumentRoot(filePath: string): void {
   documentDirectory = dirname(resolve(filePath))
 }
 
+// 渲染进程在标签激活时通知当前文档路径，决定新图片写入哪个 assets 目录。
+export function setActiveDocument(filePath: string | null): void {
+  documentDirectory = filePath === null ? null : dirname(resolve(filePath))
+}
+
 export function noteVaultRoot(folderPath: string): void {
   vaultDirectory = resolve(folderPath)
 }

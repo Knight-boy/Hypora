@@ -1,12 +1,12 @@
 import { BrowserWindow, ipcMain } from 'electron'
 import { IPC } from '../shared/ipc'
 import type { LineEnding, ReadDocumentResult, TextEncoding, WriteDocumentResult } from '../shared/ipc'
-import { noteDocumentRoot, prepareImagesForDocumentWrite } from './images'
+import { noteDocumentRoot, prepareImagesForDocumentWrite, setActiveDocument } from './images'
 import { readDocumentFile, writeDocumentFile } from './lib/documentFile'
-import { createDocumentWatcher } from './lib/externalChange'
+import { createDocumentWatchers } from './lib/externalChange'
 import { noteOpenedFile } from './vault'
 
-const documentWatcher = createDocumentWatcher((change) => {
+const documentWatchers = createDocumentWatchers((change) => {
   for (const win of BrowserWindow.getAllWindows()) {
     if (!win.isDestroyed()) win.webContents.send(IPC.externalChanged, change)
   }
@@ -30,9 +30,10 @@ export function registerDocumentIpc(): void {
     }
     const result = await readDocumentFile(filePath)
     if (result.ok) {
+      // 读取仍设置图片目录，直到渲染进程在标签激活时调用 document:activate（Task 4 移除）。
       noteDocumentRoot(filePath)
       await noteOpenedFile(filePath)
-      documentWatcher.arm(filePath, result.content)
+      documentWatchers.arm(filePath, result.content)
     }
     return result
   })
@@ -49,11 +50,24 @@ export function registerDocumentIpc(): void {
       if (result.ok) {
         await prepared.commit()
         noteDocumentRoot(filePath)
-        documentWatcher.arm(filePath, prepared.content)
+        documentWatchers.arm(filePath, prepared.content)
       } else {
         await prepared.rollback()
       }
       return result
     },
   )
+
+  ipcMain.handle(IPC.unwatchDocument, async (_event, filePath: unknown): Promise<void> => {
+    if (typeof filePath !== 'string' || filePath.length === 0) return
+    documentWatchers.unwatch(filePath)
+  })
+
+  ipcMain.handle(IPC.activateDocument, async (_event, filePath: unknown): Promise<void> => {
+    if (filePath === null) {
+      setActiveDocument(null)
+      return
+    }
+    if (typeof filePath === 'string' && filePath.length > 0) setActiveDocument(filePath)
+  })
 }

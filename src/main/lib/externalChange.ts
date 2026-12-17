@@ -1,4 +1,5 @@
 import { watch, type FSWatcher } from 'node:fs'
+import { resolve } from 'node:path'
 import type { ExternalChange } from '../../shared/ipc'
 import { readDocumentFile } from './documentFile'
 
@@ -6,12 +7,13 @@ const WATCH_COALESCE_MS = 150
 
 export type ExternalChangeListener = (change: ExternalChange) => void
 
-export interface DocumentWatcher {
+export interface DocumentWatchers {
   arm(filePath: string, baselineContent: string): void
-  stop(): void
+  unwatch(filePath: string): void
 }
 
 interface WatchState {
+  key: string
   filePath: string
   baseline: string
   watcher: FSWatcher | null
@@ -25,8 +27,16 @@ function normalize(content: string): string {
   return content.replace(/\r\n/g, '\n')
 }
 
-export function createDocumentWatcher(listener: ExternalChangeListener): DocumentWatcher {
-  let current: WatchState | null = null
+function pathKey(filePath: string): string {
+  return resolve(filePath).toLowerCase()
+}
+
+export function createDocumentWatchers(listener: ExternalChangeListener): DocumentWatchers {
+  const states = new Map<string, WatchState>()
+
+  function isActive(state: WatchState): boolean {
+    return states.get(state.key) === state
+  }
 
   function clearTimer(state: WatchState): void {
     if (state.timer === null) return
@@ -45,18 +55,23 @@ export function createDocumentWatcher(listener: ExternalChangeListener): Documen
     }
   }
 
+  function stopState(state: WatchState): void {
+    clearTimer(state)
+    closeWatcher(state)
+  }
+
   function scheduleCheck(state: WatchState, delay: number): void {
-    if (current !== state) return
+    if (!isActive(state)) return
     clearTimer(state)
     state.timer = setTimeout(() => {
       state.timer = null
-      if (current !== state) return
+      if (!isActive(state)) return
       void check(state)
     }, delay)
   }
 
   async function check(state: WatchState): Promise<void> {
-    if (current !== state) return
+    if (!isActive(state)) return
     if (state.checkInFlight) {
       state.checkAgain = true
       return
@@ -64,7 +79,7 @@ export function createDocumentWatcher(listener: ExternalChangeListener): Documen
     state.checkInFlight = true
     try {
       const result = await readDocumentFile(state.filePath)
-      if (current !== state) return
+      if (!isActive(state)) return
       if (!result.ok) {
         if (result.code === 'not-found' && !state.deleted) {
           state.deleted = true
@@ -84,7 +99,7 @@ export function createDocumentWatcher(listener: ExternalChangeListener): Documen
       })
     } finally {
       state.checkInFlight = false
-      if (current === state && state.checkAgain) {
+      if (isActive(state) && state.checkAgain) {
         state.checkAgain = false
         scheduleCheck(state, WATCH_COALESCE_MS)
       }
@@ -95,7 +110,7 @@ export function createDocumentWatcher(listener: ExternalChangeListener): Documen
     let next: FSWatcher
     try {
       next = watch(state.filePath, () => {
-        if (current !== state || state.watcher !== next) return
+        if (!isActive(state) || state.watcher !== next) return
         scheduleCheck(state, WATCH_COALESCE_MS)
       })
     } catch {
@@ -104,22 +119,28 @@ export function createDocumentWatcher(listener: ExternalChangeListener): Documen
     }
     state.watcher = next
     next.on('error', () => {
-      if (current !== state || state.watcher !== next) return
+      if (!isActive(state) || state.watcher !== next) return
       closeWatcher(state)
     })
   }
 
-  function stop(): void {
-    const state = current
-    current = null
-    if (state === null) return
-    clearTimer(state)
-    closeWatcher(state)
+  function unwatch(filePath: string): void {
+    const key = pathKey(filePath)
+    const state = states.get(key)
+    if (state === undefined) return
+    states.delete(key)
+    stopState(state)
   }
 
   function arm(filePath: string, baselineContent: string): void {
-    stop()
+    const key = pathKey(filePath)
+    const previous = states.get(key)
+    if (previous !== undefined) {
+      states.delete(key)
+      stopState(previous)
+    }
     const state: WatchState = {
+      key,
       filePath,
       baseline: normalize(baselineContent),
       watcher: null,
@@ -128,11 +149,11 @@ export function createDocumentWatcher(listener: ExternalChangeListener): Documen
       checkInFlight: false,
       checkAgain: false,
     }
-    current = state
+    states.set(key, state)
     startWatching(state)
     // 捕获在开始监听前已经发生的外部修改或删除。
     scheduleCheck(state, 0)
   }
 
-  return { arm, stop }
+  return { arm, unwatch }
 }

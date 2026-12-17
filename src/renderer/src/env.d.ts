@@ -33,6 +33,8 @@ declare global {
         options: { encoding: TextEncoding; lineEnding: LineEnding },
       ): Promise<WriteDocumentResult>
       clearCurrentDocument(): Promise<void>
+      unwatchDocument(filePath: string): Promise<void>
+      activateDocument(filePath: string | null): Promise<void>
       saveImage(data: ArrayBuffer, extension: string): Promise<ImageSaveResult>
       importImage(filePath: string): Promise<ImageSaveResult>
       getPathForFile(file: File): string
