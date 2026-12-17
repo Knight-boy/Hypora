@@ -1,0 +1,223 @@
+import { expect, test } from 'vitest'
+import type { ExternalChange } from '../../src/shared/ipc'
+import {
+  activeTabOf,
+  anyDirty,
+  sessionFromState,
+  tabForPath,
+  tabsReducer,
+  tabsTitle,
+  type Tab,
+  type TabsState,
+} from '../../src/renderer/src/state/tabsStore'
+
+function makeTab(overrides: Partial<Tab> = {}): Tab {
+  return {
+    id: 't1',
+    filePath: 'D:\\notes\\a.md',
+    encoding: 'utf8',
+    lineEnding: 'lf',
+    dirty: false,
+    saveError: null,
+    markdown: 'A',
+    savedMarkdown: 'A',
+    diskBaseline: 'A',
+    editorKey: 1,
+    scrollTop: 0,
+    externalChange: null,
+    untitledRecoveryId: null,
+    ...overrides,
+  }
+}
+
+const empty: TabsState = { kind: 'empty' }
+const external: ExternalChange = {
+  kind: 'content',
+  filePath: 'D:\\notes\\a.md',
+  content: 'EXTERNAL',
+  encoding: 'utf8',
+  lineEnding: 'lf',
+}
+
+function opened(...tabs: Tab[]): TabsState {
+  let state: TabsState = empty
+  for (const tab of tabs) state = tabsReducer(state, { type: 'open', tab })
+  return state
+}
+
+test('open 追加并激活，restore 设置整组标签与当前标签', () => {
+  const state = opened(makeTab({ id: 'a' }), makeTab({ id: 'b' }))
+  expect(state.kind).toBe('tabs')
+  if (state.kind !== 'tabs') return
+  expect(state.tabs.map((tab) => tab.id)).toEqual(['a', 'b'])
+  expect(state.activeId).toBe('b')
+
+  const restored = tabsReducer(empty, { type: 'restore', tabs: [makeTab({ id: 'x' }), makeTab({ id: 'y' })], activeId: 'x' })
+  expect(restored.kind).toBe('tabs')
+  if (restored.kind !== 'tabs') return
+  expect(restored.tabs.map((tab) => tab.id)).toEqual(['x', 'y'])
+  expect(restored.activeId).toBe('x')
+})
+
+test('activate 切换标签，不存在的 id 不改变状态', () => {
+  const state = opened(makeTab({ id: 'a' }), makeTab({ id: 'b' }))
+  const activated = tabsReducer(state, { type: 'activate', id: 'a' })
+  expect(activeTabOf(activated)?.id).toBe('a')
+  expect(tabsReducer(state, { type: 'activate', id: 'missing' })).toBe(state)
+  expect(tabsReducer(empty, { type: 'activate', id: 'a' })).toBe(empty)
+})
+
+test('close 关闭当前标签激活右邻，没有右邻激活左邻', () => {
+  const three = opened(makeTab({ id: 'a' }), makeTab({ id: 'b' }), makeTab({ id: 'c' }))
+  const activeB = tabsReducer(three, { type: 'activate', id: 'b' })
+  const closedB = tabsReducer(activeB, { type: 'close', id: 'b' })
+  expect(activeTabOf(closedB)?.id).toBe('c')
+  if (closedB.kind === 'tabs') expect(closedB.tabs.map((tab) => tab.id)).toEqual(['a', 'c'])
+
+  const activeC = tabsReducer(three, { type: 'activate', id: 'c' })
+  const closedC = tabsReducer(activeC, { type: 'close', id: 'c' })
+  expect(activeTabOf(closedC)?.id).toBe('b')
+})
+
+test('close 关闭非当前标签不改变当前标签，关最后一个回到空态', () => {
+  const three = opened(makeTab({ id: 'a' }), makeTab({ id: 'b' }), makeTab({ id: 'c' }))
+  const closedOther = tabsReducer(three, { type: 'close', id: 'a' })
+  expect(activeTabOf(closedOther)?.id).toBe('c')
+  expect(tabsReducer(three, { type: 'close', id: 'missing' })).toBe(three)
+  expect(tabsReducer(opened(makeTab({ id: 'only' })), { type: 'close', id: 'only' })).toEqual({ kind: 'empty' })
+  expect(tabsReducer(empty, { type: 'close', id: 'a' })).toBe(empty)
+})
+
+test('edit 标脏当前标签，saveFailed 记录错误且保持脏，saveSucceeded 清除脏与错误并更新元数据', () => {
+  const state = opened(makeTab(), makeTab({ id: 't2', filePath: 'D:\\notes\\b.md' }))
+  const active = tabsReducer(state, { type: 'activate', id: 't1' })
+  const edited = tabsReducer(active, { type: 'edit' })
+  expect(activeTabOf(edited)).toMatchObject({ id: 't1', dirty: true })
+  if (edited.kind === 'tabs') expect(edited.tabs[1].dirty).toBe(false)
+
+  const failed = tabsReducer(edited, { type: 'saveFailed', id: 't1', message: '拒绝访问' })
+  expect(activeTabOf(failed)).toMatchObject({ dirty: true, saveError: '拒绝访问' })
+
+  const saved = tabsReducer(failed, {
+    type: 'saveSucceeded',
+    id: 't1',
+    filePath: 'D:\\notes\\new.md',
+    encoding: 'utf8-bom',
+    lineEnding: 'crlf',
+    markdown: 'NEW',
+  })
+  expect(activeTabOf(saved)).toMatchObject({
+    id: 't1',
+    filePath: 'D:\\notes\\new.md',
+    encoding: 'utf8-bom',
+    lineEnding: 'crlf',
+    dirty: false,
+    saveError: null,
+    markdown: 'NEW',
+    savedMarkdown: 'NEW',
+    diskBaseline: 'NEW',
+  })
+  expect(tabsReducer(saved, { type: 'edit' })).not.toBe(saved)
+})
+
+test('snapshot 只改内容与滚动位置，replaceContent 清空外部修改与保存错误', () => {
+  const state = tabsReducer(opened(makeTab({ externalChange: external, saveError: '错误' })), {
+    type: 'snapshot',
+    id: 't1',
+    markdown: 'EDITED',
+    scrollTop: 120,
+  })
+  expect(activeTabOf(state)).toMatchObject({
+    markdown: 'EDITED',
+    scrollTop: 120,
+    externalChange: external,
+    saveError: '错误',
+    dirty: false,
+  })
+
+  const replaced = tabsReducer(state, {
+    type: 'replaceContent',
+    id: 't1',
+    markdown: 'DISK',
+    encoding: 'utf8-bom',
+    lineEnding: 'crlf',
+    dirty: true,
+    editorKey: 7,
+    savedMarkdown: 'DISK',
+    diskBaseline: 'DISK',
+  })
+  expect(activeTabOf(replaced)).toMatchObject({
+    markdown: 'DISK',
+    encoding: 'utf8-bom',
+    lineEnding: 'crlf',
+    dirty: true,
+    editorKey: 7,
+    savedMarkdown: 'DISK',
+    diskBaseline: 'DISK',
+    externalChange: null,
+    saveError: null,
+  })
+
+  const kept = tabsReducer(
+    tabsReducer(opened(makeTab()), { type: 'setExternal', id: 't1', change: external }),
+    { type: 'keepLocal', id: 't1', diskBaseline: 'EXTERNAL' },
+  )
+  expect(activeTabOf(kept)).toMatchObject({ diskBaseline: 'EXTERNAL', externalChange: null })
+})
+
+test('setExternal、setUntitledRecoveryId、setSaveError 更新指定标签', () => {
+  let state = opened(makeTab())
+  state = tabsReducer(state, { type: 'setExternal', id: 't1', change: external })
+  expect(activeTabOf(state)?.externalChange).toEqual(external)
+  state = tabsReducer(state, { type: 'setExternal', id: 't1', change: null })
+  expect(activeTabOf(state)?.externalChange).toBeNull()
+  state = tabsReducer(state, { type: 'setUntitledRecoveryId', id: 't1', untitledRecoveryId: 'u1' })
+  expect(activeTabOf(state)?.untitledRecoveryId).toBe('u1')
+  state = tabsReducer(state, { type: 'setSaveError', id: 't1', message: '错误' })
+  expect(activeTabOf(state)?.saveError).toBe('错误')
+  expect(tabsReducer(state, { type: 'setSaveError', id: 't1', message: null })).not.toBe(state)
+  expect(activeTabOf(tabsReducer(state, { type: 'setSaveError', id: 'missing', message: 'x' }))).toBe(
+    activeTabOf(state),
+  )
+})
+
+test('tabForPath 忽略大小写，未找到返回 null', () => {
+  const state = opened(makeTab({ filePath: 'D:\\Notes\\A.md' }), makeTab({ id: 't2', filePath: null }))
+  expect(tabForPath(state, 'd:\\notes\\a.md')?.id).toBe('t1')
+  expect(tabForPath(state, 'D:\\notes\\b.md')).toBeNull()
+  expect(tabForPath(state, '')).toBeNull()
+})
+
+test('sessionFromState 跳过未命名标签，activeFile 为当前标签路径或 null', () => {
+  const state = opened(
+    makeTab({ id: 'a', filePath: 'D:\\a.md' }),
+    makeTab({ id: 'u', filePath: null }),
+    makeTab({ id: 'b', filePath: 'D:\\b.md' }),
+  )
+  expect(sessionFromState(state)).toEqual({ files: ['D:\\a.md', 'D:\\b.md'], activeFile: 'D:\\b.md' })
+  const onUntitled = tabsReducer(state, { type: 'activate', id: 'u' })
+  expect(sessionFromState(onUntitled)).toEqual({ files: ['D:\\a.md', 'D:\\b.md'], activeFile: null })
+  expect(sessionFromState(opened(makeTab({ id: 'u', filePath: null })))).toBeNull()
+  expect(sessionFromState(empty)).toBeNull()
+})
+
+test('tabsTitle 与 anyDirty', () => {
+  expect(tabsTitle(empty)).toBe('Hypora')
+  expect(anyDirty(empty)).toBe(false)
+  const named = opened(makeTab({ filePath: 'D:\\notes\\a.md' }))
+  expect(tabsTitle(named)).toBe('a - Hypora')
+  expect(anyDirty(named)).toBe(false)
+  const dirty = tabsReducer(named, { type: 'edit' })
+  expect(tabsTitle(dirty)).toBe('a * - Hypora')
+  expect(anyDirty(dirty)).toBe(true)
+  expect(tabsTitle(opened(makeTab({ filePath: null })))).toBe('未命名 - Hypora')
+  expect(tabsTitle(tabsReducer(opened(makeTab({ filePath: null })), { type: 'edit' }))).toBe('未命名 * - Hypora')
+
+  const restored = tabsReducer(empty, {
+    type: 'restore',
+    tabs: [makeTab({ id: 'a', dirty: false }), makeTab({ id: 'b', filePath: null })],
+    activeId: 'b',
+  })
+  expect(tabsTitle(restored)).toBe('未命名 - Hypora')
+  expect(sessionFromState(restored)).toEqual({ files: ['D:\\notes\\a.md'], activeFile: null })
+})
