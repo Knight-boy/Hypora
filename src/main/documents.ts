@@ -1,7 +1,7 @@
 import { BrowserWindow, ipcMain } from 'electron'
 import { IPC } from '../shared/ipc'
 import type { LineEnding, ReadDocumentResult, TextEncoding, WriteDocumentResult } from '../shared/ipc'
-import { noteDocumentRoot, prepareImagesForDocumentWrite, setActiveDocument } from './images'
+import { prepareImagesForDocumentWrite, noteDocumentRoot, setActiveDocument } from './images'
 import { readDocumentFile, writeDocumentFile } from './lib/documentFile'
 import { createDocumentWatchers } from './lib/externalChange'
 import { noteOpenedFile } from './vault'
@@ -30,8 +30,7 @@ export function registerDocumentIpc(): void {
     }
     const result = await readDocumentFile(filePath)
     if (result.ok) {
-      // 读取仍设置图片目录，直到渲染进程在标签激活时调用 document:activate（Task 4 移除）。
-      noteDocumentRoot(filePath)
+      // 后台读取不改变图片保存目录；由渲染进程在标签激活时通过 document:activate 设置。
       await noteOpenedFile(filePath)
       documentWatchers.arm(filePath, result.content)
     }

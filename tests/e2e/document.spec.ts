@@ -143,11 +143,11 @@ test('有未保存修改时关闭窗口会先询问', async () => {
   await app.close()
 })
 
-test('切换到新建文档前，有未保存修改会先询问', async () => {
+test('新建标签不打断当前标签的未保存修改，空未命名标签会被复用', async () => {
   const file = await copyFixture('basic.md')
   const app = await launchApp(file)
   const page = await app.firstWindow()
-  // 关掉自动保存，走“有未保存修改先询问”的路径，避免 1 秒后自动保存或切换前 flush。
+  // 关掉自动保存，保证当前标签保持未保存状态。
   await page.evaluate(() => window.hypora.updateSettings({ autoSave: false }))
   await page.reload()
   await expect(page.locator('#app .ProseMirror')).toBeVisible()
@@ -156,30 +156,33 @@ test('切换到新建文档前，有未保存修改会先询问', async () => {
   await page.keyboard.press('Enter')
   await page.keyboard.type('改动')
   await expect(page).toHaveTitle('basic * - Hypora')
-  await page.evaluate(() => { window.confirm = () => false })
-  await page.keyboard.press('Control+N')
-  await expect(page).toHaveTitle('basic * - Hypora')
-  await expect(page.locator('#app .ProseMirror')).toContainText('改动')
-  await page.evaluate(() => { window.confirm = () => true })
+  await page.evaluate(() => {
+    ;(window as unknown as { __confirmCalls: number }).__confirmCalls = 0
+    window.confirm = () => {
+      ;(window as unknown as { __confirmCalls: number }).__confirmCalls += 1
+      return false
+    }
+  })
   await page.keyboard.press('Control+N')
   await expect(page).toHaveTitle('未命名 - Hypora')
+  expect(await page.evaluate(() => (window as unknown as { __confirmCalls: number }).__confirmCalls)).toBe(0)
+  expect(await fs.readFile(file, 'utf8')).not.toContain('改动')
+  // 当前已经是空未命名标签，再按 Ctrl+N 复用它，而不是堆叠空白标签。
   await page.locator('#app .ProseMirror').click()
+  await page.keyboard.press('Control+N')
+  await expect(page).toHaveTitle('未命名 - Hypora')
   await page.keyboard.type('第二篇')
   await expect(page).toHaveTitle('未命名 * - Hypora')
-  await page.evaluate(() => { window.confirm = () => false })
   await page.keyboard.press('Control+N')
-  await page.waitForTimeout(300)
-  await expect(page).toHaveTitle('未命名 * - Hypora')
-  await expect(page.locator('#app .ProseMirror')).toContainText('第二篇')
+  await expect(page).toHaveTitle('未命名 - Hypora')
   await app.close()
 })
 
-test('切换到打开的文件前，有未保存修改会先询问', async () => {
+test('打开文件在新标签中进行，不打断当前标签的未保存修改', async () => {
   const basic = await copyFixture('basic.md')
   const table = await copyFixture('table.md')
   const app = await launchApp(basic)
   const page = await app.firstWindow()
-  // 关掉自动保存，走“有未保存修改先询问”的路径，避免 1 秒后自动保存或切换前 flush。
   await page.evaluate(() => window.hypora.updateSettings({ autoSave: false }))
   await page.reload()
   await expect(page.locator('#app .ProseMirror')).toBeVisible()
@@ -191,13 +194,17 @@ test('切换到打开的文件前，有未保存修改会先询问', async () =>
   await app.evaluate(({ dialog }, t) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [t] })
   }, table)
-  await page.evaluate(() => { window.confirm = () => false })
-  await page.keyboard.press('Control+O')
-  await expect(page).toHaveTitle('basic * - Hypora')
-  await expect(page.locator('#app .ProseMirror')).toContainText('改动')
-  await page.evaluate(() => { window.confirm = () => true })
+  await page.evaluate(() => {
+    ;(window as unknown as { __confirmCalls: number }).__confirmCalls = 0
+    window.confirm = () => {
+      ;(window as unknown as { __confirmCalls: number }).__confirmCalls += 1
+      return false
+    }
+  })
   await page.keyboard.press('Control+O')
   await expect(page).toHaveTitle('table - Hypora')
   await expect(page.locator('#app table tr')).toHaveCount(3)
+  expect(await page.evaluate(() => (window as unknown as { __confirmCalls: number }).__confirmCalls)).toBe(0)
+  expect(await fs.readFile(basic, 'utf8')).not.toContain('改动')
   await app.close()
 })

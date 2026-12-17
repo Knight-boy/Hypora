@@ -68,12 +68,27 @@ test('自动保存开启时外部修改不会被自动保存覆盖，提示保�
   await page.waitForTimeout(1600)
   expect(await fs.readFile(file, 'utf8')).toBe('# 外部写入\n')
   await expect(page.getByText('文件已被其他程序修改')).toBeVisible()
-  // 有待处理的外部修改时，切换文档前走“有未保存修改先询问”的对话框，不冲刷自动保存。
-  await page.evaluate(() => { window.confirm = () => false })
+  // 有待处理的外部修改时，新建标签只把旧标签留在后台，不弹确认、不写盘。
+  await page.evaluate(() => {
+    ;(window as unknown as { __confirmCalls: number }).__confirmCalls = 0
+    window.confirm = () => {
+      ;(window as unknown as { __confirmCalls: number }).__confirmCalls += 1
+      return false
+    }
+  })
   await page.keyboard.press('Control+N')
-  await page.waitForTimeout(300)
+  await expect(page).toHaveTitle('未命名 - Hypora')
+  await expect(page.getByText('文件已被其他程序修改')).toHaveCount(0)
+  expect(await page.evaluate(() => (window as unknown as { __confirmCalls: number }).__confirmCalls)).toBe(0)
+  expect(await fs.readFile(file, 'utf8')).toBe('# 外部写入\n')
+  // 再次打开同一文件只会激活已有标签，横幅与本地修改仍在。
+  await app.evaluate(({ dialog }, f) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] })
+  }, file)
+  await page.keyboard.press('Control+O')
   await expect(page).toHaveTitle('basic * - Hypora')
   await expect(page.getByText('文件已被其他程序修改')).toBeVisible()
+  await expect(page.locator('#app .ProseMirror')).toContainText('我的修改')
   expect(await fs.readFile(file, 'utf8')).toBe('# 外部写入\n')
   await app.close()
 })

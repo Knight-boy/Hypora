@@ -150,11 +150,11 @@ const mainColumnStyle: CSSProperties = {
 
 function App(): React.JSX.Element {
   const doc = useDocument()
-  const { state, editorRef } = doc
+  const { activeTab, editorRef } = doc
   const sourceRef = useRef<SourceEditorHandle>(null)
   const [sidebarTab, setSidebarTab] = useState<'files' | 'outline'>('files')
   const hasFiles = doc.vault !== null
-  const hasOutline = state.kind === 'doc'
+  const hasOutline = activeTab !== null
   const activeSidebarTab: 'files' | 'outline' =
     sidebarTab === 'files'
       ? hasFiles
@@ -199,22 +199,22 @@ function App(): React.JSX.Element {
   return (
     <div id="app" style={appStyle}>
       <div className="status-bar" style={statusBarStyle}>
-        {state.kind === 'doc' && (
+        {activeTab !== null && (
           <>
-            <span className="status-file">{state.filePath ?? '未命名'}</span>
+            <span className="status-file">{activeTab.filePath ?? '未命名'}</span>
             {doc.sourceMode && (
               <span className="status-mode" style={statusModeStyle}>
                 源码模式
               </span>
             )}
-            {state.dirty && (
+            {activeTab.dirty && (
               <span className="status-dirty" style={statusDirtyStyle}>
                 未保存
               </span>
             )}
-            {state.saveError !== null && (
+            {activeTab.saveError !== null && (
               <span className="status-error" style={statusErrorStyle}>
-                保存失败：{state.saveError}
+                保存失败：{activeTab.saveError}
               </span>
             )}
             {doc.notice !== null && (
@@ -253,7 +253,7 @@ function App(): React.JSX.Element {
           ))}
         </div>
       )}
-      {doc.externalChange !== null && state.kind === 'doc' && (
+      {doc.externalChange !== null && activeTab !== null && (
         <div className="external-banner" role="alert" style={externalBannerStyle}>
           {doc.externalChange.kind === 'deleted' ? (
             <>
@@ -290,7 +290,7 @@ function App(): React.JSX.Element {
         </div>
       )}
       <div className="workspace" style={workspaceStyle}>
-        {doc.sidebarVisible && (doc.vault !== null || state.kind === 'doc') && (
+        {doc.sidebarVisible && (doc.vault !== null || activeTab !== null) && (
           <div className="left-sidebar" style={leftSidebarStyle}>
             <div className="sidebar-tabs" role="tablist" aria-label="侧边栏">
               {hasFiles && (
@@ -320,18 +320,18 @@ function App(): React.JSX.Element {
               <aside className="vault-sidebar">
                 <VaultTree
                   tree={doc.vault.entries}
-                  currentPath={state.kind === 'doc' ? state.filePath : null}
+                  currentPath={activeTab?.filePath ?? null}
                   onOpen={doc.openPath}
                 />
               </aside>
             )}
-            {activeSidebarTab === 'outline' && state.kind === 'doc' && (
+            {activeSidebarTab === 'outline' && activeTab !== null && (
               <Outline headings={doc.headings} onSelect={scrollToHeading} />
             )}
           </div>
         )}
         <div className="main-column" style={mainColumnStyle}>
-          {state.kind === 'empty' ? (
+          {activeTab === null ? (
             <WelcomePage
               recentDocuments={doc.recentDocuments}
               onCreateNew={doc.createNew}
@@ -353,7 +353,7 @@ function App(): React.JSX.Element {
                 key={doc.editorSession.key}
                 ref={setEditorRef}
                 markdown={doc.editorSession.markdown}
-                documentPath={state.kind === 'doc' ? state.filePath : null}
+                documentPath={activeTab.filePath}
                 onChange={doc.onEditorChange}
               />
             </div>

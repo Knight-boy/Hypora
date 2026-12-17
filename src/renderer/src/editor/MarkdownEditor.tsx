@@ -68,6 +68,7 @@ export type MarkdownEditorHandle = {
   insertImage(relativePath: string, alt?: string): void
   rewritePendingImageRefs(fileNames: ReadonlySet<string>): void
   scrollToHeading(level: number, text: string, index: number): void
+  getScrollTop(): number
 }
 export type MarkdownEditorProps = {
   markdown: string // 初始内容
@@ -242,6 +243,7 @@ function createTableKeymap() {
 export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
   function MarkdownEditor({ markdown, documentPath, onChange }, ref) {
     const rootRef = useRef<HTMLDivElement>(null)
+    const scrollRef = useRef<HTMLDivElement>(null)
     const initialSplit = useRef(splitFrontMatter(markdown)).current
     const initialBodyRef = useRef(initialSplit.body)
     const frontMatterRef = useRef(initialSplit.frontMatter)
@@ -351,6 +353,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
             if (dom instanceof HTMLElement) dom.scrollIntoView({ block: 'start' })
           })
         },
+        getScrollTop: () => scrollRef.current?.scrollTop ?? 0,
       }),
       [insertImageAtCaret],
     )
@@ -496,7 +499,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     }, [insertImageAtCaret])
 
     return (
-      <div className="hypora-editor-scroll">
+      <div ref={scrollRef} className="hypora-editor-scroll">
         {initialSplit.frontMatter !== null && (
           <textarea
             className="hypora-frontmatter"

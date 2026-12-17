@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import type { ExportFormat, ExternalChange, MenuAction, RecoveryEntry, VaultListing } from '../../shared/ipc'
 import { rewritePendingImageRefs } from '../../shared/images'
@@ -14,17 +14,21 @@ import {
 import type { MarkdownEditorHandle } from './editor/MarkdownEditor'
 import { extractHeadings, type Heading } from './outline/extractHeadings'
 import {
-  documentReducer,
-  documentTitle,
-  shouldConfirmClose,
-  shouldSave,
-  type DocumentState,
-} from './state/documentStore'
+  activeTabOf,
+  anyDirty,
+  tabForPath,
+  tabsReducer,
+  tabsTitle,
+  type Tab,
+  type TabsAction,
+  type TabsState,
+} from './state/tabsStore'
 
 export type EditorSession = { key: number; markdown: string }
 
 export type UseDocument = {
-  state: DocumentState
+  tabs: Tab[]
+  activeTab: Tab | null
   editorRef: RefObject<MarkdownEditorHandle | null>
   openError: string | null
   recentDocuments: string[]
@@ -49,7 +53,12 @@ export type UseDocument = {
   externalChange: ExternalChange | null
   openPath: (filePath: string) => void
   openDialog: () => void
+  openInCurrentTab: (filePath: string) => void
   createNew: () => void
+  activateTab: (id: string) => void
+  closeTab: (id: string) => void
+  nextTab: () => void
+  prevTab: () => void
   save: () => Promise<void>
   saveAs: () => Promise<void>
   loadDiskVersion: () => void
@@ -61,7 +70,7 @@ export type UseDocument = {
 
 type SaveOutcome = 'saved' | 'saved-dirty' | 'clean' | 'failed' | 'canceled' | 'busy' | 'stale'
 
-const DISCARD_CONFIRM_MESSAGE = '当前文档有未保存的修改，确定要放弃吗？'
+const DISCARD_CONFIRM_MESSAGE = '该标签有未保存的修改，确定要关闭吗？'
 const EXTERNAL_RELOAD_NOTICE = '文件已在外部修改，已重新载入'
 const NOTICE_DURATION_MS = 3000
 const AUTOSAVE_DELAY_MS = 1000
@@ -87,8 +96,12 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+function samePath(a: string, b: string): boolean {
+  return a.toLowerCase() === b.toLowerCase()
+}
+
 export function useDocument(): UseDocument {
-  const [state, dispatch] = useReducer(documentReducer, { kind: 'empty' })
+  const [state, setState] = useState<TabsState>({ kind: 'empty' })
   const [openError, setOpenError] = useState<string | null>(null)
   const [recentDocuments, setRecentDocuments] = useState<string[]>([])
   const [theme, setTheme] = useState<ThemeSetting>(DEFAULT_SETTINGS.theme)
@@ -97,28 +110,18 @@ export function useDocument(): UseDocument {
   const [headings, setHeadings] = useState<Heading[]>([])
   const [editorSession, setEditorSession] = useState<EditorSession>({ key: 0, markdown: '' })
   const [notice, setNotice] = useState<string | null>(null)
-  const [externalChange, setExternalChange] = useState<ExternalChange | null>(null)
   const [recoveries, setRecoveries] = useState<RecoveryEntry[]>([])
   const [tableDialogOpen, setTableDialogOpen] = useState(false)
   const [sourceMode, setSourceMode] = useState(false)
   const [sidebarVisible, setSidebarVisible] = useState(DEFAULT_SETTINGS.sidebarVisible)
   const [sourceSession, setSourceSession] = useState<EditorSession>({ key: 0, markdown: '' })
 
+  const stateRef = useRef<TabsState>(state)
   const editorRef = useRef<MarkdownEditorHandle | null>(null)
-  const stateRef = useRef(state)
-  stateRef.current = state
-  const editorSessionRef = useRef(editorSession)
-  editorSessionRef.current = editorSession
   const sourceModeRef = useRef(false)
   const sourceMarkdownRef = useRef('')
-  const externalChangeRef = useRef<ExternalChange | null>(null)
-  const recoveryUntitledIdRef = useRef<string | null>(null)
-
   const nextEditorKeyRef = useRef(1)
   const nextSourceKeyRef = useRef(1)
-  const savedMarkdownRef = useRef('')
-  const diskBaselineRef = useRef('')
-  const docSessionRef = useRef(0)
   const openRequestRef = useRef(0)
   const initialOpenRef = useRef(false)
   const savingRef = useRef(false)
@@ -129,16 +132,19 @@ export function useDocument(): UseDocument {
   const settingsRef = useRef<Settings>({ ...DEFAULT_SETTINGS })
   const settingsLoadRef = useRef<Promise<void> | null>(null)
 
-  const updateExternalChange = useCallback((change: ExternalChange | null): void => {
-    externalChangeRef.current = change
-    setExternalChange(change)
+  const activeTab = activeTabOf(state)
+
+  const apply = useCallback((action: TabsAction): TabsState => {
+    const next = tabsReducer(stateRef.current, action)
+    stateRef.current = next
+    setState(next)
+    return next
   }, [])
 
-  const hasPendingExternalChange = useCallback((): boolean => {
-    const change = externalChangeRef.current
-    if (change === null) return false
+  const tabOf = useCallback((id: string): Tab | null => {
     const current = stateRef.current
-    return current.kind === 'doc' && current.filePath === change.filePath
+    if (current.kind === 'empty') return null
+    return current.tabs.find((tab) => tab.id === id) ?? null
   }, [])
 
   const readCurrentMarkdown = useCallback((): string | null => {
@@ -148,61 +154,22 @@ export function useDocument(): UseDocument {
     return editor.getMarkdown()
   }, [])
 
-  const clearRecoveryForState = useCallback((current: DocumentState): void => {
-    if (current.kind !== 'doc') return
-    if (current.filePath !== null) {
-      void window.hypora
-        .deleteRecovery({ kind: 'file', filePath: current.filePath })
-        .catch((error: unknown) => console.error('[Hypora] 清理恢复副本失败', error))
-      return
+  const snapshotActive = useCallback((): void => {
+    const active = activeTabOf(stateRef.current)
+    if (active === null) return
+    const markdown = sourceModeRef.current
+      ? sourceMarkdownRef.current
+      : (editorRef.current?.getMarkdown() ?? active.markdown)
+    const scrollTop = sourceModeRef.current
+      ? active.scrollTop
+      : (editorRef.current?.getScrollTop() ?? active.scrollTop)
+    if (markdown !== active.markdown || scrollTop !== active.scrollTop) {
+      apply({ type: 'snapshot', id: active.id, markdown, scrollTop })
     }
-    const untitledId = recoveryUntitledIdRef.current
-    if (untitledId !== null) {
-      recoveryUntitledIdRef.current = null
-      void window.hypora
-        .deleteRecovery({ kind: 'untitled', untitledId })
-        .catch((error: unknown) => console.error('[Hypora] 清理恢复副本失败', error))
-    }
-  }, [])
+  }, [apply])
 
-  const writeRecoverySnapshot = useCallback((): void => {
-    const current = stateRef.current
-    if (current.kind !== 'doc' || !current.dirty) return
-    const markdown = readCurrentMarkdown()
-    if (markdown === null) return
-    if (current.filePath !== null) {
-      void window.hypora
-        .writeRecovery({
-          kind: 'file',
-          filePath: current.filePath,
-          title: baseNameOf(current.filePath),
-          markdown,
-          encoding: current.encoding,
-          lineEnding: current.lineEnding,
-        })
-        .catch((error: unknown) => console.error('[Hypora] 写入恢复副本失败', error))
-      return
-    }
-    if (recoveryUntitledIdRef.current === null) {
-      recoveryUntitledIdRef.current = `untitled-${crypto.randomUUID()}`
-    }
-    void window.hypora
-      .writeRecovery({
-        kind: 'untitled',
-        filePath: null,
-        untitledId: recoveryUntitledIdRef.current,
-        title: '未命名',
-        markdown,
-        encoding: current.encoding,
-        lineEnding: current.lineEnding,
-      })
-      .catch((error: unknown) => console.error('[Hypora] 写入恢复副本失败', error))
-  }, [readCurrentMarkdown])
-
-  const mountContent = useCallback((markdown: string): void => {
-    const key = nextEditorKeyRef.current
-    nextEditorKeyRef.current += 1
-    setEditorSession({ key, markdown })
+  const mountTab = useCallback((markdown: string, editorKey: number): void => {
+    setEditorSession({ key: editorKey, markdown })
     sourceMarkdownRef.current = markdown
     const sourceKey = nextSourceKeyRef.current
     nextSourceKeyRef.current += 1
@@ -210,6 +177,48 @@ export function useDocument(): UseDocument {
     // 编辑器创建前（以及创建期间）大纲直接取自即将挂载的 Markdown，避免等待首次变更通知。
     setHeadings(extractHeadings(markdown))
   }, [])
+
+  const remountTab = useCallback(
+    (tabId: string, markdown: string): void => {
+      const key = nextEditorKeyRef.current
+      nextEditorKeyRef.current += 1
+      apply({ type: 'setEditorKey', id: tabId, editorKey: key })
+      mountTab(markdown, key)
+    },
+    [apply, mountTab],
+  )
+
+  const buildTab = useCallback(
+    (init: {
+      filePath: string | null
+      markdown: string
+      savedMarkdown: string
+      diskBaseline: string
+      encoding: Tab['encoding']
+      lineEnding: Tab['lineEnding']
+      dirty: boolean
+      untitledRecoveryId?: string | null
+    }): Tab => {
+      const key = nextEditorKeyRef.current
+      nextEditorKeyRef.current += 1
+      return {
+        id: crypto.randomUUID(),
+        filePath: init.filePath,
+        encoding: init.encoding,
+        lineEnding: init.lineEnding,
+        dirty: init.dirty,
+        saveError: null,
+        markdown: init.markdown,
+        savedMarkdown: init.savedMarkdown,
+        diskBaseline: init.diskBaseline,
+        editorKey: key,
+        scrollTop: 0,
+        externalChange: null,
+        untitledRecoveryId: init.untitledRecoveryId ?? null,
+      }
+    },
+    [],
+  )
 
   const showNotice = useCallback((message: string): void => {
     setNotice(message)
@@ -273,74 +282,158 @@ export function useDocument(): UseDocument {
     }
   }, [])
 
-  // 自动保存只作用于已落盘（有 filePath）的文档，未命名文档仍需走保存对话框。
-  // 每次编辑都会重置 1 秒定时器；窗口关闭时 beforeunload 无法可靠地等待异步保存完成，
-  // 因此关闭窗口仍走下方 beforeunload 的确认对话框，不保证关闭前的最后一次修改被自动保存。
+  const clearRecoveryForTab = useCallback(
+    (tab: Tab): void => {
+      const filePath = tab.filePath
+      if (filePath !== null) {
+        void window.hypora
+          .deleteRecovery({ kind: 'file', filePath })
+          .catch((error: unknown) => console.error('[Hypora] 清理恢复副本失败', error))
+        setRecoveries((list) =>
+          list.filter(
+            (item) =>
+              !(item.kind === 'file' && item.filePath !== null && samePath(item.filePath, filePath)),
+          ),
+        )
+      }
+      const untitledId = tab.untitledRecoveryId
+      if (untitledId !== null) {
+        apply({ type: 'setUntitledRecoveryId', id: tab.id, untitledRecoveryId: null })
+        void window.hypora
+          .deleteRecovery({ kind: 'untitled', untitledId })
+          .catch((error: unknown) => console.error('[Hypora] 清理恢复副本失败', error))
+        setRecoveries((list) => list.filter((item) => item.id !== untitledId))
+      }
+    },
+    [apply],
+  )
+
+  const writeRecoverySnapshot = useCallback((): void => {
+    const current = stateRef.current
+    if (current.kind === 'empty') return
+    const activeId = current.activeId
+    for (const tab of current.tabs) {
+      if (!tab.dirty) continue
+      const markdown =
+        tab.id === activeId
+          ? (readCurrentMarkdown() ?? tab.markdown)
+          : tab.markdown
+      if (tab.filePath !== null) {
+        void window.hypora
+          .writeRecovery({
+            kind: 'file',
+            filePath: tab.filePath,
+            title: baseNameOf(tab.filePath),
+            markdown,
+            encoding: tab.encoding,
+            lineEnding: tab.lineEnding,
+          })
+          .catch((error: unknown) => console.error('[Hypora] 写入恢复副本失败', error))
+        continue
+      }
+      let untitledId = tab.untitledRecoveryId
+      if (untitledId === null) {
+        untitledId = `untitled-${crypto.randomUUID()}`
+        apply({ type: 'setUntitledRecoveryId', id: tab.id, untitledRecoveryId: untitledId })
+      }
+      void window.hypora
+        .writeRecovery({
+          kind: 'untitled',
+          filePath: null,
+          untitledId,
+          title: '未命名',
+          markdown,
+          encoding: tab.encoding,
+          lineEnding: tab.lineEnding,
+        })
+        .catch((error: unknown) => console.error('[Hypora] 写入恢复副本失败', error))
+    }
+  }, [apply, readCurrentMarkdown])
+
+  // 自动保存只作用于当前已落盘标签，未命名文档仍需走保存对话框。
   const scheduleAutosave = useCallback((): void => {
     clearAutosaveTimer()
-    const current = stateRef.current
     if (!settingsRef.current.autoSave) return
-    if (current.kind !== 'doc' || current.filePath === null) return
+    const active = activeTabOf(stateRef.current)
+    if (active === null || active.filePath === null) return
     // 有待处理的外部修改/删除时暂停自动保存，让用户先决定载入磁盘版本还是保留本地版本。
-    if (hasPendingExternalChange()) return
+    if (active.externalChange !== null) return
     autosaveTimerRef.current = setTimeout(() => {
       autosaveTimerRef.current = null
       void autosaveFnRef.current()
     }, AUTOSAVE_DELAY_MS)
-  }, [clearAutosaveTimer, hasPendingExternalChange])
+  }, [clearAutosaveTimer])
+
+  const waitForSave = useCallback((): Promise<void> => {
+    return new Promise<void>((resolve) => {
+      savingWaitersRef.current.push(resolve)
+    })
+  }, [])
 
   const performSave = useCallback(
-    async (forcePicker: boolean, source: 'user' | 'auto' = 'user'): Promise<SaveOutcome> => {
-      const current = stateRef.current
-      if (current.kind !== 'doc') return 'clean'
-      if (!forcePicker && !shouldSave(current)) return 'clean'
+    async (tabId: string, forcePicker: boolean, source: 'user' | 'auto' = 'user'): Promise<SaveOutcome> => {
+      const initialTab = tabOf(tabId)
+      if (initialTab === null) return 'stale'
+      if (!forcePicker && !initialTab.dirty) return 'clean'
       if (savingRef.current) return 'busy'
-      if (!sourceModeRef.current && editorRef.current === null) {
-        dispatch({ type: 'saveFailed', message: '编辑器尚未就绪' })
+      const isActiveAtStart = activeTabOf(stateRef.current)?.id === tabId
+      if (isActiveAtStart && !sourceModeRef.current && editorRef.current === null) {
+        apply({ type: 'saveFailed', id: tabId, message: '编辑器尚未就绪' })
         return 'failed'
       }
-      const session = docSessionRef.current
       savingRef.current = true
       let saved = false
       let newerEdits = false
+      const targetId = tabId
       try {
-        let filePath = current.filePath
-        let encoding = current.encoding
-        let lineEnding = current.lineEnding
+        let filePath = initialTab.filePath
+        let encoding = initialTab.encoding
+        let lineEnding = initialTab.lineEnding
         if (filePath === null || forcePicker) {
+          if (activeTabOf(stateRef.current)?.id !== targetId) return 'failed'
           const defaultName = filePath === null ? '未命名' : baseNameOf(filePath)
           const directory = filePath === null ? undefined : directoryOf(filePath)
           const picked = await window.hypora.pickSavePath(defaultName, directory)
-          if (docSessionRef.current !== session) return 'stale'
+          if (tabOf(targetId) === null) return 'stale'
           if (picked.canceled) return 'canceled'
           filePath = picked.filePath
-          if (current.filePath === null) {
+          if (initialTab.filePath === null) {
             encoding = 'utf8'
             lineEnding = 'lf'
           }
         }
-        const markdown = readCurrentMarkdown()
-        if (markdown === null) {
-          dispatch({ type: 'saveFailed', message: '编辑器尚未就绪' })
+        const conflict = tabForPath(stateRef.current, filePath)
+        if (conflict !== null && conflict.id !== targetId) {
+          showNotice('该文件已在另一个标签页打开，请先关闭那个标签')
           return 'failed'
         }
+        const isActiveNow = activeTabOf(stateRef.current)?.id === targetId
+        const tabNow = tabOf(targetId)
+        if (tabNow === null) return 'stale'
+        let markdown: string | null
+        if (isActiveNow) {
+          markdown = readCurrentMarkdown()
+          if (markdown === null) {
+            apply({ type: 'saveFailed', id: targetId, message: '编辑器尚未就绪' })
+            return 'failed'
+          }
+        } else {
+          markdown = tabNow.markdown
+        }
         const result = await window.hypora.writeDocument(filePath, markdown, { encoding, lineEnding })
-        if (docSessionRef.current !== session) return 'stale'
+        const latest = tabOf(targetId)
+        if (latest === null) return 'stale'
         if (!result.ok) {
-          dispatch({ type: 'saveFailed', message: result.message })
+          apply({ type: 'saveFailed', id: targetId, message: result.message })
           return 'failed'
         }
         saved = true
-        // 以主进程实际写入的内容为准：主进程可能改写了部分待处理图片引用，也可能因文件不存在而保留原引用。
         const finalMarkdown = result.content
-        savedMarkdownRef.current = finalMarkdown
-        diskBaselineRef.current = finalMarkdown
-        if (finalMarkdown !== markdown) {
+        if (isActiveNow && finalMarkdown !== markdown) {
           const originalPending = rewritePendingImageRefs(markdown).files
           const remainingPending = new Set(rewritePendingImageRefs(finalMarkdown).files)
           const rewrittenFiles = originalPending.filter((fileName) => !remainingPending.has(fileName))
           if (rewrittenFiles.length > 0) {
-            // 只改写主进程实际改写的引用，避免编辑器与磁盘内容不一致。
             editorRef.current?.rewritePendingImageRefs(new Set(rewrittenFiles))
           }
           if (sourceModeRef.current && sourceMarkdownRef.current === markdown) {
@@ -350,13 +443,30 @@ export function useDocument(): UseDocument {
             setSourceSession({ key: sourceKey, markdown: finalMarkdown })
           }
         }
+        const hadPendingExternal = latest.externalChange !== null
+        apply({
+          type: 'saveSucceeded',
+          id: targetId,
+          filePath,
+          encoding,
+          lineEnding,
+          markdown: finalMarkdown,
+        })
         // 自动保存在写入期间若收到外部修改，不要把用户还没处理的提示横幅关掉；手动保存仍正常清除提示。
-        if (source === 'user' || !hasPendingExternalChange()) updateExternalChange(null)
+        if (source === 'user' || !hadPendingExternal) {
+          apply({ type: 'setExternal', id: targetId, change: null })
+        }
+        if (latest.filePath !== null && !samePath(latest.filePath, filePath)) {
+          void window.hypora.unwatchDocument(latest.filePath).catch((error: unknown) => {
+            console.error('[Hypora] 停止文件监听失败', error)
+          })
+        }
         setNotice(null)
-        dispatch({ type: 'saveSucceeded', filePath, encoding, lineEnding })
         recordRecentDocument(filePath)
-        const clearedUntitledId = current.filePath === null ? recoveryUntitledIdRef.current : null
-        if (clearedUntitledId !== null) recoveryUntitledIdRef.current = null
+        const clearedUntitledId = latest.filePath === null ? latest.untitledRecoveryId : null
+        if (clearedUntitledId !== null) {
+          apply({ type: 'setUntitledRecoveryId', id: targetId, untitledRecoveryId: null })
+        }
         void window.hypora
           .deleteRecovery({ kind: 'file', filePath })
           .catch((error: unknown) => console.error('[Hypora] 清理恢复副本失败', error))
@@ -368,94 +478,134 @@ export function useDocument(): UseDocument {
         setRecoveries((list) =>
           list.filter(
             (item) =>
-              !(
-                item.kind === 'file' &&
-                item.filePath !== null &&
-                item.filePath.toLowerCase() === filePath.toLowerCase()
-              ) && item.id !== clearedUntitledId,
+              !(item.kind === 'file' && item.filePath !== null && samePath(item.filePath, filePath)) &&
+              item.id !== clearedUntitledId,
           ),
         )
-        if ((readCurrentMarkdown() ?? '') !== finalMarkdown) {
-          // 写入期间内容又变了，文件里不是最新内容，仍保持未保存标记。
-          newerEdits = true
-          dispatch({ type: 'edited' })
+        const activeAfter = activeTabOf(stateRef.current)
+        if (activeAfter !== null && activeAfter.id !== targetId) {
+          // 后台保存可能让主进程把图片目录切到该文件；恢复为当前标签的目录。
+          void window.hypora.activateDocument(activeAfter.filePath).catch((error: unknown) => {
+            console.error('[Hypora] 恢复当前文档目录失败', error)
+          })
+        }
+        if (isActiveNow) {
+          const afterMarkdown = readCurrentMarkdown() ?? ''
+          if (afterMarkdown !== finalMarkdown) {
+            // 写入期间内容又变了，文件里不是最新内容，仍保持未保存标记。
+            newerEdits = true
+            apply({ type: 'edit' })
+            apply({ type: 'snapshot', id: targetId, markdown: afterMarkdown, scrollTop: latest.scrollTop })
+          }
         }
         return newerEdits ? 'saved-dirty' : 'saved'
       } catch (error) {
-        if (docSessionRef.current !== session) return 'stale'
-        dispatch({ type: 'saveFailed', message: errorMessage(error) })
+        if (tabOf(targetId) === null) return 'stale'
+        apply({ type: 'saveFailed', id: targetId, message: errorMessage(error) })
         return 'failed'
       } finally {
         savingRef.current = false
-        if (saved && newerEdits) {
-          // 保存进行中再次变脏时，保存结束后再排一次自动保存。
-          scheduleAutosave()
-        } else if (saved) {
-          clearAutosaveTimer()
+        if (saved) {
+          const activeAfter = activeTabOf(stateRef.current)
+          if (activeAfter !== null && activeAfter.id === targetId) {
+            if (newerEdits) scheduleAutosave()
+            else clearAutosaveTimer()
+          }
         }
         const waiters = savingWaitersRef.current.splice(0)
         for (const resolve of waiters) resolve()
       }
     },
-    [clearAutosaveTimer, hasPendingExternalChange, readCurrentMarkdown, recordRecentDocument, scheduleAutosave, updateExternalChange],
+    [apply, clearAutosaveTimer, readCurrentMarkdown, recordRecentDocument, scheduleAutosave, showNotice, tabOf],
   )
 
   const autosave = useCallback((): Promise<void> => {
-    const current = stateRef.current
     if (!settingsRef.current.autoSave) return Promise.resolve()
+    const active = activeTabOf(stateRef.current)
     // 未命名文档不能自动保存：没有文件路径，需要用户选择保存位置。
-    if (current.kind !== 'doc' || current.filePath === null || !current.dirty) return Promise.resolve()
-    if (hasPendingExternalChange()) return Promise.resolve()
+    if (active === null || active.filePath === null || !active.dirty) return Promise.resolve()
+    if (active.externalChange !== null) return Promise.resolve()
     if (savingRef.current) return Promise.resolve()
-    return performSave(false, 'auto').then(() => undefined)
-  }, [hasPendingExternalChange, performSave])
+    return performSave(active.id, false, 'auto').then(() => undefined)
+  }, [performSave])
   autosaveFnRef.current = autosave
 
-  const save = useCallback((): Promise<void> => performSave(false).then(() => undefined), [performSave])
-  const saveAs = useCallback((): Promise<void> => performSave(true).then(() => undefined), [performSave])
+  const save = useCallback((): Promise<void> => {
+    const active = activeTabOf(stateRef.current)
+    if (active === null) return Promise.resolve()
+    return performSave(active.id, false).then(() => undefined)
+  }, [performSave])
+
+  const saveAs = useCallback((): Promise<void> => {
+    const active = activeTabOf(stateRef.current)
+    if (active === null) return Promise.resolve()
+    return performSave(active.id, true).then(() => undefined)
+  }, [performSave])
+
+  // 切换标签/新建之前：快照当前标签；自动保存开启时先尝试保存，失败只记录在标签上，仍然继续切换。
+  const leaveActiveTab = useCallback(async (): Promise<void> => {
+    snapshotActive()
+    const active = activeTabOf(stateRef.current)
+    if (active === null) return
+    const targetId = active.id
+    while (true) {
+      const tab = tabOf(targetId)
+      if (tab === null) return
+      if (!settingsRef.current.autoSave) return
+      if (tab.filePath === null || tab.externalChange !== null || !tab.dirty) return
+      if (savingRef.current) {
+        await waitForSave()
+        continue
+      }
+      const outcome = await performSave(targetId, false, 'auto')
+      if (outcome === 'saved-dirty' || outcome === 'busy') continue
+      return
+    }
+  }, [performSave, snapshotActive, tabOf, waitForSave])
 
   // MarkdownEditor 的 onChange 有防抖；输入时同步标记未保存并重置自动保存定时器，保证紧接着的 Ctrl+S 能保存刚输入的内容。
   const markEdited = useCallback((): void => {
-    const current = stateRef.current
-    if (current.kind !== 'doc') return
-    if (!current.dirty) dispatch({ type: 'edited' })
+    const active = activeTabOf(stateRef.current)
+    if (active === null) return
+    if (!active.dirty) apply({ type: 'edit' })
     scheduleAutosave()
-  }, [scheduleAutosave])
+  }, [apply, scheduleAutosave])
 
   // 防抖后的变更通知：保存成功后迟到的通知不应把刚保存的文档重新标记为未保存。
   const onEditorChange = useCallback((): void => {
-    const current = stateRef.current
-    if (current.kind !== 'doc') return
+    const active = activeTabOf(stateRef.current)
+    if (active === null) return
     const markdown = editorRef.current?.getMarkdown() ?? ''
     setHeadings(extractHeadings(markdown))
-    if (markdown === savedMarkdownRef.current) return
-    if (!current.dirty) dispatch({ type: 'edited' })
+    if (markdown === active.savedMarkdown) return
+    if (!active.dirty) apply({ type: 'edit' })
     scheduleAutosave()
-  }, [scheduleAutosave])
+  }, [apply, scheduleAutosave])
 
   const onSourceChange = useCallback(
     (markdown: string): void => {
       sourceMarkdownRef.current = markdown
-      const current = stateRef.current
-      if (current.kind !== 'doc') return
+      const active = activeTabOf(stateRef.current)
+      if (active === null) return
       setHeadings(extractHeadings(markdown))
-      if (markdown === savedMarkdownRef.current) return
-      if (!current.dirty) dispatch({ type: 'edited' })
+      if (markdown === active.savedMarkdown) return
+      if (!active.dirty) apply({ type: 'edit' })
       scheduleAutosave()
     },
-    [scheduleAutosave],
+    [apply, scheduleAutosave],
   )
 
   const toggleSourceMode = useCallback((): void => {
-    if (stateRef.current.kind !== 'doc') return
+    const active = activeTabOf(stateRef.current)
+    if (active === null) return
     if (sourceModeRef.current) {
       const markdown = sourceMarkdownRef.current
       sourceModeRef.current = false
       setSourceMode(false)
-      mountContent(markdown)
+      remountTab(active.id, markdown)
       return
     }
-    const markdown = editorRef.current !== null ? editorRef.current.getMarkdown() : editorSessionRef.current.markdown
+    const markdown = editorRef.current !== null ? editorRef.current.getMarkdown() : active.markdown
     sourceMarkdownRef.current = markdown
     const sourceKey = nextSourceKeyRef.current
     nextSourceKeyRef.current += 1
@@ -464,7 +614,7 @@ export function useDocument(): UseDocument {
     setSourceMode(true)
     setHeadings(extractHeadings(markdown))
     setTableDialogOpen(false)
-  }, [mountContent])
+  }, [remountTab])
 
   const toggleSidebar = useCallback((): void => {
     void ensureSettingsLoaded()
@@ -483,45 +633,67 @@ export function useDocument(): UseDocument {
       })
   }, [ensureSettingsLoaded])
 
-  const prepareToLeaveDocument = useCallback((): Promise<boolean> => {
-    const first = stateRef.current
-    if (first.kind !== 'doc' || !shouldConfirmClose(first)) return Promise.resolve(true)
-    return (async () => {
-      while (true) {
-        const current = stateRef.current
-        if (current.kind !== 'doc' || !shouldConfirmClose(current)) return true
-        if (!settingsRef.current.autoSave || current.filePath === null || hasPendingExternalChange()) {
-          // 自动保存关闭、未命名文档或待处理外部修改：沿用“有未保存修改先询问”的对话框，不冲刷覆盖外部内容。
-          clearAutosaveTimer()
-          return window.confirm(DISCARD_CONFIRM_MESSAGE)
-        }
-        // 自动保存开启且文档已落盘：切换/关闭前立即冲刷待保存内容，保存失败则留在当前文档。
-        clearAutosaveTimer()
-        if (savingRef.current) {
-          await new Promise<void>((resolve) => {
-            savingWaitersRef.current.push(resolve)
-          })
-          // 等待中的保存若已写入最新内容，直接继续切换；否则再冲刷一次最新内容。
-          if (stateRef.current.kind === 'doc' && stateRef.current.filePath !== null) {
-            if ((readCurrentMarkdown() ?? '') === savedMarkdownRef.current) return true
-          }
-          continue
-        }
-        const outcome = await performSave(false, 'auto')
-        if (outcome === 'saved-dirty') continue
-        return outcome === 'saved' || outcome === 'clean'
-      }
-    })()
-  }, [clearAutosaveTimer, hasPendingExternalChange, performSave, readCurrentMarkdown])
+  const switchToTab = useCallback(
+    async (id: string): Promise<void> => {
+      const current = stateRef.current
+      if (current.kind === 'empty') return
+      if (!current.tabs.some((tab) => tab.id === id)) return
+      if (current.activeId === id) return
+      const requestId = ++openRequestRef.current
+      await leaveActiveTab()
+      if (requestId !== openRequestRef.current) return
+      const target = tabOf(id)
+      if (target === null) return
+      apply({ type: 'activate', id })
+      const active = tabOf(id)
+      if (active === null) return
+      remountTab(active.id, active.markdown)
+      setTableDialogOpen(false)
+      setOpenError(null)
+      setNotice(null)
+      void window.hypora.activateDocument(active.filePath).catch((error: unknown) => {
+        console.error('[Hypora] 切换当前文档目录失败', error)
+      })
+    },
+    [apply, leaveActiveTab, remountTab, tabOf],
+  )
+
+  const activateTab = useCallback(
+    (id: string): void => {
+      void switchToTab(id)
+    },
+    [switchToTab],
+  )
+
+  const nextTab = useCallback((): void => {
+    const current = stateRef.current
+    if (current.kind === 'empty' || current.tabs.length < 2) return
+    const index = current.tabs.findIndex((tab) => tab.id === current.activeId)
+    if (index < 0) return
+    const next = current.tabs[(index + 1) % current.tabs.length]
+    activateTab(next.id)
+  }, [activateTab])
+
+  const prevTab = useCallback((): void => {
+    const current = stateRef.current
+    if (current.kind === 'empty' || current.tabs.length < 2) return
+    const index = current.tabs.findIndex((tab) => tab.id === current.activeId)
+    if (index < 0) return
+    const prev = current.tabs[(index - 1 + current.tabs.length) % current.tabs.length]
+    activateTab(prev.id)
+  }, [activateTab])
 
   const openPath = useCallback(
     (filePath: string): void => {
-      // 切换文档前先确认或冲刷，避免静默丢失未保存的修改；取消/失败时不读取新文件、当前文档保持不变。
+      const existing = tabForPath(stateRef.current, filePath)
+      if (existing !== null) {
+        activateTab(existing.id)
+        return
+      }
+      const requestId = ++openRequestRef.current
       void (async () => {
-        if (!(await prepareToLeaveDocument())) return
-        clearRecoveryForState(stateRef.current)
-        recoveryUntitledIdRef.current = null
-        const requestId = ++openRequestRef.current
+        await leaveActiveTab()
+        if (requestId !== openRequestRef.current) return
         try {
           const result = await window.hypora.readDocument(filePath)
           if (requestId !== openRequestRef.current) return
@@ -529,53 +701,240 @@ export function useDocument(): UseDocument {
             setOpenError(openErrorMessage(result.code, result.message))
             return
           }
+          const already = tabForPath(stateRef.current, filePath)
+          if (already !== null) {
+            activateTab(already.id)
+            return
+          }
           clearAutosaveTimer()
-          docSessionRef.current += 1
-          savedMarkdownRef.current = result.content
-          diskBaselineRef.current = result.content
           setOpenError(null)
           setNotice(null)
-          updateExternalChange(null)
-          mountContent(result.content)
-          dispatch({
-            type: 'loaded',
+          setTableDialogOpen(false)
+          const tab = buildTab({
             filePath,
+            markdown: result.content,
+            savedMarkdown: result.content,
+            diskBaseline: result.content,
             encoding: result.encoding,
             lineEnding: result.lineEnding,
+            dirty: false,
           })
+          apply({ type: 'open', tab })
+          mountTab(tab.markdown, tab.editorKey)
           recordRecentDocument(filePath)
+          void window.hypora.activateDocument(filePath).catch((error: unknown) => {
+            console.error('[Hypora] 切换当前文档目录失败', error)
+          })
         } catch (error) {
           if (requestId !== openRequestRef.current) return
           setOpenError(`无法打开文件：${errorMessage(error)}`)
         }
       })()
     },
-    [clearAutosaveTimer, clearRecoveryForState, mountContent, prepareToLeaveDocument, recordRecentDocument, updateExternalChange],
+    [activateTab, apply, buildTab, clearAutosaveTimer, leaveActiveTab, mountTab, recordRecentDocument],
+  )
+
+  const openInCurrentTab = useCallback(
+    (filePath: string): void => {
+      const existing = tabForPath(stateRef.current, filePath)
+      if (existing !== null) {
+        activateTab(existing.id)
+        return
+      }
+      const requestId = ++openRequestRef.current
+      void (async () => {
+        const current = activeTabOf(stateRef.current)
+        if (current === null) {
+          // 没有当前标签时等同普通打开；openPath 会分配新的请求编号。
+          openPath(filePath)
+          return
+        }
+        snapshotActive()
+        const targetId = current.id
+        while (true) {
+          const tab = tabOf(targetId)
+          if (tab === null) return
+          if (requestId !== openRequestRef.current) return
+          if (settingsRef.current.autoSave && tab.filePath !== null && tab.externalChange === null) {
+            if (!tab.dirty) break
+            if (savingRef.current) {
+              await waitForSave()
+              continue
+            }
+            const outcome = await performSave(targetId, false, 'auto')
+            if (outcome === 'saved' || outcome === 'saved-dirty' || outcome === 'busy') continue
+            if (outcome === 'clean') break
+            return
+          }
+          if (tab.dirty && !window.confirm(DISCARD_CONFIRM_MESSAGE)) return
+          break
+        }
+        if (requestId !== openRequestRef.current) return
+        let result: Awaited<ReturnType<typeof window.hypora.readDocument>>
+        try {
+          result = await window.hypora.readDocument(filePath)
+        } catch (error) {
+          if (requestId !== openRequestRef.current) return
+          setOpenError(`无法打开文件：${errorMessage(error)}`)
+          return
+        }
+        if (requestId !== openRequestRef.current) return
+        if (!result.ok) {
+          setOpenError(openErrorMessage(result.code, result.message))
+          return
+        }
+        const already = tabForPath(stateRef.current, filePath)
+        if (already !== null) {
+          activateTab(already.id)
+          return
+        }
+        const old = tabOf(targetId)
+        if (old !== null) {
+          if (activeTabOf(stateRef.current)?.id === old.id) clearAutosaveTimer()
+          if (old.filePath !== null) {
+            void window.hypora.unwatchDocument(old.filePath).catch((error: unknown) => {
+              console.error('[Hypora] 停止文件监听失败', error)
+            })
+          }
+          clearRecoveryForTab(old)
+          apply({ type: 'close', id: old.id })
+        }
+        const tab = buildTab({
+          filePath,
+          markdown: result.content,
+          savedMarkdown: result.content,
+          diskBaseline: result.content,
+          encoding: result.encoding,
+          lineEnding: result.lineEnding,
+          dirty: false,
+        })
+        apply({ type: 'open', tab })
+        mountTab(tab.markdown, tab.editorKey)
+        setOpenError(null)
+        setNotice(null)
+        setTableDialogOpen(false)
+        recordRecentDocument(filePath)
+        void window.hypora.activateDocument(filePath).catch((error: unknown) => {
+          console.error('[Hypora] 切换当前文档目录失败', error)
+        })
+      })()
+    },
+    [
+      activateTab,
+      apply,
+      buildTab,
+      clearAutosaveTimer,
+      clearRecoveryForTab,
+      mountTab,
+      openPath,
+      performSave,
+      recordRecentDocument,
+      snapshotActive,
+      tabOf,
+      waitForSave,
+    ],
   )
 
   const createNew = useCallback((): void => {
-    // 当前文档有未保存修改时先确认（自动保存关闭）或立即保存（开启且已落盘）；取消/失败时内容、标题和状态都保持不变。
+    snapshotActive()
+    const active = activeTabOf(stateRef.current)
+    if (
+      active !== null &&
+      active.filePath === null &&
+      !active.dirty &&
+      active.markdown === '' &&
+      !sourceModeRef.current
+    ) {
+      return
+    }
+    const requestId = ++openRequestRef.current
     void (async () => {
-      if (!(await prepareToLeaveDocument())) return
-      clearRecoveryForState(stateRef.current)
-      recoveryUntitledIdRef.current = null
-      try {
-        await window.hypora.clearCurrentDocument()
-      } catch (error) {
-        console.error('[Hypora] 重置图片保存位置失败', error)
-      }
+      await leaveActiveTab()
+      if (requestId !== openRequestRef.current) return
       clearAutosaveTimer()
-      openRequestRef.current += 1
-      docSessionRef.current += 1
-      savedMarkdownRef.current = ''
-      diskBaselineRef.current = ''
       setOpenError(null)
       setNotice(null)
-      updateExternalChange(null)
-      mountContent('')
-      dispatch({ type: 'create' })
+      setTableDialogOpen(false)
+      const tab = buildTab({
+        filePath: null,
+        markdown: '',
+        savedMarkdown: '',
+        diskBaseline: '',
+        encoding: 'utf8',
+        lineEnding: 'lf',
+        dirty: false,
+      })
+      apply({ type: 'open', tab })
+      mountTab('', tab.editorKey)
+      void window.hypora.activateDocument(null).catch((error: unknown) => {
+        console.error('[Hypora] 重置图片保存位置失败', error)
+      })
     })()
-  }, [clearAutosaveTimer, clearRecoveryForState, mountContent, prepareToLeaveDocument, updateExternalChange])
+  }, [apply, buildTab, clearAutosaveTimer, leaveActiveTab, mountTab, snapshotActive])
+
+  const closeTab = useCallback(
+    (id: string): void => {
+      const initial = tabOf(id)
+      if (initial === null) return
+      const isActiveInitially = activeTabOf(stateRef.current)?.id === id
+      void (async () => {
+        if (isActiveInitially) snapshotActive()
+        let tab = tabOf(id)
+        if (tab === null) return
+        if (settingsRef.current.autoSave && tab.filePath !== null && tab.externalChange === null) {
+          while (true) {
+            tab = tabOf(id)
+            if (tab === null) return
+            if (!tab.dirty) break
+            if (savingRef.current) {
+              await waitForSave()
+              continue
+            }
+            const outcome = await performSave(id, false, 'auto')
+            if (outcome === 'saved' || outcome === 'saved-dirty' || outcome === 'clean' || outcome === 'busy') continue
+            // 保存失败：保留标签并显示错误，不关闭。
+            return
+          }
+        } else if (tab.dirty) {
+          if (!window.confirm(DISCARD_CONFIRM_MESSAGE)) return
+        }
+        const closing = tabOf(id)
+        if (closing === null) return
+        const closingActive = activeTabOf(stateRef.current)?.id === id
+        if (closingActive) clearAutosaveTimer()
+        if (closing.filePath !== null) {
+          void window.hypora.unwatchDocument(closing.filePath).catch((error: unknown) => {
+            console.error('[Hypora] 停止文件监听失败', error)
+          })
+        }
+        clearRecoveryForTab(closing)
+        apply({ type: 'close', id })
+        setTableDialogOpen(false)
+        if (closingActive) {
+          setOpenError(null)
+          const next = activeTabOf(stateRef.current)
+          if (next === null) {
+            setHeadings([])
+            sourceMarkdownRef.current = ''
+            void window.hypora.activateDocument(null).catch((error: unknown) => {
+              console.error('[Hypora] 重置图片保存位置失败', error)
+            })
+          } else {
+            remountTab(next.id, next.markdown)
+            void window.hypora.activateDocument(next.filePath).catch((error: unknown) => {
+              console.error('[Hypora] 切换当前文档目录失败', error)
+            })
+          }
+        }
+      })()
+    },
+    [apply, clearAutosaveTimer, clearRecoveryForTab, performSave, remountTab, snapshotActive, tabOf, waitForSave],
+  )
+
+  const closeDocument = useCallback((): void => {
+    const active = activeTabOf(stateRef.current)
+    if (active !== null) closeTab(active.id)
+  }, [closeTab])
 
   const openDialog = useCallback((): void => {
     void window.hypora
@@ -626,7 +985,7 @@ export function useDocument(): UseDocument {
   )
 
   const applyDiskVersion = useCallback(
-    (change: Extract<ExternalChange, { kind: 'content' }>): void => {
+    (tabId: string, change: Extract<ExternalChange, { kind: 'content' }>): void => {
       clearAutosaveTimer()
       void window.hypora
         .deleteRecovery({ kind: 'file', filePath: change.filePath })
@@ -634,71 +993,40 @@ export function useDocument(): UseDocument {
       setRecoveries((list) =>
         list.filter(
           (item) =>
-            !(
-              item.kind === 'file' &&
-              item.filePath !== null &&
-              item.filePath.toLowerCase() === change.filePath.toLowerCase()
-            ),
+            !(item.kind === 'file' && item.filePath !== null && samePath(item.filePath, change.filePath)),
         ),
       )
-      docSessionRef.current += 1
-      savedMarkdownRef.current = change.content
-      diskBaselineRef.current = change.content
-      setOpenError(null)
-      updateExternalChange(null)
-      mountContent(change.content)
-      dispatch({
-        type: 'loaded',
-        filePath: change.filePath,
+      const key = nextEditorKeyRef.current
+      nextEditorKeyRef.current += 1
+      apply({
+        type: 'replaceContent',
+        id: tabId,
+        markdown: change.content,
         encoding: change.encoding,
         lineEnding: change.lineEnding,
+        dirty: false,
+        editorKey: key,
+        savedMarkdown: change.content,
+        diskBaseline: change.content,
       })
+      mountTab(change.content, key)
+      setOpenError(null)
     },
-    [clearAutosaveTimer, mountContent, updateExternalChange],
+    [apply, clearAutosaveTimer, mountTab],
   )
 
   const loadDiskVersion = useCallback((): void => {
-    const change = externalChange
-    if (change === null || change.kind !== 'content') return
-    const current = stateRef.current
-    if (current.kind !== 'doc' || current.filePath !== change.filePath) return
-    applyDiskVersion(change)
-  }, [applyDiskVersion, externalChange])
+    const active = activeTabOf(stateRef.current)
+    if (active === null || active.externalChange === null || active.externalChange.kind !== 'content') return
+    applyDiskVersion(active.id, active.externalChange)
+  }, [applyDiskVersion])
 
   const keepLocalVersion = useCallback((): void => {
-    const change = externalChange
-    if (change === null || change.kind !== 'content') return
-    const current = stateRef.current
-    if (current.kind !== 'doc' || current.filePath !== change.filePath) return
+    const active = activeTabOf(stateRef.current)
+    if (active === null || active.externalChange === null || active.externalChange.kind !== 'content') return
     // 记住这份外部内容作为基线：同样的内容不再提示，之后的变化仍会提示。
-    diskBaselineRef.current = change.content
-    updateExternalChange(null)
-  }, [externalChange, updateExternalChange])
-
-  const closeDocument = useCallback((): void => {
-    void (async () => {
-      const current = stateRef.current
-      if (current.kind !== 'doc') return
-      if (!(await prepareToLeaveDocument())) return
-      clearRecoveryForState(stateRef.current)
-      recoveryUntitledIdRef.current = null
-      try {
-        await window.hypora.clearCurrentDocument()
-      } catch (error) {
-        console.error('[Hypora] 重置图片保存位置失败', error)
-      }
-      clearAutosaveTimer()
-      openRequestRef.current += 1
-      docSessionRef.current += 1
-      savedMarkdownRef.current = ''
-      diskBaselineRef.current = ''
-      setOpenError(null)
-      setNotice(null)
-      updateExternalChange(null)
-      setHeadings([])
-      dispatch({ type: 'closed' })
-    })()
-  }, [clearAutosaveTimer, clearRecoveryForState, prepareToLeaveDocument, updateExternalChange])
+    apply({ type: 'keepLocal', id: active.id, diskBaseline: active.externalChange.content })
+  }, [apply])
 
   const discardRecovery = useCallback(async (entry: RecoveryEntry): Promise<void> => {
     await window.hypora.discardRecovery(entry.id).catch((error: unknown) => {
@@ -709,9 +1037,6 @@ export function useDocument(): UseDocument {
 
   const restoreRecovery = useCallback(
     async (entry: RecoveryEntry): Promise<void> => {
-      if (!(await prepareToLeaveDocument())) return
-      clearRecoveryForState(stateRef.current)
-      recoveryUntitledIdRef.current = null
       const content = await window.hypora.readRecovery(entry.id).catch((error: unknown) => {
         console.error('[Hypora] 读取恢复副本失败', error)
         return null
@@ -720,23 +1045,17 @@ export function useDocument(): UseDocument {
         setRecoveries((list) => list.filter((item) => item.id !== entry.id))
         return
       }
-      clearAutosaveTimer()
-      openRequestRef.current += 1
-      docSessionRef.current += 1
-      setOpenError(null)
-      setNotice(null)
-      updateExternalChange(null)
-      try {
-        await window.hypora.clearCurrentDocument()
-      } catch (error) {
-        console.error('[Hypora] 重置图片保存位置失败', error)
-      }
-      if (entry.kind === 'file' && entry.filePath !== null) {
+      const entryFilePath = entry.kind === 'file' ? entry.filePath : null
+      const existing = entryFilePath !== null ? tabForPath(stateRef.current, entryFilePath) : null
+      if (existing !== null && entryFilePath !== null) {
+        await switchToTab(existing.id)
+        const tab = tabOf(existing.id)
+        if (tab === null) return
         let diskContent: string | null = null
         let encoding = entry.encoding
         let lineEnding = entry.lineEnding
         try {
-          const disk = await window.hypora.readDocument(entry.filePath)
+          const disk = await window.hypora.readDocument(entryFilePath)
           if (disk.ok) {
             diskContent = disk.content
             encoding = disk.encoding
@@ -745,21 +1064,83 @@ export function useDocument(): UseDocument {
         } catch (error) {
           console.error('[Hypora] 读取磁盘文件失败', error)
         }
-        savedMarkdownRef.current = diskContent ?? ''
-        diskBaselineRef.current = diskContent ?? ''
-        mountContent(content.markdown)
-        dispatch({ type: 'recovered', filePath: entry.filePath, encoding, lineEnding })
-        recordRecentDocument(entry.filePath)
+        const key = nextEditorKeyRef.current
+        nextEditorKeyRef.current += 1
+        apply({
+          type: 'replaceContent',
+          id: tab.id,
+          markdown: content.markdown,
+          encoding,
+          lineEnding,
+          dirty: true,
+          editorKey: key,
+          savedMarkdown: diskContent ?? '',
+          diskBaseline: diskContent ?? '',
+        })
+        mountTab(content.markdown, key)
+        setOpenError(null)
+        setNotice(null)
+        setTableDialogOpen(false)
+        recordRecentDocument(entryFilePath)
+        setRecoveries((list) => list.filter((item) => item.id !== entry.id))
+        return
+      }
+      const requestId = ++openRequestRef.current
+      await leaveActiveTab()
+      if (requestId !== openRequestRef.current) return
+      setOpenError(null)
+      setNotice(null)
+      setTableDialogOpen(false)
+      if (entryFilePath !== null) {
+        let diskContent: string | null = null
+        let encoding = entry.encoding
+        let lineEnding = entry.lineEnding
+        try {
+          const disk = await window.hypora.readDocument(entryFilePath)
+          if (disk.ok) {
+            diskContent = disk.content
+            encoding = disk.encoding
+            lineEnding = disk.lineEnding
+          }
+        } catch (error) {
+          console.error('[Hypora] 读取磁盘文件失败', error)
+        }
+        if (requestId !== openRequestRef.current) return
+        const tab = buildTab({
+          filePath: entryFilePath,
+          markdown: content.markdown,
+          savedMarkdown: diskContent ?? '',
+          diskBaseline: diskContent ?? '',
+          encoding,
+          lineEnding,
+          dirty: true,
+        })
+        apply({ type: 'open', tab })
+        mountTab(tab.markdown, tab.editorKey)
+        recordRecentDocument(entryFilePath)
+        void window.hypora.activateDocument(entryFilePath).catch((error: unknown) => {
+          console.error('[Hypora] 切换当前文档目录失败', error)
+        })
       } else {
-        recoveryUntitledIdRef.current = entry.id
-        savedMarkdownRef.current = ''
-        diskBaselineRef.current = ''
-        mountContent(content.markdown)
-        dispatch({ type: 'recovered', filePath: null, encoding: entry.encoding, lineEnding: entry.lineEnding })
+        const tab = buildTab({
+          filePath: null,
+          markdown: content.markdown,
+          savedMarkdown: '',
+          diskBaseline: '',
+          encoding: entry.encoding,
+          lineEnding: entry.lineEnding,
+          dirty: true,
+          untitledRecoveryId: entry.id,
+        })
+        apply({ type: 'open', tab })
+        mountTab(tab.markdown, tab.editorKey)
+        void window.hypora.activateDocument(null).catch((error: unknown) => {
+          console.error('[Hypora] 重置图片保存位置失败', error)
+        })
       }
       setRecoveries((list) => list.filter((item) => item.id !== entry.id))
     },
-    [clearAutosaveTimer, clearRecoveryForState, mountContent, prepareToLeaveDocument, recordRecentDocument, updateExternalChange],
+    [apply, buildTab, leaveActiveTab, mountTab, recordRecentDocument, switchToTab, tabOf],
   )
 
   const toggleAutoSave = useCallback((): void => {
@@ -822,15 +1203,14 @@ export function useDocument(): UseDocument {
 
   const exportDocument = useCallback(
     async (format: ExportFormat): Promise<void> => {
-      const current = stateRef.current
-      if (current.kind !== 'doc') return
-      const markdown = readCurrentMarkdown() ?? ''
-      const filePath = current.filePath
+      const active = activeTabOf(stateRef.current)
+      if (active === null) return
+      const markdown = readCurrentMarkdown() ?? active.markdown
+      const filePath = active.filePath
       const name = filePath ? (filePath.split(/[\\/]/).pop() ?? '') : ''
       const title = filePath ? name.replace(/\.md$/i, '') : '未命名'
       const defaultName = `${title}.${format}`
-      const directory =
-        filePath && /[\\/]/.test(filePath) ? filePath.replace(/[\\/][^\\/]*$/, '') : undefined
+      const directory = filePath && /[\\/]/.test(filePath) ? filePath.replace(/[\\/][^\\/]*$/, '') : undefined
       try {
         const { buildExportDocument } = await import('./export/buildExportDocument')
         const html = await buildExportDocument({
@@ -868,7 +1248,7 @@ export function useDocument(): UseDocument {
       else if (action === 'save') void save()
       else if (action === 'toggleAutoSave') toggleAutoSave()
       else if (action === 'insertTable') {
-        if (stateRef.current.kind === 'doc' && !sourceModeRef.current) setTableDialogOpen(true)
+        if (activeTabOf(stateRef.current) !== null && !sourceModeRef.current) setTableDialogOpen(true)
       } else if (action === 'themeLight') changeTheme('light')
       else if (action === 'themeDark') changeTheme('dark')
       else if (action === 'themeSystem') changeTheme('system')
@@ -919,7 +1299,7 @@ export function useDocument(): UseDocument {
   }, [writeRecoverySnapshot])
 
   useEffect(() => {
-    const title = documentTitle(state)
+    const title = tabsTitle(state)
     if (document.title !== title) document.title = title
   }, [state])
 
@@ -935,25 +1315,42 @@ export function useDocument(): UseDocument {
 
   useEffect(() => {
     return window.hypora.onExternalChanged((change) => {
-      const current = stateRef.current
-      if (current.kind !== 'doc' || current.filePath === null || current.filePath !== change.filePath) return
+      const state = stateRef.current
+      const tab = tabForPath(state, change.filePath)
+      if (tab === null) return
+      const active = activeTabOf(state)
+      const isActive = active !== null && active.id === tab.id
       if (change.kind === 'deleted') {
-        clearAutosaveTimer()
-        updateExternalChange({ kind: 'deleted', filePath: change.filePath })
+        if (isActive) clearAutosaveTimer()
+        apply({ type: 'setExternal', id: tab.id, change: { kind: 'deleted', filePath: change.filePath } })
         return
       }
-      if (change.content === savedMarkdownRef.current || change.content === diskBaselineRef.current) return
-      if (!current.dirty) {
-        applyDiskVersion(change)
-        showNotice(EXTERNAL_RELOAD_NOTICE)
+      if (change.content === tab.savedMarkdown || change.content === tab.diskBaseline) return
+      if (!tab.dirty) {
+        if (isActive) {
+          applyDiskVersion(tab.id, change)
+          showNotice(EXTERNAL_RELOAD_NOTICE)
+        } else {
+          apply({
+            type: 'replaceContent',
+            id: tab.id,
+            markdown: change.content,
+            encoding: change.encoding,
+            lineEnding: change.lineEnding,
+            dirty: false,
+            editorKey: tab.editorKey,
+            savedMarkdown: change.content,
+            diskBaseline: change.content,
+          })
+        }
         return
       }
-      clearAutosaveTimer()
-      const previous = externalChangeRef.current
+      if (isActive) clearAutosaveTimer()
+      const previous = tab.externalChange
       if (previous !== null && previous.kind === 'content' && previous.content === change.content) return
-      updateExternalChange(change)
+      apply({ type: 'setExternal', id: tab.id, change })
     })
-  }, [applyDiskVersion, clearAutosaveTimer, showNotice, updateExternalChange])
+  }, [apply, applyDiskVersion, clearAutosaveTimer, showNotice])
 
   useEffect(() => {
     return () => {
@@ -972,7 +1369,7 @@ export function useDocument(): UseDocument {
 
   useEffect(() => {
     const handleBeforeUnload = (event: BeforeUnloadEvent): void => {
-      if (!shouldConfirmClose(stateRef.current)) return
+      if (!anyDirty(stateRef.current)) return
       // 由主进程监听 will-prevent-unload 弹出原生确认框；这里只阻止卸载。
       event.preventDefault()
       event.returnValue = ''
@@ -985,7 +1382,8 @@ export function useDocument(): UseDocument {
   }, [])
 
   return {
-    state,
+    tabs: state.kind === 'tabs' ? state.tabs : [],
+    activeTab,
     editorRef,
     openError,
     recentDocuments,
@@ -1007,10 +1405,15 @@ export function useDocument(): UseDocument {
     headings,
     editorSession,
     notice,
-    externalChange,
+    externalChange: activeTab?.externalChange ?? null,
     openPath,
     openDialog,
+    openInCurrentTab,
     createNew,
+    activateTab,
+    closeTab,
+    nextTab,
+    prevTab,
     save,
     saveAs,
     loadDiskVersion,

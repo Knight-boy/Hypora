@@ -40,7 +40,8 @@ export type TabsAction =
     }
   | { type: 'keepLocal'; id: string; diskBaseline: string }
   | { type: 'setExternal'; id: string; change: ExternalChange | null }
-  | { type: 'setUntitledRecoveryId'; id: string; untitledRecoveryId: string }
+  | { type: 'setUntitledRecoveryId'; id: string; untitledRecoveryId: string | null }
+  | { type: 'setEditorKey'; id: string; editorKey: number }
   | { type: 'setSaveError'; id: string; message: string | null }
 
 function hasTab(state: TabsState, id: string): state is { kind: 'tabs'; tabs: Tab[]; activeId: string } {
@@ -97,7 +98,6 @@ export function tabsReducer(state: TabsState, action: TabsAction): TabsState {
         markdown: action.markdown,
         savedMarkdown: action.markdown,
         diskBaseline: action.markdown,
-        externalChange: null,
       }))
     case 'saveFailed':
       return updateTab(state, action.id, (tab) => ({ ...tab, saveError: action.message }))
@@ -133,6 +133,8 @@ export function tabsReducer(state: TabsState, action: TabsAction): TabsState {
         ...tab,
         untitledRecoveryId: action.untitledRecoveryId,
       }))
+    case 'setEditorKey':
+      return updateTab(state, action.id, (tab) => ({ ...tab, editorKey: action.editorKey }))
     case 'setSaveError':
       return updateTab(state, action.id, (tab) => ({ ...tab, saveError: action.message }))
   }
