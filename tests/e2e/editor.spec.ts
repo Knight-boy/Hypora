@@ -1,5 +1,7 @@
+import { readFileSync, writeFileSync } from 'node:fs'
+import * as path from 'node:path'
 import { expect, test } from '@playwright/test'
-import { copyFixture, launchApp } from './helpers'
+import { copyFixture, launchApp, tmpDir } from './helpers'
 
 test('输入 Markdown 语法后立即渲染', async () => {
   const app = await launchApp()
@@ -226,6 +228,36 @@ test('粘贴 Markdown 文本时按格式渲染，不把 ** 等标记转义为普
   expect(mixed).toContain('$c$')
   expect(mixed).toContain('**另一处加粗**')
   expect(mixed).not.toContain('\\*\\*')
+  await app.close()
+})
+
+test('多个加粗片段紧邻中文和圆括号时不转义并保持原样保存', async () => {
+  const paragraph =
+    '**Javascript(ECMAScript)**是一个不断发展的标准，由多个平台上的许多供应商共同实现，**ES6(ECMAScript 2015)**是一个大型的版本，花了足足六年的时间才完成。**ES9(ECMAScript 2018)**是目前最新的版本。'
+  const file = path.join(tmpDir(), 'bold-parens.md')
+  writeFileSync(file, `# 标题\n\n${paragraph}\n\n末尾段落。\n`, 'utf8')
+  const app = await launchApp(file)
+  const page = await app.firstWindow()
+  const editor = page.locator('#app .ProseMirror')
+  await expect(editor.locator('p').first().locator('strong')).toHaveText([
+    'Javascript(ECMAScript)',
+    'ES6(ECMAScript 2015)',
+    'ES9(ECMAScript 2018)',
+  ])
+  const markdown = await page.evaluate(() => (window as any).__editor.getMarkdown() as string)
+  expect(markdown).toContain(paragraph)
+  expect(markdown).not.toContain('\\*\\*')
+  expect(markdown).not.toContain('&#x')
+
+  await editor.click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.type('改动')
+  await page.keyboard.press('Control+S')
+  await expect.poll(() => readFileSync(file, 'utf8')).toContain('改动')
+  const saved = readFileSync(file, 'utf8')
+  expect(saved).toContain(paragraph)
+  expect(saved).not.toContain('\\*\\*')
+  expect(saved).not.toContain('&#x')
   await app.close()
 })
 
