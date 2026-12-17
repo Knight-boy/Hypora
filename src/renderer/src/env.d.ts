@@ -16,6 +16,7 @@ import type {
   RecoveryDeletePayload,
   RecoveryEntry,
   RecoveryWritePayload,
+  RevealResult,
   TextEncoding,
   VaultListing,
   WriteDocumentResult,
@@ -35,6 +36,7 @@ declare global {
       clearCurrentDocument(): Promise<void>
       unwatchDocument(filePath: string): Promise<void>
       activateDocument(filePath: string | null): Promise<void>
+      revealDocument(filePath: string): Promise<RevealResult>
       saveImage(data: ArrayBuffer, extension: string): Promise<ImageSaveResult>
       importImage(filePath: string): Promise<ImageSaveResult>
       getPathForFile(file: File): string

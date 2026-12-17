@@ -20,6 +20,37 @@ test('打开文件夹后显示文件树，点击文件打开', async () => {
   await app.close()
 })
 
+test('状态栏只显示文件名，可从当前文件或文件树跳转到所在文件夹', async () => {
+  const dir = await copyFixtureDir('vault')
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await app.evaluate(({ dialog, shell }, d) => {
+    ;(globalThis as any).__revealed = []
+    shell.showItemInFolder = (filePath) => {
+      ;(globalThis as any).__revealed.push(filePath)
+    }
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [d] })
+  }, dir)
+  await page.keyboard.press('Control+Shift+O')
+  await page.getByText('笔记一.md').click()
+  await expect(page).toHaveTitle('笔记一 - Hypora')
+  await expect(page.locator('.status-file')).toHaveText('笔记一.md')
+  await expect(page.locator('.status-file')).not.toContainText(dir)
+
+  await page.locator('.status-bar').getByRole('button', { name: '在文件夹中显示' }).click()
+  await expect
+    .poll(() => app.evaluate(() => ((globalThis as any).__revealed as string[]).slice()))
+    .toEqual([path.join(dir, '笔记一.md')])
+
+  await page.getByText('子目录').click()
+  await page.locator('.vault-file', { hasText: '笔记二.md' }).click({ button: 'right' })
+  await page.locator('.vault-menu').getByRole('menuitem', { name: '在文件夹中显示' }).click()
+  await expect
+    .poll(() => app.evaluate(() => ((globalThis as any).__revealed as string[]).slice()))
+    .toEqual([path.join(dir, '笔记一.md'), path.join(dir, '子目录', '笔记二.md')])
+  await app.close()
+})
+
 test('外部新建文件后文件树自动刷新', async () => {
   const dir = await copyFixtureDir('vault')
   const app = await launchApp()

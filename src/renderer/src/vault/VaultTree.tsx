@@ -8,6 +8,7 @@ export type VaultTreeProps = {
   currentPath: string | null
   onOpen: (filePath: string) => void
   onOpenInCurrent: (filePath: string) => void
+  onReveal: (filePath: string) => void
 }
 
 type VaultNodeProps = {
@@ -90,7 +91,13 @@ type ContextMenuState = {
   y: number
 }
 
-export function VaultTree({ tree, currentPath, onOpen, onOpenInCurrent }: VaultTreeProps): React.JSX.Element {
+export function VaultTree({
+  tree,
+  currentPath,
+  onOpen,
+  onOpenInCurrent,
+  onReveal,
+}: VaultTreeProps): React.JSX.Element {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
   const [menu, setMenu] = useState<ContextMenuState | null>(null)
 
@@ -169,6 +176,18 @@ export function VaultTree({ tree, currentPath, onOpen, onOpenInCurrent }: VaultT
             }}
           >
             在新标签页打开
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="vault-menu-item"
+            onClick={() => {
+              const filePath = menu.filePath
+              setMenu(null)
+              onReveal(filePath)
+            }}
+          >
+            在文件夹中显示
           </button>
         </div>
       )}

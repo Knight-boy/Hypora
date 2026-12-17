@@ -1,6 +1,14 @@
-import { BrowserWindow, ipcMain } from 'electron'
+import { BrowserWindow, ipcMain, shell } from 'electron'
+import { access } from 'node:fs/promises'
+import { isAbsolute, resolve } from 'node:path'
 import { IPC } from '../shared/ipc'
-import type { LineEnding, ReadDocumentResult, TextEncoding, WriteDocumentResult } from '../shared/ipc'
+import type {
+  LineEnding,
+  ReadDocumentResult,
+  RevealResult,
+  TextEncoding,
+  WriteDocumentResult,
+} from '../shared/ipc'
 import { prepareImagesForDocumentWrite, noteDocumentRoot, setActiveDocument } from './images'
 import { readDocumentFile, writeDocumentFile } from './lib/documentFile'
 import { createDocumentWatchers } from './lib/externalChange'
@@ -68,5 +76,19 @@ export function registerDocumentIpc(): void {
       return
     }
     if (typeof filePath === 'string' && filePath.length > 0) setActiveDocument(filePath)
+  })
+
+  ipcMain.handle(IPC.revealDocument, async (_event, filePath: unknown): Promise<RevealResult> => {
+    if (typeof filePath !== 'string' || filePath.length === 0 || !isAbsolute(filePath)) {
+      return { ok: false, message: '无效的文件路径' }
+    }
+    const resolved = resolve(filePath)
+    try {
+      await access(resolved)
+    } catch {
+      return { ok: false, message: '文件不存在' }
+    }
+    shell.showItemInFolder(resolved)
+    return { ok: true }
   })
 }

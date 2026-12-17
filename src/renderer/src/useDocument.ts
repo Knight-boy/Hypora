@@ -57,6 +57,7 @@ export type UseDocument = {
   notice: string | null
   externalChange: ExternalChange | null
   openPath: (filePath: string) => void
+  revealFile: (filePath: string) => void
   openDialog: () => void
   openInCurrentTab: (filePath: string) => void
   createNew: () => void
@@ -235,6 +236,21 @@ export function useDocument(): UseDocument {
       setNotice(null)
     }, NOTICE_DURATION_MS)
   }, [])
+
+  const revealFile = useCallback(
+    (filePath: string): void => {
+      void window.hypora
+        .revealDocument(filePath)
+        .then((result) => {
+          if (!result.ok) showNotice(result.message)
+        })
+        .catch((error: unknown) => {
+          console.error('[Hypora] 在文件夹中显示失败', error)
+          showNotice('无法打开文件所在文件夹')
+        })
+    },
+    [showNotice],
+  )
 
   // 设置只从主进程加载一次；记录最近文件必须等它完成，避免用默认空列表覆盖已保存的记录。
   const ensureSettingsLoaded = useCallback((): Promise<void> => {
@@ -1640,6 +1656,7 @@ export function useDocument(): UseDocument {
     notice,
     externalChange: activeTab?.externalChange ?? null,
     openPath,
+    revealFile,
     openDialog,
     openInCurrentTab,
     createNew,

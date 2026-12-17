@@ -69,6 +69,7 @@ export type VaultEntry = { name: string; path: string; type: 'dir' | 'file'; chi
 export type VaultListing = { folderPath: string; entries: VaultEntry[] }
 
 export type ImageSaveResult = { ok: true; relativePath: string } | { ok: false; message: string }
+export type RevealResult = { ok: true } | { ok: false; message: string }
 
 export const IPC = {
   readDocument: 'document:read',
@@ -77,6 +78,7 @@ export const IPC = {
   clearCurrentDocument: 'document:clear-current',
   unwatchDocument: 'document:unwatch',
   activateDocument: 'document:activate',
+  revealDocument: 'document:reveal',
   saveImage: 'image:save',
   importImage: 'image:import',
   pickDocument: 'dialog:pick-document',

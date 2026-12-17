@@ -17,6 +17,7 @@ import type {
   RecoveryDeletePayload,
   RecoveryEntry,
   RecoveryWritePayload,
+  RevealResult,
   TextEncoding,
   VaultListing,
   WriteDocumentResult,
@@ -135,6 +136,8 @@ contextBridge.exposeInMainWorld('hypora', {
   unwatchDocument: (filePath: string): Promise<void> => ipcRenderer.invoke(IPC.unwatchDocument, filePath),
   activateDocument: (filePath: string | null): Promise<void> =>
     ipcRenderer.invoke(IPC.activateDocument, filePath),
+  revealDocument: (filePath: string): Promise<RevealResult> =>
+    ipcRenderer.invoke(IPC.revealDocument, filePath),
   saveImage: (data: ArrayBuffer, extension: string): Promise<ImageSaveResult> =>
     ipcRenderer.invoke(IPC.saveImage, { data, extension }),
   importImage: (filePath: string): Promise<ImageSaveResult> => ipcRenderer.invoke(IPC.importImage, { filePath }),
