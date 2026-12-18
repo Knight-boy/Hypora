@@ -36,6 +36,53 @@ test('打开两个文件出现两个标签并可切换', async () => {
   await app.close()
 })
 
+test('标签页过多时用下拉菜单收纳，不出现横向滚动条', async () => {
+  const dir = tmpDir()
+  const files: string[] = []
+  for (let index = 1; index <= 10; index += 1) {
+    const name = `article-${String(index).padStart(2, '0')}-long-name`
+    const file = path.join(dir, `${name}.md`)
+    await fs.writeFile(file, `# ${name}\n`, 'utf8')
+    files.push(file)
+  }
+  const app = await launchApp(files[0])
+  const page = await app.firstWindow()
+  await expect(page.locator('.tab')).toHaveCount(1)
+  for (const file of files.slice(1)) {
+    await mockOpenFile(app, file)
+    await page.keyboard.press('Control+O')
+    await expect(page).toHaveTitle(`${path.basename(file, '.md')} - Hypora`)
+  }
+
+  const bar = page.locator('.tab-bar')
+  expect(await bar.evaluate((element) => getComputedStyle(element).overflowX)).toBe('hidden')
+  const metrics = await bar.evaluate((element) => ({
+    scrollWidth: element.scrollWidth,
+    clientWidth: element.clientWidth,
+  }))
+  expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth)
+
+  const overflowButton = page.locator('.tab-overflow')
+  await expect(overflowButton).toBeVisible()
+  const overflowCount = Number((await overflowButton.textContent())?.match(/\d+/)?.[0] ?? '0')
+  expect(overflowCount).toBeGreaterThan(0)
+  const visibleCount = await page.locator('.tab').count()
+  expect(visibleCount + overflowCount).toBe(files.length)
+
+  await overflowButton.click()
+  const menu = page.locator('.tab-overflow-menu')
+  await expect(menu).toBeVisible()
+  const items = menu.getByRole('menuitem')
+  await expect(items).toHaveCount(overflowCount)
+  const targetTitle = (await items.first().locator('.tab-overflow-item-title').textContent())?.trim() ?? ''
+  expect(targetTitle.length).toBeGreaterThan(0)
+  await items.first().click()
+  await expect(menu).toHaveCount(0)
+  await expect(page).toHaveTitle(`${targetTitle} - Hypora`)
+  await expect(page.locator('.tab[aria-selected="true"]')).toContainText(targetTitle)
+  await app.close()
+})
+
 test('切标签保留未保存修改和脏标记，切回后内容仍在', async () => {
   const first = await copyFixture('basic.md')
   const second = await writeSecond()
