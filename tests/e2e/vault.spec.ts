@@ -35,8 +35,7 @@ test('顶部不显示文章名，可右键标签或文件树打开所在文件�
   await page.getByText('笔记一.md').click()
   await expect(page).toHaveTitle('笔记一 - Hypora')
   await expect(page.locator('.status-file')).toHaveCount(0)
-  await expect(page.locator('.status-bar')).not.toContainText('笔记一')
-  await expect(page.locator('.status-bar')).not.toContainText(dir)
+  await expect(page.locator('.status-bar')).toHaveCount(0)
 
   await page.locator('.tab', { hasText: '笔记一' }).click({ button: 'right' })
   await page.locator('.tab-menu').getByRole('menuitem', { name: '在文件夹中显示' }).click()

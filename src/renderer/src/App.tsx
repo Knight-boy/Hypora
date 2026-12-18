@@ -158,6 +158,9 @@ const mainColumnStyle: CSSProperties = {
 function App(): React.JSX.Element {
   const doc = useDocument()
   const { activeTab, editorRef } = doc
+  const showStatusBar =
+    activeTab !== null &&
+    (doc.sourceMode || activeTab.dirty || activeTab.saveError !== null || doc.notice !== null)
   const sourceRef = useRef<SourceEditorHandle>(null)
   const sidebarRef = useRef<HTMLDivElement>(null)
   const [sidebarTab, setSidebarTab] = useState<'files' | 'outline'>('files')
@@ -261,32 +264,30 @@ function App(): React.JSX.Element {
 
   return (
     <div id="app" style={appStyle}>
-      <div className="status-bar" style={statusBarStyle}>
-        {activeTab !== null && (
-          <>
-            {doc.sourceMode && (
-              <span className="status-mode" style={statusModeStyle}>
-                源码模式
-              </span>
-            )}
-            {activeTab.dirty && (
-              <span className="status-dirty" style={statusDirtyStyle}>
-                未保存
-              </span>
-            )}
-            {activeTab.saveError !== null && (
-              <span className="status-error" style={statusErrorStyle}>
-                保存失败：{activeTab.saveError}
-              </span>
-            )}
-            {doc.notice !== null && (
-              <span className="status-notice" style={statusNoticeStyle}>
-                {doc.notice}
-              </span>
-            )}
-          </>
-        )}
-      </div>
+      {showStatusBar && activeTab !== null && (
+        <div className="status-bar" style={statusBarStyle}>
+          {doc.sourceMode && (
+            <span className="status-mode" style={statusModeStyle}>
+              源码模式
+            </span>
+          )}
+          {activeTab.dirty && (
+            <span className="status-dirty" style={statusDirtyStyle}>
+              未保存
+            </span>
+          )}
+          {activeTab.saveError !== null && (
+            <span className="status-error" style={statusErrorStyle}>
+              保存失败：{activeTab.saveError}
+            </span>
+          )}
+          {doc.notice !== null && (
+            <span className="status-notice" style={statusNoticeStyle}>
+              {doc.notice}
+            </span>
+          )}
+        </div>
+      )}
       {doc.recoveries.length > 0 && (
         <div className="recovery-banner" role="alert" style={recoveryBannerStyle}>
           <span>发现未保存的内容：</span>
