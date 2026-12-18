@@ -39,24 +39,6 @@ const statusBarStyle: CSSProperties = {
   overflow: 'hidden',
 }
 
-const statusFileStyle: CSSProperties = {
-  minWidth: 0,
-  overflow: 'hidden',
-  textOverflow: 'ellipsis',
-}
-
-const statusRevealStyle: CSSProperties = {
-  flexShrink: 0,
-  padding: '1px 8px',
-  border: '1px solid var(--hypora-border)',
-  borderRadius: 4,
-  background: 'transparent',
-  color: 'var(--hypora-muted)',
-  font: 'inherit',
-  fontSize: 12,
-  cursor: 'pointer',
-}
-
 const statusDirtyStyle: CSSProperties = {
   color: 'var(--hypora-warning-fg)',
 }
@@ -165,11 +147,6 @@ function sidebarMaxWidth(): number {
   return Math.min(SIDEBAR_WIDTH_MAX, Math.max(SIDEBAR_WIDTH_MIN, Math.round(window.innerWidth - SIDEBAR_MIN_EDITOR_WIDTH)))
 }
 
-function fileNameOf(filePath: string): string {
-  const lastSeparator = Math.max(filePath.lastIndexOf('\\'), filePath.lastIndexOf('/'))
-  return filePath.slice(lastSeparator + 1)
-}
-
 const mainColumnStyle: CSSProperties = {
   display: 'flex',
   flex: 1,
@@ -181,8 +158,6 @@ const mainColumnStyle: CSSProperties = {
 function App(): React.JSX.Element {
   const doc = useDocument()
   const { activeTab, editorRef } = doc
-  const activeFilePath = activeTab?.filePath ?? null
-  const activeFileName = activeFilePath === null ? '未命名' : fileNameOf(activeFilePath)
   const sourceRef = useRef<SourceEditorHandle>(null)
   const sidebarRef = useRef<HTMLDivElement>(null)
   const [sidebarTab, setSidebarTab] = useState<'files' | 'outline'>('files')
@@ -289,19 +264,6 @@ function App(): React.JSX.Element {
       <div className="status-bar" style={statusBarStyle}>
         {activeTab !== null && (
           <>
-            <span className="status-file" style={statusFileStyle}>
-              {activeFileName}
-            </span>
-            {activeFilePath !== null && (
-              <button
-                type="button"
-                className="status-reveal"
-                style={statusRevealStyle}
-                onClick={() => doc.revealFile(activeFilePath)}
-              >
-                在文件夹中显示
-              </button>
-            )}
             {doc.sourceMode && (
               <span className="status-mode" style={statusModeStyle}>
                 源码模式
@@ -396,6 +358,7 @@ function App(): React.JSX.Element {
           onActivate={doc.activateTab}
           onClose={doc.closeTab}
           onNew={doc.createNew}
+          onReveal={doc.revealFile}
         />
       )}
       <div className="workspace" style={workspaceStyle}>

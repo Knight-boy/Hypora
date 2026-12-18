@@ -68,7 +68,7 @@ test('未命名文档崩溃后可恢复并首次保存；丢弃后清除恢复�
   await expect(page2.locator('.recovery-item')).toHaveCount(1)
   await page2.locator('.recovery-item button', { hasText: '恢复' }).click()
   await expect(page2.locator('#app .ProseMirror')).toContainText('未命名恢复内容')
-  await expect(page2.locator('#app .status-file')).toHaveText('未命名')
+  await expect(page2.locator('.tab-title')).toHaveText('未命名')
   const target = join(tmpDir(), 'recovered.md')
   await app2.evaluate(({ dialog }, t) => {
     dialog.showSaveDialog = async () => ({ canceled: false, filePath: t })

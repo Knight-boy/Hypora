@@ -20,7 +20,7 @@ test('打开文件夹后显示文件树，点击文件打开', async () => {
   await app.close()
 })
 
-test('状态栏只显示文件名，可从当前文件或文件树跳转到所在文件夹', async () => {
+test('顶部不显示文章名，可右键标签或文件树打开所在文件夹', async () => {
   const dir = await copyFixtureDir('vault')
   const app = await launchApp()
   const page = await app.firstWindow()
@@ -34,10 +34,12 @@ test('状态栏只显示文件名，可从当前文件或文件树跳转到所�
   await page.keyboard.press('Control+Shift+O')
   await page.getByText('笔记一.md').click()
   await expect(page).toHaveTitle('笔记一 - Hypora')
-  await expect(page.locator('.status-file')).toHaveText('笔记一.md')
-  await expect(page.locator('.status-file')).not.toContainText(dir)
+  await expect(page.locator('.status-file')).toHaveCount(0)
+  await expect(page.locator('.status-bar')).not.toContainText('笔记一')
+  await expect(page.locator('.status-bar')).not.toContainText(dir)
 
-  await page.locator('.status-bar').getByRole('button', { name: '在文件夹中显示' }).click()
+  await page.locator('.tab', { hasText: '笔记一' }).click({ button: 'right' })
+  await page.locator('.tab-menu').getByRole('menuitem', { name: '在文件夹中显示' }).click()
   await expect
     .poll(() => app.evaluate(() => ((globalThis as any).__revealed as string[]).slice()))
     .toEqual([path.join(dir, '笔记一.md')])
