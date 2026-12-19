@@ -1,7 +1,7 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react'
 import { defaultValueCtx, editorViewCtx, Editor, EditorStatus, rootCtx } from '@milkdown/kit/core'
 import { commonmark, imageSchema } from '@milkdown/kit/preset/commonmark'
-import { addRowWithAlignment, exitTable, gfm, insertTableCommand } from '@milkdown/kit/preset/gfm'
+import { addRowWithAlignment, exitTable, gfm, insertTableCommand, taskCheckboxPlugin } from '@milkdown/kit/preset/gfm'
 import { history } from '@milkdown/kit/plugin/history'
 import { cursor } from '@milkdown/kit/plugin/cursor'
 import { listener, listenerCtx } from '@milkdown/kit/plugin/listener'
@@ -450,6 +450,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         })
         .use(commonmark)
         .use(gfm)
+        .use(taskCheckboxPlugin)
         .use($remark('remarkCjkFriendly', () => remarkCjkFriendly))
         .use(imageInputRule)
         .use(remarkMathPlugin)

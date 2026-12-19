@@ -110,6 +110,24 @@
   padding-left: 1.6em;
 }
 
+.markdown-editor .ProseMirror ul li[data-item-type='task'],
+.markdown-editor .ProseMirror ol li[data-item-type='task'] {
+  list-style: none;
+}
+
+.markdown-editor .ProseMirror input.milkdown-task-checkbox {
+  vertical-align: middle;
+  margin: 0 0.35em 0 0;
+  width: 1em;
+  height: 1em;
+  cursor: pointer;
+  accent-color: var(--hypora-accent, #3b82f6);
+}
+
+html[data-theme='dark'] .markdown-editor .ProseMirror input.milkdown-task-checkbox {
+  color-scheme: dark;
+}
+
 .markdown-editor .ProseMirror blockquote {
   margin: 0 0 0.85em;
   padding: 0 1em;
