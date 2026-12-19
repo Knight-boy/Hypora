@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useMenuPosition } from '../menu/useMenuPosition'
 import type { Tab } from '../state/tabsStore'
 import './tabs.css'
 
@@ -16,7 +18,6 @@ export type TabBarProps = {
 }
 
 type TabMenuState = { filePath: string; x: number; y: number }
-type OverflowMenuPosition = { left: number; top: number }
 
 function tabTitle(filePath: string | null): string {
   if (filePath === null) return '未命名'
@@ -70,7 +71,9 @@ export function TabBar({ tabs, activeId, onActivate, onClose, onNew, onReveal }:
   const [visibleIds, setVisibleIds] = useState<string[]>(() => tabs.map((tab) => tab.id))
   const [menu, setMenu] = useState<TabMenuState | null>(null)
   const [overflowOpen, setOverflowOpen] = useState(false)
-  const [overflowPosition, setOverflowPosition] = useState<OverflowMenuPosition>({ left: 8, top: 0 })
+  const [overflowAnchor, setOverflowAnchor] = useState<{ x: number; y: number } | null>(null)
+  const { ref: overflowMenuRef, style: overflowMenuStyle } = useMenuPosition(overflowOpen ? overflowAnchor : null)
+  const { ref: tabMenuRef, style: tabMenuStyle } = useMenuPosition(menu)
 
   useLayoutEffect(() => {
     const bar = barRef.current
@@ -114,7 +117,10 @@ export function TabBar({ tabs, activeId, onActivate, onClose, onNew, onReveal }:
       setOverflowOpen(false)
     }
     const handleKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setOverflowOpen(false)
+      if (event.key === 'Escape') {
+        setOverflowOpen(false)
+        overflowButtonRef.current?.focus()
+      }
     }
     const close = (): void => setOverflowOpen(false)
     window.addEventListener('mousedown', handleMouseDown)
@@ -127,6 +133,11 @@ export function TabBar({ tabs, activeId, onActivate, onClose, onNew, onReveal }:
     }
   }, [overflowOpen])
 
+  useEffect(() => {
+    if (!overflowOpen || overflowMenuStyle.visibility !== 'visible') return
+    overflowMenuRef.current?.querySelector<HTMLButtonElement>('button')?.focus()
+  }, [overflowOpen, overflowMenuStyle.visibility, overflowMenuRef])
+
   const visibleSet = new Set(visibleIds)
   const visibleTabs = tabs.filter((tab) => visibleSet.has(tab.id))
   const overflowTabs = tabs.filter((tab) => !visibleSet.has(tab.id))
@@ -138,9 +149,32 @@ export function TabBar({ tabs, activeId, onActivate, onClose, onNew, onReveal }:
     }
     const rect = overflowButtonRef.current?.getBoundingClientRect()
     if (rect === undefined) return
-    const left = Math.max(8, Math.min(rect.right - OVERFLOW_MENU_WIDTH, window.innerWidth - OVERFLOW_MENU_WIDTH - 8))
-    setOverflowPosition({ left, top: rect.bottom + 2 })
+    setMenu(null)
+    setOverflowAnchor({ x: rect.right - OVERFLOW_MENU_WIDTH, y: rect.bottom + 2 })
     setOverflowOpen(true)
+  }
+
+  const handleOverflowMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      setOverflowOpen(false)
+      overflowButtonRef.current?.focus()
+      return
+    }
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Home' && event.key !== 'End') {
+      return
+    }
+    const buttons = Array.from(overflowMenuRef.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])
+    if (buttons.length === 0) return
+    event.preventDefault()
+    const activeIndex = buttons.indexOf(document.activeElement as HTMLButtonElement)
+    let nextIndex = 0
+    if (event.key === 'Home') nextIndex = 0
+    else if (event.key === 'End') nextIndex = buttons.length - 1
+    else if (event.key === 'ArrowDown') nextIndex = activeIndex < 0 ? 0 : (activeIndex + 1) % buttons.length
+    else nextIndex = activeIndex <= 0 ? buttons.length - 1 : activeIndex - 1
+    buttons[nextIndex]?.focus()
   }
 
   return (
@@ -166,8 +200,11 @@ export function TabBar({ tabs, activeId, onActivate, onClose, onNew, onReveal }:
               }}
               onContextMenu={(event) => {
                 event.preventDefault()
+                setOverflowOpen(false)
                 if (tab.filePath !== null) {
                   setMenu({ filePath: tab.filePath, x: event.clientX, y: event.clientY })
+                } else {
+                  setMenu(null)
                 }
               }}
               onKeyDown={(event) => {
@@ -233,34 +270,49 @@ export function TabBar({ tabs, activeId, onActivate, onClose, onNew, onReveal }:
       </div>
       {overflowOpen && overflowTabs.length > 0 && (
         <div
+          ref={overflowMenuRef}
           className="tab-overflow-menu"
           role="menu"
-          style={{ left: overflowPosition.left, top: overflowPosition.top }}
+          style={overflowMenuStyle}
+          onKeyDown={handleOverflowMenuKeyDown}
         >
           {overflowTabs.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              role="menuitem"
-              className="tab-overflow-item"
-              title={tab.filePath ?? '未命名'}
-              onClick={() => {
-                setOverflowOpen(false)
-                onActivate(tab.id)
-              }}
-            >
-              <span className="tab-overflow-item-title">{tabTitle(tab.filePath)}</span>
-              {tab.dirty && (
-                <span className="tab-overflow-item-dirty" aria-label="未保存">
-                  •
-                </span>
-              )}
-            </button>
+            <div key={tab.id} className="tab-overflow-item-row" role="none">
+              <button
+                type="button"
+                role="menuitem"
+                className="tab-overflow-item"
+                title={tab.filePath ?? '未命名'}
+                onClick={() => {
+                  setOverflowOpen(false)
+                  onActivate(tab.id)
+                }}
+              >
+                <span className="tab-overflow-item-title">{tabTitle(tab.filePath)}</span>
+                {tab.dirty && (
+                  <span className="tab-overflow-item-dirty" aria-label="未保存">
+                    •
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                className="tab-overflow-close"
+                aria-label="关闭标签页"
+                title="关闭标签页"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  onClose(tab.id)
+                }}
+              >
+                ×
+              </button>
+            </div>
           ))}
         </div>
       )}
       {menu !== null && (
-        <div className="tab-menu" role="menu" style={{ left: menu.x, top: menu.y }}>
+        <div ref={tabMenuRef} className="tab-menu" role="menu" style={tabMenuStyle}>
           <button
             type="button"
             role="menuitem"

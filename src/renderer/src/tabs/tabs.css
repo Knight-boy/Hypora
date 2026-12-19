@@ -177,12 +177,18 @@
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
 }
 
+.tab-overflow-item-row {
+  display: flex;
+  align-items: stretch;
+}
+
 .tab-overflow-item {
   display: flex;
+  flex: 1;
   align-items: center;
   gap: 6px;
-  width: 100%;
-  padding: 6px 12px;
+  min-width: 0;
+  padding: 6px 8px 6px 12px;
   border: none;
   background: transparent;
   color: inherit;
@@ -198,6 +204,29 @@
 }
 
 .tab-overflow-item:focus-visible {
+  outline: 2px solid var(--hypora-accent);
+  outline-offset: -2px;
+}
+
+.tab-overflow-close {
+  flex: none;
+  width: 28px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--hypora-muted);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.tab-overflow-close:hover {
+  background: var(--hypora-surface-hover);
+  color: var(--hypora-danger);
+}
+
+.tab-overflow-close:focus-visible {
   outline: 2px solid var(--hypora-accent);
   outline-offset: -2px;
 }

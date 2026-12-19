@@ -270,3 +270,38 @@ test('设置写入失败时不阻断展开', async () => {
   await expect(page.locator('.vault-sidebar .vault-file', { hasText: '笔记一.md' })).toBeVisible()
   await app.close()
 })
+
+test('靠右/靠下的文件树菜单完整留在视口内', async () => {
+  const dir = await copyFixtureDir('vault')
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await app.evaluate(({ dialog, BrowserWindow }, d) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [d] })
+    BrowserWindow.getAllWindows()[0].setSize(500, 300)
+  }, dir)
+  await page.keyboard.press('Control+Shift+O')
+  await expect(page.locator('.vault-sidebar .vault-file', { hasText: '笔记一.md' })).toBeVisible()
+  await page.waitForTimeout(200)
+  const viewport = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))
+  await page.locator('.vault-file').first().evaluate((element) => {
+    element.dispatchEvent(
+      new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        clientX: window.innerWidth - 2,
+        clientY: window.innerHeight - 2,
+      }),
+    )
+  })
+  const menu = page.locator('.vault-menu')
+  await expect(menu).toBeVisible()
+  const box = await menu.boundingBox()
+  expect(box).not.toBeNull()
+  if (box !== null) {
+    expect(box.x).toBeGreaterThanOrEqual(7.5)
+    expect(box.y).toBeGreaterThanOrEqual(7.5)
+    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width - 7.5)
+    expect(box.y + box.height).toBeLessThanOrEqual(viewport.height - 7.5)
+  }
+  await app.close()
+})

@@ -580,3 +580,155 @@ test('保存进行中切换标签不会把新标签内容写进旧文件', async
   await expect(page.locator('.tab', { hasText: '第二篇' }).locator('.tab-dirty')).toBeVisible()
   await app.close()
 })
+
+async function openOverflowTabs(
+  app: Awaited<ReturnType<typeof launchApp>>,
+  page: Awaited<ReturnType<typeof app.firstWindow>>,
+): Promise<void> {
+  const dir = tmpDir()
+  const files: string[] = []
+  for (let index = 1; index <= 10; index += 1) {
+    const name = `article-${String(index).padStart(2, '0')}-long-name`
+    const file = path.join(dir, `${name}.md`)
+    await fs.writeFile(file, `# ${name}\n`, 'utf8')
+    files.push(file)
+  }
+  await mockOpenFile(app, files[0])
+  await page.keyboard.press('Control+O')
+  await expect(page).toHaveTitle('article-01-long-name - Hypora')
+  for (const file of files.slice(1)) {
+    await mockOpenFile(app, file)
+    await page.keyboard.press('Control+O')
+    await expect(page).toHaveTitle(`${path.basename(file, '.md')} - Hypora`)
+  }
+  await expect(page.locator('.tab-overflow')).toBeVisible()
+}
+
+test('溢出下拉支持键盘导航与 Esc 回焦', async () => {
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await expect(page.locator('#app')).toBeVisible()
+  await openOverflowTabs(app, page)
+
+  const overflowButton = page.locator('.tab-overflow')
+  await overflowButton.click()
+  const menu = page.locator('.tab-overflow-menu')
+  await expect(menu).toBeVisible()
+  const buttons = menu.locator('button')
+  await expect(buttons.first()).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(buttons.nth(1)).toBeFocused()
+  await page.keyboard.press('End')
+  await expect(buttons.last()).toBeFocused()
+  await page.keyboard.press('Home')
+  await expect(buttons.first()).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+  await expect(overflowButton).toBeFocused()
+
+  await overflowButton.click()
+  await expect(menu).toBeVisible()
+  await expect(buttons.first()).toBeFocused()
+  const targetTitle = (await menu.locator('.tab-overflow-item-title').first().textContent())?.trim() ?? ''
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.tab-overflow-menu')).toHaveCount(0)
+  await expect(page).toHaveTitle(`${targetTitle} - Hypora`)
+  await app.close()
+})
+
+test('溢出项 × 直接关闭而不切换标签', async () => {
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await expect(page.locator('#app')).toBeVisible()
+  await openOverflowTabs(app, page)
+  const currentTitle = await page.title()
+  expect(currentTitle).toBe('article-10-long-name - Hypora')
+
+  const overflowButton = page.locator('.tab-overflow')
+  const visibleBefore = await page.locator('.tab').count()
+  const overflowBefore = Number((await overflowButton.textContent())?.match(/\d+/)?.[0] ?? '0')
+  await overflowButton.click()
+  const menu = page.locator('.tab-overflow-menu')
+  await expect(menu).toBeVisible()
+  const firstRow = menu.locator('.tab-overflow-item-row').first()
+  const closedTitle = (await firstRow.locator('.tab-overflow-item-title').textContent())?.trim() ?? ''
+  expect(closedTitle.length).toBeGreaterThan(0)
+  await firstRow.getByRole('button', { name: '关闭标签页' }).click()
+
+  await expect(page).toHaveTitle(currentTitle)
+  const visibleAfter = await page.locator('.tab').count()
+  const overflowAfter = Number((await overflowButton.textContent())?.match(/\d+/)?.[0] ?? '0')
+  expect(visibleAfter + overflowAfter).toBe(visibleBefore + overflowBefore - 1)
+  expect(overflowAfter).toBe(overflowBefore - 1)
+  if (overflowAfter > 0) await expect(menu).toBeVisible()
+  await expect(page.locator('.tab', { hasText: closedTitle })).toHaveCount(0)
+  await app.close()
+})
+
+test('溢出下拉与标签右键菜单互斥', async () => {
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await expect(page.locator('#app')).toBeVisible()
+  await openOverflowTabs(app, page)
+
+  const overflowButton = page.locator('.tab-overflow')
+  const visibleTab = page.locator('.tab').first()
+  await overflowButton.click()
+  await expect(page.locator('.tab-overflow-menu')).toBeVisible()
+  await visibleTab.click({ button: 'right' })
+  await expect(page.locator('.tab-menu')).toBeVisible()
+  await expect(page.locator('.tab-overflow-menu')).toHaveCount(0)
+
+  await overflowButton.click()
+  await expect(page.locator('.tab-overflow-menu')).toBeVisible()
+  await expect(page.locator('.tab-menu')).toHaveCount(0)
+
+  await visibleTab.click({ button: 'right' })
+  await expect(page.locator('.tab-menu')).toBeVisible()
+  await expect(page.locator('.tab-overflow-menu')).toHaveCount(0)
+  await app.close()
+})
+
+test('靠右/靠下的菜单完整留在视口内', async () => {
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await expect(page.locator('#app')).toBeVisible()
+  await openOverflowTabs(app, page)
+
+  await app.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows()[0].setSize(500, 300)
+  })
+  await page.waitForTimeout(200)
+  const viewport = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))
+
+  await page.locator('.tab-overflow').click()
+  const overflowMenu = page.locator('.tab-overflow-menu')
+  await expect(overflowMenu).toBeVisible()
+  const overflowBox = await overflowMenu.boundingBox()
+  expect(overflowBox).not.toBeNull()
+  if (overflowBox !== null) {
+    expect(overflowBox.x).toBeGreaterThanOrEqual(7.5)
+    expect(overflowBox.y).toBeGreaterThanOrEqual(7.5)
+    expect(overflowBox.x + overflowBox.width).toBeLessThanOrEqual(viewport.width - 7.5)
+    expect(overflowBox.y + overflowBox.height).toBeLessThanOrEqual(viewport.height - 7.5)
+  }
+
+  await page.keyboard.press('Escape')
+  const lastTab = page.locator('.tab').last()
+  const lastBox = await lastTab.boundingBox()
+  expect(lastBox).not.toBeNull()
+  if (lastBox !== null) {
+    await lastTab.click({ button: 'right', position: { x: lastBox.width - 2, y: lastBox.height - 2 } })
+  }
+  const tabMenu = page.locator('.tab-menu')
+  await expect(tabMenu).toBeVisible()
+  const tabMenuBox = await tabMenu.boundingBox()
+  expect(tabMenuBox).not.toBeNull()
+  if (tabMenuBox !== null) {
+    expect(tabMenuBox.x).toBeGreaterThanOrEqual(7.5)
+    expect(tabMenuBox.y).toBeGreaterThanOrEqual(7.5)
+    expect(tabMenuBox.x + tabMenuBox.width).toBeLessThanOrEqual(viewport.width - 7.5)
+    expect(tabMenuBox.y + tabMenuBox.height).toBeLessThanOrEqual(viewport.height - 7.5)
+  }
+  await app.close()
+})

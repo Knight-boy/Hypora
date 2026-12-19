@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent } from 'react'
 import type { VaultEntry } from '../../../shared/ipc'
 import { ancestorDirsOf } from '../../../shared/vaultExpansion'
+import { useMenuPosition } from '../menu/useMenuPosition'
 import './vault.css'
 
 export type VaultTreeProps = {
@@ -124,6 +125,7 @@ export function VaultTree({
   const expandedDirsRef = useRef(expandedDirs)
   expandedDirsRef.current = expandedDirs
   const [menu, setMenu] = useState<ContextMenuState | null>(null)
+  const { ref: menuRef, style: menuStyle } = useMenuPosition(menu)
 
   const toggle = useCallback(
     (dirPath: string): void => {
@@ -192,7 +194,7 @@ export function VaultTree({
         ))}
       </ul>
       {menu !== null && (
-        <div className="vault-menu" role="menu" style={{ left: menu.x, top: menu.y }}>
+        <div ref={menuRef} className="vault-menu" role="menu" style={menuStyle}>
           <button
             type="button"
             role="menuitem"
