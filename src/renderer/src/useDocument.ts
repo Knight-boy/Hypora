@@ -53,6 +53,8 @@ export type UseDocument = {
   commitSidebarWidth: (width: number) => void
   onSourceChange: (markdown: string) => void
   vault: VaultListing | null
+  vaultExpandedByFolder: Record<string, string[]>
+  setVaultExpanded: (folderPath: string, dirs: string[]) => void
   headings: Heading[]
   editorSession: EditorSession
   notice: string | null
@@ -116,6 +118,7 @@ export function useDocument(): UseDocument {
   const [theme, setTheme] = useState<ThemeSetting>(DEFAULT_SETTINGS.theme)
   const [fontSize, setFontSize] = useState<number>(DEFAULT_SETTINGS.fontSize)
   const [vault, setVault] = useState<VaultListing | null>(null)
+  const [vaultExpandedByFolder, setVaultExpandedByFolder] = useState<Record<string, string[]>>({})
   const [headings, setHeadings] = useState<Heading[]>([])
   const [editorSession, setEditorSession] = useState<EditorSession>({ key: 0, markdown: '' })
   const [notice, setNotice] = useState<string | null>(null)
@@ -269,6 +272,7 @@ export function useDocument(): UseDocument {
           setFontSize(settings.fontSize)
           setSidebarVisible(settings.sidebarVisible)
           setSidebarWidth(settings.sidebarWidth)
+          setVaultExpandedByFolder(settings.vaultExpandedByFolder)
         })
         .catch((error: unknown) => {
           console.error('[Hypora] 读取设置失败', error)
@@ -730,6 +734,30 @@ export function useDocument(): UseDocument {
         })
         .catch((error: unknown) => {
           console.error('[Hypora] 更新侧边栏宽度失败', error)
+        })
+    },
+    [ensureSettingsLoaded],
+  )
+
+  const setVaultExpanded = useCallback(
+    (folderPath: string, dirs: string[]): void => {
+      const nextMap = {
+        ...settingsRef.current.vaultExpandedByFolder,
+        [folderPath]: [...dirs],
+      }
+      settingsRef.current = { ...settingsRef.current, vaultExpandedByFolder: nextMap }
+      setVaultExpandedByFolder(nextMap)
+      void ensureSettingsLoaded()
+        .then(() => {
+          settingsRef.current = { ...settingsRef.current, vaultExpandedByFolder: nextMap }
+          return window.hypora.updateSettings({ vaultExpandedByFolder: nextMap })
+        })
+        .then((settings) => {
+          settingsRef.current = settings
+          setVaultExpandedByFolder(settings.vaultExpandedByFolder)
+        })
+        .catch((error: unknown) => {
+          console.error('[Hypora] 保存文件树展开状态失败', error)
         })
     },
     [ensureSettingsLoaded],
@@ -1689,6 +1717,8 @@ export function useDocument(): UseDocument {
     commitSidebarWidth,
     onSourceChange,
     vault,
+    vaultExpandedByFolder,
+    setVaultExpanded,
     headings,
     editorSession,
     notice,

@@ -3,6 +3,7 @@ import {
   addRecentDocument,
   DEFAULT_SETTINGS,
   mergeSettings,
+  normalizeVaultExpanded,
   normalizeWindowBounds,
   SIDEBAR_WIDTH_DEFAULT,
   SIDEBAR_WIDTH_MAX,
@@ -144,4 +145,21 @@ test('合并设置校验 windowBounds', () => {
     height: 300,
     maximized: true,
   })
+})
+
+test('vaultExpandedByFolder 默认空对象，校验字符串数组并去重', () => {
+  expect(DEFAULT_SETTINGS.vaultExpandedByFolder).toEqual({})
+  const base = DEFAULT_SETTINGS
+  expect(mergeSettings(base, { vaultExpandedByFolder: { 'D:\\vault': ['a', 'a/b', 'a'] } }).vaultExpandedByFolder).toEqual({
+    'D:\\vault': ['a', 'a/b'],
+  })
+  expect(mergeSettings(base, { vaultExpandedByFolder: { 'D:\\vault': 'a' } }).vaultExpandedByFolder).toEqual({})
+  expect(mergeSettings(base, { vaultExpandedByFolder: { 'D:\\vault': ['a', 1] } }).vaultExpandedByFolder).toEqual({})
+  expect(mergeSettings(base, { vaultExpandedByFolder: [] }).vaultExpandedByFolder).toEqual({})
+  expect(mergeSettings(base, { vaultExpandedByFolder: null }).vaultExpandedByFolder).toEqual({})
+  const custom = { ...base, vaultExpandedByFolder: { 'D:\\vault': ['a'] } }
+  const merged = mergeSettings(custom, null)
+  expect(merged.vaultExpandedByFolder).toEqual(custom.vaultExpandedByFolder)
+  expect(merged.vaultExpandedByFolder['D:\\vault']).not.toBe(custom.vaultExpandedByFolder['D:\\vault'])
+  expect(normalizeVaultExpanded({ x: ['b', 'b'], y: ['ok'], z: [2] })).toEqual({ x: ['b'], y: ['ok'] })
 })

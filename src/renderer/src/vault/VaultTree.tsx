@@ -1,11 +1,15 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent } from 'react'
 import type { VaultEntry } from '../../../shared/ipc'
+import { ancestorDirsOf } from '../../../shared/vaultExpansion'
 import './vault.css'
 
 export type VaultTreeProps = {
   tree: VaultEntry[]
+  folderPath: string
   currentPath: string | null
+  expandedDirs: string[]
+  onExpandedChange: (dirs: string[]) => void
   onOpen: (filePath: string) => void
   onOpenInCurrent: (filePath: string) => void
   onReveal: (filePath: string) => void
@@ -14,6 +18,7 @@ export type VaultTreeProps = {
 type VaultNodeProps = {
   entry: VaultEntry
   depth: number
+  folderPath: string
   expanded: ReadonlySet<string>
   onToggle: (dirPath: string) => void
   currentPath: string | null
@@ -21,9 +26,21 @@ type VaultNodeProps = {
   onFileContextMenu: (filePath: string, event: ReactMouseEvent<HTMLButtonElement>) => void
 }
 
+function relativeDirOf(dirPath: string, folderPath: string): string {
+  const normalizedDir = dirPath.replace(/\\/g, '/').replace(/\/+/g, '/')
+  let root = folderPath.replace(/\\/g, '/').replace(/\/+/g, '/')
+  if (root.length > 1) root = root.replace(/\/+$/, '')
+  const prefix = root.endsWith('/') ? root : `${root}/`
+  if (normalizedDir.toLowerCase().startsWith(prefix.toLowerCase())) {
+    return normalizedDir.slice(prefix.length)
+  }
+  return normalizedDir
+}
+
 function VaultNode({
   entry,
   depth,
+  folderPath,
   expanded,
   onToggle,
   currentPath,
@@ -32,7 +49,8 @@ function VaultNode({
 }: VaultNodeProps): React.JSX.Element {
   const indent = 12 + depth * 16
   if (entry.type === 'dir') {
-    const isExpanded = expanded.has(entry.path)
+    const dirKey = relativeDirOf(entry.path, folderPath)
+    const isExpanded = expanded.has(dirKey)
     return (
       <li>
         <button
@@ -41,7 +59,7 @@ function VaultNode({
           style={{ paddingLeft: indent }}
           title={entry.path}
           aria-expanded={isExpanded}
-          onClick={() => onToggle(entry.path)}
+          onClick={() => onToggle(dirKey)}
         >
           <span className="vault-caret" aria-hidden="true">
             {isExpanded ? '▾' : '▸'}
@@ -55,6 +73,7 @@ function VaultNode({
                 key={child.path}
                 entry={child}
                 depth={depth + 1}
+                folderPath={folderPath}
                 expanded={expanded}
                 onToggle={onToggle}
                 currentPath={currentPath}
@@ -93,22 +112,42 @@ type ContextMenuState = {
 
 export function VaultTree({
   tree,
+  folderPath,
   currentPath,
+  expandedDirs,
+  onExpandedChange,
   onOpen,
   onOpenInCurrent,
   onReveal,
 }: VaultTreeProps): React.JSX.Element {
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
+  const expanded = new Set(expandedDirs)
+  const expandedDirsRef = useRef(expandedDirs)
+  expandedDirsRef.current = expandedDirs
   const [menu, setMenu] = useState<ContextMenuState | null>(null)
 
-  const toggle = useCallback((dirPath: string): void => {
-    setExpanded((previous) => {
-      const next = new Set(previous)
-      if (next.has(dirPath)) next.delete(dirPath)
-      else next.add(dirPath)
-      return next
-    })
-  }, [])
+  const toggle = useCallback(
+    (dirPath: string): void => {
+      const current = expandedDirsRef.current
+      const next = current.includes(dirPath)
+        ? current.filter((item) => item !== dirPath)
+        : Array.from(new Set([...current, dirPath]))
+      expandedDirsRef.current = next
+      onExpandedChange(next)
+    },
+    [onExpandedChange],
+  )
+
+  useEffect(() => {
+    if (currentPath === null) return
+    const ancestors = ancestorDirsOf(currentPath, folderPath)
+    const current = expandedDirsRef.current
+    const existing = new Set(current)
+    const missing = ancestors.filter((dir) => !existing.has(dir))
+    if (missing.length === 0) return
+    const next = Array.from(new Set([...current, ...missing]))
+    expandedDirsRef.current = next
+    onExpandedChange(next)
+  }, [currentPath, tree, folderPath, onExpandedChange])
 
   const openContextMenu = useCallback(
     (filePath: string, event: ReactMouseEvent<HTMLButtonElement>): void => {
@@ -143,6 +182,7 @@ export function VaultTree({
             key={entry.path}
             entry={entry}
             depth={0}
+            folderPath={folderPath}
             expanded={expanded}
             onToggle={toggle}
             currentPath={currentPath}

@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { expect, test } from '@playwright/test'
-import { copyFixtureDir, launchApp } from './helpers'
+import { copyFixtureDir, launchApp, launchAppWithUserData, tmpDir } from './helpers'
 
 test('打开文件夹后显示文件树，点击文件打开', async () => {
   const dir = await copyFixtureDir('vault')
@@ -115,5 +115,158 @@ test('重新打开文件夹时恢复上次打开的文档', async () => {
   await expect(page).toHaveTitle('笔记二 - Hypora')
   await page.reload()
   await expect(page).toHaveTitle('笔记二 - Hypora')
+  await app.close()
+})
+
+async function openVaultAndPrepareDeepNote(): Promise<string> {
+  const dir = await copyFixtureDir('vault')
+  await fs.mkdir(path.join(dir, '子目录', '深层'), { recursive: true })
+  await fs.writeFile(path.join(dir, '子目录', '深层', '笔记三.md'), '# 笔记三\n', 'utf8')
+  return dir
+}
+
+async function openVaultFolder(
+  app: import('@playwright/test').ElectronApplication,
+  page: import('@playwright/test').Page,
+  dir: string,
+): Promise<void> {
+  await app.evaluate(({ dialog }, d) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [d] })
+  }, dir)
+  await page.keyboard.press('Control+Shift+O')
+  await expect(page.locator('.vault-sidebar .vault-file', { hasText: '笔记一.md' })).toBeVisible()
+}
+
+test('打开子目录深层文件后，文件树自动展开祖先且切换标签保持正确', async () => {
+  const dir = await openVaultAndPrepareDeepNote()
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await openVaultFolder(app, page, dir)
+
+  const subDir = page.locator('.vault-dir', { hasText: '子目录' })
+  const deepDir = page.locator('.vault-dir', { hasText: '深层' })
+  await expect(subDir).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.getByText('笔记三.md')).toHaveCount(0)
+
+  await subDir.click()
+  await expect(deepDir).toHaveAttribute('aria-expanded', 'false')
+  await deepDir.click()
+  await page.locator('.vault-file', { hasText: '笔记三.md' }).click()
+  await expect(page).toHaveTitle('笔记三 - Hypora')
+
+  await page.locator('.vault-file', { hasText: '笔记一.md' }).click()
+  await expect(page).toHaveTitle('笔记一 - Hypora')
+  await expect(subDir).toHaveAttribute('aria-expanded', 'true')
+  await expect(deepDir).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.locator('.vault-file', { hasText: '笔记三.md' })).toBeVisible()
+
+  await page.locator('.tab', { hasText: '笔记三' }).click()
+  await expect(page).toHaveTitle('笔记三 - Hypora')
+  await expect(page.locator('.vault-file', { hasText: '笔记三.md' })).toBeVisible()
+  await app.close()
+})
+
+test('手动折叠含当前文件的目录不会被强行展开', async () => {
+  const dir = await openVaultAndPrepareDeepNote()
+  await fs.mkdir(path.join(dir, '其他'), { recursive: true })
+  await fs.writeFile(path.join(dir, '其他', '无关.md'), '# 无关\n', 'utf8')
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await openVaultFolder(app, page, dir)
+
+  const subDir = page.locator('.vault-dir', { hasText: '子目录' })
+  const deepDir = page.locator('.vault-dir', { hasText: '深层' })
+  const otherDir = page.locator('.vault-dir', { hasText: '其他' })
+  await subDir.click()
+  await deepDir.click()
+  await page.locator('.vault-file', { hasText: '笔记三.md' }).click()
+  await expect(page).toHaveTitle('笔记三 - Hypora')
+
+  await page.locator('.vault-file', { hasText: '笔记一.md' }).click()
+  await expect(page).toHaveTitle('笔记一 - Hypora')
+  await page.locator('.tab', { hasText: '笔记三' }).click()
+  await expect(page).toHaveTitle('笔记三 - Hypora')
+
+  await deepDir.click()
+  await expect(deepDir).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.locator('.vault-file', { hasText: '笔记三.md' })).toHaveCount(0)
+  await page.waitForTimeout(300)
+  await expect(deepDir).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.locator('.vault-file', { hasText: '笔记三.md' })).toHaveCount(0)
+
+  await otherDir.click()
+  await expect(otherDir).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.locator('.vault-file', { hasText: '无关.md' })).toBeVisible()
+
+  await page.locator('.tab', { hasText: '笔记一' }).click()
+  await expect(page).toHaveTitle('笔记一 - Hypora')
+  await page.locator('.tab', { hasText: '笔记三' }).click()
+  await expect(page).toHaveTitle('笔记三 - Hypora')
+  await expect(deepDir).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.locator('.vault-file', { hasText: '笔记三.md' })).toBeVisible()
+  await expect(otherDir).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.locator('.vault-file', { hasText: '无关.md' })).toBeVisible()
+  await app.close()
+})
+
+test('展开状态写入设置并在重启后恢复', async () => {
+  const dir = await copyFixtureDir('vault')
+  const userData = tmpDir()
+  const first = await launchAppWithUserData(userData)
+  const firstPage = await first.firstWindow()
+  await openVaultFolder(first, firstPage, dir)
+
+  const subDir = firstPage.locator('.vault-dir', { hasText: '子目录' })
+  await expect(subDir).toHaveAttribute('aria-expanded', 'false')
+  await subDir.click()
+  await expect(subDir).toHaveAttribute('aria-expanded', 'true')
+  await expect
+    .poll(() =>
+      firstPage.evaluate(async (folder) => {
+        const settings = await window.hypora.getSettings()
+        return settings.vaultExpandedByFolder[folder] ?? []
+      }, dir),
+    )
+    .toContain('子目录')
+  await first.close()
+
+  const second = await launchAppWithUserData(userData)
+  const secondPage = await second.firstWindow()
+  await expect(secondPage.locator('.vault-sidebar .vault-file', { hasText: '笔记一.md' })).toBeVisible()
+  await expect(secondPage.locator('.vault-dir', { hasText: '子目录' })).toHaveAttribute('aria-expanded', 'true')
+  await expect(secondPage.locator('.vault-file', { hasText: '笔记二.md' })).toBeVisible()
+  await expect
+    .poll(() =>
+      secondPage.evaluate(async () => {
+        const settings = await window.hypora.getSettings()
+        return Object.keys(settings.vaultExpandedByFolder)
+      }),
+    )
+    .toEqual([dir])
+  await second.close()
+})
+
+test('设置写入失败时不阻断展开', async () => {
+  const dir = await copyFixtureDir('vault')
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await openVaultFolder(app, page, dir)
+
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('settings:update')
+    ipcMain.handle('settings:update', async () => {
+      throw new Error('settings write failed')
+    })
+  })
+
+  const subDir = page.locator('.vault-dir', { hasText: '子目录' })
+  await expect(subDir).toHaveAttribute('aria-expanded', 'false')
+  await subDir.click()
+  await expect(subDir).toHaveAttribute('aria-expanded', 'true')
+  await page.waitForTimeout(200)
+  await expect(subDir).toHaveAttribute('aria-expanded', 'true')
+  await subDir.click()
+  await expect(subDir).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.locator('.vault-sidebar .vault-file', { hasText: '笔记一.md' })).toBeVisible()
   await app.close()
 })

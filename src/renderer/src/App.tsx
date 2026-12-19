@@ -236,6 +236,15 @@ function App(): React.JSX.Element {
     setFindState({ open: false, replace: false, query: '', caseSensitive: false, status: { ...EMPTY_FIND_STATUS } })
   }, [activeTabId, doc.sourceMode])
 
+  const vaultFolderPath = doc.vault?.folderPath ?? null
+  const setVaultExpanded = doc.setVaultExpanded
+  const handleVaultExpandedChange = useCallback(
+    (dirs: string[]) => {
+      if (vaultFolderPath !== null) setVaultExpanded(vaultFolderPath, dirs)
+    },
+    [setVaultExpanded, vaultFolderPath],
+  )
+
   const closeFind = useCallback((): void => {
     editorRef.current?.clearFind()
     editorRef.current?.focus()
@@ -469,7 +478,10 @@ function App(): React.JSX.Element {
               <aside className="vault-sidebar">
                 <VaultTree
                   tree={doc.vault.entries}
+                  folderPath={doc.vault.folderPath}
                   currentPath={activeTab?.filePath ?? null}
+                  expandedDirs={doc.vaultExpandedByFolder[doc.vault.folderPath] ?? []}
+                  onExpandedChange={handleVaultExpandedChange}
                   onOpen={doc.openPath}
                   onOpenInCurrent={doc.openInCurrentTab}
                   onReveal={doc.revealFile}

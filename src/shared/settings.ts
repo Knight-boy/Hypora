@@ -55,6 +55,7 @@ export type Settings = {
   sidebarVisible: boolean
   sidebarWidth: number
   session: SessionSettings | null
+  vaultExpandedByFolder: Record<string, string[]>
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -68,6 +69,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sidebarVisible: true,
   sidebarWidth: SIDEBAR_WIDTH_DEFAULT,
   session: null,
+  vaultExpandedByFolder: {},
 }
 
 const MAX_RECENT_DOCUMENTS = 10
@@ -94,6 +96,29 @@ function normalizeSession(value: unknown): SessionSettings | null {
   return { files: [...files], activeFile }
 }
 
+export function normalizeVaultExpanded(value: unknown): Record<string, string[]> | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  const prototype = Object.getPrototypeOf(value)
+  if (prototype !== Object.prototype && prototype !== null) return null
+  const normalized: Record<string, string[]> = {}
+  for (const [folder, dirs] of Object.entries(value as Record<string, unknown>)) {
+    if (!Array.isArray(dirs) || !dirs.every((item) => typeof item === 'string')) continue
+    const seen = new Set<string>()
+    const unique: string[] = []
+    for (const dir of dirs) {
+      if (seen.has(dir)) continue
+      seen.add(dir)
+      unique.push(dir)
+    }
+    normalized[folder] = unique
+  }
+  return normalized
+}
+
+function cloneVaultExpanded(source: Record<string, string[]>): Record<string, string[]> {
+  return Object.fromEntries(Object.entries(source).map(([folder, dirs]) => [folder, [...dirs]]))
+}
+
 export function addRecentDocument(settings: Settings, filePath: string): Settings {
   const recentDocuments = [filePath]
   for (const item of settings.recentDocuments) {
@@ -109,6 +134,7 @@ export function mergeSettings(base: Settings, patch: unknown): Settings {
     ...base,
     recentDocuments: [...base.recentDocuments],
     lastFileByFolder: { ...base.lastFileByFolder },
+    vaultExpandedByFolder: cloneVaultExpanded(base.vaultExpandedByFolder),
   }
   if (typeof patch !== 'object' || patch === null) return merged
   const {
@@ -122,6 +148,7 @@ export function mergeSettings(base: Settings, patch: unknown): Settings {
     sidebarVisible,
     sidebarWidth,
     session,
+    vaultExpandedByFolder,
   } = patch as Record<string, unknown>
   if (windowBounds === null) {
     merged.windowBounds = null
@@ -149,5 +176,7 @@ export function mergeSettings(base: Settings, patch: unknown): Settings {
     merged.sidebarWidth = sidebarWidth
   }
   if (session !== undefined) merged.session = normalizeSession(session)
+  const normalizedVaultExpanded = normalizeVaultExpanded(vaultExpandedByFolder)
+  if (normalizedVaultExpanded !== null) merged.vaultExpandedByFolder = normalizedVaultExpanded
   return merged
 }
