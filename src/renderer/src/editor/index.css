@@ -61,6 +61,16 @@
   margin: 0 0 0.85em;
 }
 
+.hypora-find-match {
+  border-radius: 2px;
+  background: var(--hypora-find-bg);
+}
+
+.hypora-find-current {
+  background: var(--hypora-find-current-bg);
+  outline: 1px solid var(--hypora-find-current-border);
+}
+
 .markdown-editor .ProseMirror h1,
 .markdown-editor .ProseMirror h2,
 .markdown-editor .ProseMirror h3,

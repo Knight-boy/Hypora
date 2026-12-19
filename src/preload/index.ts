@@ -75,6 +75,8 @@ function menuActionForKey(event: PreloadKeyboardEvent): MenuAction | null {
   if (key === 'o') return 'open'
   if (key === 's') return 'save'
   if (key === 'w') return 'closeTab'
+  if (key === 'f') return 'find'
+  if (key === 'h') return 'replace'
   if (key === 'tab') return 'nextTab'
   if (key === '/') return 'toggleSourceMode'
   return null

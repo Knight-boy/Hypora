@@ -55,6 +55,7 @@ export type UseDocument = {
   headings: Heading[]
   editorSession: EditorSession
   notice: string | null
+  findRequest: { replace: boolean; seq: number } | null
   externalChange: ExternalChange | null
   openPath: (filePath: string) => void
   revealFile: (filePath: string) => void
@@ -118,6 +119,7 @@ export function useDocument(): UseDocument {
   const [notice, setNotice] = useState<string | null>(null)
   const [recoveries, setRecoveries] = useState<RecoveryEntry[]>([])
   const [tableDialogOpen, setTableDialogOpen] = useState(false)
+  const [findRequest, setFindRequest] = useState<{ replace: boolean; seq: number } | null>(null)
   const [sourceMode, setSourceMode] = useState(false)
   const [sidebarVisible, setSidebarVisible] = useState(DEFAULT_SETTINGS.sidebarVisible)
   const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SETTINGS.sidebarWidth)
@@ -130,6 +132,7 @@ export function useDocument(): UseDocument {
   const nextEditorKeyRef = useRef(1)
   const nextSourceKeyRef = useRef(1)
   const openRequestRef = useRef(0)
+  const findSeqRef = useRef(0)
   const initialOpenRef = useRef(false)
   const savingRef = useRef(false)
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -1457,6 +1460,13 @@ export function useDocument(): UseDocument {
     editorRef.current?.insertTable(row, col)
   }, [])
 
+  const requestFind = useCallback((replace: boolean): void => {
+    if (sourceModeRef.current || activeTabOf(stateRef.current) === null) return
+    const seq = findSeqRef.current + 1
+    findSeqRef.current = seq
+    setFindRequest({ replace, seq })
+  }, [])
+
   const runMenuAction = useCallback(
     (action: MenuAction): void => {
       if (action === 'new') createNew()
@@ -1464,6 +1474,8 @@ export function useDocument(): UseDocument {
       else if (action === 'openFolder') openFolder()
       else if (action === 'save') void save()
       else if (action === 'closeTab') closeDocument()
+      else if (action === 'find') requestFind(false)
+      else if (action === 'replace') requestFind(true)
       else if (action === 'nextTab') nextTab()
       else if (action === 'prevTab') prevTab()
       else if (action === 'toggleAutoSave') toggleAutoSave()
@@ -1490,6 +1502,7 @@ export function useDocument(): UseDocument {
       openDialog,
       openFolder,
       prevTab,
+      requestFind,
       save,
       toggleAutoSave,
       toggleSidebar,
@@ -1654,6 +1667,7 @@ export function useDocument(): UseDocument {
     headings,
     editorSession,
     notice,
+    findRequest,
     externalChange: activeTab?.externalChange ?? null,
     openPath,
     revealFile,

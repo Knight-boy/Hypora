@@ -60,6 +60,29 @@ export function installMenu(win: BrowserWindow): void {
       ],
     },
     {
+      label: '编辑',
+      submenu: [
+        { role: 'undo', label: '撤销' },
+        { role: 'redo', label: '重做' },
+        { type: 'separator' },
+        { role: 'cut', label: '剪切' },
+        { role: 'copy', label: '复制' },
+        { role: 'paste', label: '粘贴' },
+        { role: 'selectAll', label: '全选' },
+        { type: 'separator' },
+        {
+          label: '查找',
+          accelerator: 'CommandOrControl+F',
+          click: () => sendMenuAction(win, 'find'),
+        },
+        {
+          label: '替换',
+          accelerator: 'CommandOrControl+H',
+          click: () => sendMenuAction(win, 'replace'),
+        },
+      ],
+    },
+    {
       label: '插入',
       submenu: [
         {

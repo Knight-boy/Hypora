@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from '../../shared/settings'
 import { InsertTableDialog } from './editor/InsertTableDialog'
+import { EMPTY_FIND_STATUS, type FindStatus } from './editor/find/plugin'
 import { MarkdownEditor, type MarkdownEditorHandle } from './editor/MarkdownEditor'
+import { FindBar } from './find/FindBar'
 import { Outline } from './outline/Outline'
 import { SourceEditor, type SourceEditorHandle } from './source/SourceEditor'
 import { TabBar } from './tabs/TabBar'
@@ -118,8 +120,13 @@ const recoveryButtonStyle: CSSProperties = {
 }
 
 const editorAreaStyle: CSSProperties = {
+  position: 'relative',
   flex: 1,
   minHeight: 0,
+}
+
+const editorSurfaceStyle: CSSProperties = {
+  height: '100%',
 }
 
 const workspaceStyle: CSSProperties = {
@@ -164,6 +171,13 @@ function App(): React.JSX.Element {
   const sourceRef = useRef<SourceEditorHandle>(null)
   const sidebarRef = useRef<HTMLDivElement>(null)
   const [sidebarTab, setSidebarTab] = useState<'files' | 'outline'>('files')
+  const [findState, setFindState] = useState<{
+    open: boolean
+    replace: boolean
+    query: string
+    caseSensitive: boolean
+    status: FindStatus
+  }>({ open: false, replace: false, query: '', caseSensitive: false, status: { ...EMPTY_FIND_STATUS } })
   const hasFiles = doc.vault !== null
   const hasOutline = activeTab !== null
   const activeSidebarTab: 'files' | 'outline' =
@@ -205,6 +219,59 @@ function App(): React.JSX.Element {
       else editorRef.current?.scrollToHeading(level, text, index)
     },
     [doc.sourceMode, editorRef],
+  )
+
+  const findRequestSeq = doc.findRequest?.seq ?? null
+  useEffect(() => {
+    if (findRequestSeq === null || doc.findRequest === null) return
+    if (doc.sourceMode || activeTab === null) return
+    const replace = doc.findRequest.replace
+    setFindState((previous) => ({ ...previous, open: true, replace }))
+  }, [findRequestSeq])
+
+  const activeTabId = activeTab?.id ?? null
+  useEffect(() => {
+    if (!findState.open) return
+    editorRef.current?.clearFind()
+    setFindState({ open: false, replace: false, query: '', caseSensitive: false, status: { ...EMPTY_FIND_STATUS } })
+  }, [activeTabId, doc.sourceMode])
+
+  const closeFind = useCallback((): void => {
+    editorRef.current?.clearFind()
+    editorRef.current?.focus()
+    setFindState({ open: false, replace: false, query: '', caseSensitive: false, status: { ...EMPTY_FIND_STATUS } })
+  }, [editorRef])
+
+  const handleFindQueryChange = useCallback(
+    (query: string, caseSensitive: boolean): void => {
+      const status = editorRef.current?.setFindQuery(query, caseSensitive) ?? { ...EMPTY_FIND_STATUS }
+      setFindState((previous) => ({ ...previous, query, caseSensitive, status: { ...status } }))
+    },
+    [editorRef],
+  )
+
+  const handleFindStep = useCallback(
+    (direction: 'next' | 'prev'): void => {
+      const status = editorRef.current?.stepFind(direction) ?? { ...EMPTY_FIND_STATUS }
+      setFindState((previous) => ({ ...previous, status: { ...status } }))
+    },
+    [editorRef],
+  )
+
+  const handleFindReplace = useCallback(
+    (replacement: string): void => {
+      const status = editorRef.current?.replaceCurrentMatch(replacement) ?? { ...EMPTY_FIND_STATUS }
+      setFindState((previous) => ({ ...previous, status: { ...status } }))
+    },
+    [editorRef],
+  )
+
+  const handleFindReplaceAll = useCallback(
+    (replacement: string): void => {
+      const status = editorRef.current?.replaceAllMatches(replacement) ?? { ...EMPTY_FIND_STATUS }
+      setFindState((previous) => ({ ...previous, status: { ...status } }))
+    },
+    [editorRef],
   )
 
   const startSidebarResize = (event: ReactPointerEvent<HTMLDivElement>): void => {
@@ -445,15 +512,30 @@ function App(): React.JSX.Element {
               />
             </div>
           ) : (
-            <div className="editor-area" style={editorAreaStyle} onInputCapture={doc.markEdited}>
-              <MarkdownEditor
-                key={doc.editorSession.key}
-                ref={setEditorRef}
-                markdown={doc.editorSession.markdown}
-                documentPath={activeTab.filePath}
-                initialScrollTop={activeTab.scrollTop}
-                onChange={doc.onEditorChange}
-              />
+            <div className="editor-area" style={editorAreaStyle}>
+              <div className="editor-surface" style={editorSurfaceStyle} onInputCapture={doc.markEdited}>
+                <MarkdownEditor
+                  key={doc.editorSession.key}
+                  ref={setEditorRef}
+                  markdown={doc.editorSession.markdown}
+                  documentPath={activeTab.filePath}
+                  initialScrollTop={activeTab.scrollTop}
+                  onChange={doc.onEditorChange}
+                />
+              </div>
+              {findState.open && (
+                <FindBar
+                  replaceMode={findState.replace}
+                  query={findState.query}
+                  caseSensitive={findState.caseSensitive}
+                  status={findState.status}
+                  onQueryChange={handleFindQueryChange}
+                  onStep={handleFindStep}
+                  onReplace={handleFindReplace}
+                  onReplaceAll={handleFindReplaceAll}
+                  onClose={closeFind}
+                />
+              )}
             </div>
           )}
         </div>

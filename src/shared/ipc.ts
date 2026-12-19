@@ -17,6 +17,8 @@ export type MenuAction =
   | 'openFolder'
   | 'save'
   | 'closeTab'
+  | 'find'
+  | 'replace'
   | 'nextTab'
   | 'prevTab'
   | 'toggleAutoSave'

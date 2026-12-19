@@ -38,6 +38,16 @@ import { createFootnotePlugins } from './plugins/footnotes'
 import { htmlBrSchema, htmlTagMarks, remarkInlineHtmlPlugin } from './plugins/htmlTags'
 import { imageInputRule } from './plugins/image'
 import {
+  clearFind,
+  createFindPlugin,
+  EMPTY_FIND_STATUS,
+  replaceAllMatches,
+  replaceCurrentMatch,
+  setFindQuery,
+  stepFind,
+  type FindStatus,
+} from './find/plugin'
+import {
   createRawHtmlNodeViews,
   htmlBlockSchema,
   htmlInlineElementSchema,
@@ -69,6 +79,12 @@ export type MarkdownEditorHandle = {
   rewritePendingImageRefs(fileNames: ReadonlySet<string>): void
   scrollToHeading(level: number, text: string, index: number): void
   getScrollTop(): number
+  setFindQuery(query: string, caseSensitive: boolean): FindStatus
+  stepFind(direction: 'next' | 'prev'): FindStatus
+  clearFind(): void
+  focus(): void
+  replaceCurrentMatch(replacement: string): FindStatus
+  replaceAllMatches(replacement: string): FindStatus
 }
 export type MarkdownEditorProps = {
   markdown: string // 初始内容
@@ -255,6 +271,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     const imageRefreshersRef = useRef<Set<() => void>>(new Set())
     const footnoteRefreshersRef = useRef<Set<() => void>>(new Set())
     const codeBlockRefreshersRef = useRef<Set<() => void>>(new Set())
+    const pendingFindRef = useRef<{ query: string; caseSensitive: boolean } | null>(null)
 
     onChangeRef.current = onChange
     documentPathRef.current = documentPath
@@ -356,6 +373,58 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
           })
         },
         getScrollTop: () => scrollRef.current?.scrollTop ?? 0,
+        setFindQuery: (query: string, caseSensitive: boolean): FindStatus => {
+          pendingFindRef.current = query.length > 0 ? { query, caseSensitive } : null
+          const editor = editorRef.current
+          if (!editor || editor.status !== EditorStatus.Created) return { ...EMPTY_FIND_STATUS }
+          let status: FindStatus = { ...EMPTY_FIND_STATUS }
+          editor.action((ctx) => {
+            status = setFindQuery(ctx.get(editorViewCtx), query, caseSensitive)
+          })
+          return status
+        },
+        stepFind: (direction: 'next' | 'prev'): FindStatus => {
+          const editor = editorRef.current
+          if (!editor || editor.status !== EditorStatus.Created) return { ...EMPTY_FIND_STATUS }
+          let status: FindStatus = { ...EMPTY_FIND_STATUS }
+          editor.action((ctx) => {
+            status = stepFind(ctx.get(editorViewCtx), direction)
+          })
+          return status
+        },
+        clearFind: () => {
+          pendingFindRef.current = null
+          const editor = editorRef.current
+          if (!editor || editor.status !== EditorStatus.Created) return
+          editor.action((ctx) => {
+            clearFind(ctx.get(editorViewCtx))
+          })
+        },
+        focus: () => {
+          const editor = editorRef.current
+          if (!editor || editor.status !== EditorStatus.Created) return
+          editor.action((ctx) => {
+            ctx.get(editorViewCtx).focus()
+          })
+        },
+        replaceCurrentMatch: (replacement: string): FindStatus => {
+          const editor = editorRef.current
+          if (!editor || editor.status !== EditorStatus.Created) return { ...EMPTY_FIND_STATUS }
+          let status: FindStatus = { ...EMPTY_FIND_STATUS }
+          editor.action((ctx) => {
+            status = replaceCurrentMatch(ctx.get(editorViewCtx), replacement)
+          })
+          return status
+        },
+        replaceAllMatches: (replacement: string): FindStatus => {
+          const editor = editorRef.current
+          if (!editor || editor.status !== EditorStatus.Created) return { ...EMPTY_FIND_STATUS }
+          let status: FindStatus = { ...EMPTY_FIND_STATUS }
+          editor.action((ctx) => {
+            status = replaceAllMatches(ctx.get(editorViewCtx), replacement)
+          })
+          return status
+        },
       }),
       [insertImageAtCaret],
     )
@@ -410,6 +479,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         .use(cursor)
         .use(listener)
         .use(createPlaceholderPlugin())
+        .use(createFindPlugin())
         .use(createTableKeymap())
         .use(createImageViewPlugin(mediaContext))
 
@@ -430,6 +500,12 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
           })
           if (scrollRef.current !== null && initialScrollTopRef.current > 0) {
             scrollRef.current.scrollTop = initialScrollTopRef.current
+          }
+          const pendingFind = pendingFindRef.current
+          if (pendingFind !== null) {
+            editor.action((ctx) => {
+              setFindQuery(ctx.get(editorViewCtx), pendingFind.query, pendingFind.caseSensitive)
+            })
           }
         })
         .catch((error) => {
