@@ -140,6 +140,7 @@ contextBridge.exposeInMainWorld('hypora', {
     ipcRenderer.invoke(IPC.activateDocument, filePath),
   revealDocument: (filePath: string): Promise<RevealResult> =>
     ipcRenderer.invoke(IPC.revealDocument, filePath),
+  openExternal: (url: string): Promise<boolean> => ipcRenderer.invoke(IPC.openExternal, url),
   saveImage: (data: ArrayBuffer, extension: string): Promise<ImageSaveResult> =>
     ipcRenderer.invoke(IPC.saveImage, { data, extension }),
   importImage: (filePath: string): Promise<ImageSaveResult> => ipcRenderer.invoke(IPC.importImage, { filePath }),

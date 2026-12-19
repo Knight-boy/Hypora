@@ -81,6 +81,7 @@ export const IPC = {
   unwatchDocument: 'document:unwatch',
   activateDocument: 'document:activate',
   revealDocument: 'document:reveal',
+  openExternal: 'shell:open-external',
   saveImage: 'image:save',
   importImage: 'image:import',
   pickDocument: 'dialog:pick-document',

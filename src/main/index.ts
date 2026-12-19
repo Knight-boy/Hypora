@@ -1,9 +1,11 @@
 import { app, BrowserWindow, dialog } from 'electron'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { registerDialogIpc } from './dialogs'
 import { registerDocumentIpc } from './documents'
 import { registerExportIpc } from './export'
 import { getPendingAssetsDir, registerImageIpc, registerImageScheme } from './images'
+import { hardenWindowNavigation, registerLinkIpc } from './links'
 import { installMenu } from './menu'
 import { registerRecoveryIpc } from './recovery'
 import { registerSettingsIpc } from './settings'
@@ -56,6 +58,11 @@ function createWindow(): void {
 
   installMenu(mainWindow)
 
+  const rendererUrl =
+    process.env['ELECTRON_RENDERER_URL'] ??
+    pathToFileURL(join(__dirname, '../renderer/index.html')).href
+  hardenWindowNavigation(mainWindow, rendererUrl)
+
   const load = process.env['ELECTRON_RENDERER_URL']
     ? mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])
     : mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
@@ -72,6 +79,7 @@ app.whenReady().then(() => {
   registerVaultIpc()
   registerExportIpc()
   registerRecoveryIpc()
+  registerLinkIpc()
   createWindow()
 })
 

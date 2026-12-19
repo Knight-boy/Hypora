@@ -37,6 +37,7 @@ declare global {
       unwatchDocument(filePath: string): Promise<void>
       activateDocument(filePath: string | null): Promise<void>
       revealDocument(filePath: string): Promise<RevealResult>
+      openExternal(url: string): Promise<boolean>
       saveImage(data: ArrayBuffer, extension: string): Promise<ImageSaveResult>
       importImage(filePath: string): Promise<ImageSaveResult>
       getPathForFile(file: File): string

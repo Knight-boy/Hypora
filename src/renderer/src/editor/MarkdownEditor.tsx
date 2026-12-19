@@ -16,6 +16,7 @@ import {
   rewritePendingImageSrc,
 } from '../../../shared/images'
 import { joinFrontMatter, splitFrontMatter } from '../frontMatter'
+import { classifyLink, type LinkTarget } from '../../../shared/links'
 import { imageDisplayFor } from './imageDisplay'
 import { remarkCjkFriendly } from './remark/cjkFriendly'
 import { highlightInputRule, highlightSchema, remarkHighlightPlugin } from './plugins/highlight'
@@ -91,6 +92,7 @@ export type MarkdownEditorProps = {
   documentPath: string | null // 当前文档路径；未命名文档为 null
   initialScrollTop?: number // 重新挂载时恢复的滚动位置
   onChange: () => void // 用户的编辑导致内容变化时调用
+  onOpenLink: (target: LinkTarget) => void
 }
 
 const placeholderKey = new PluginKey('hypora-placeholder')
@@ -258,7 +260,7 @@ function createTableKeymap() {
 }
 
 export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
-  function MarkdownEditor({ markdown, documentPath, initialScrollTop = 0, onChange }, ref) {
+  function MarkdownEditor({ markdown, documentPath, initialScrollTop = 0, onChange, onOpenLink }, ref) {
     const rootRef = useRef<HTMLDivElement>(null)
     const scrollRef = useRef<HTMLDivElement>(null)
     const initialScrollTopRef = useRef(initialScrollTop)
@@ -266,6 +268,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     const initialBodyRef = useRef(initialSplit.body)
     const frontMatterRef = useRef(initialSplit.frontMatter)
     const onChangeRef = useRef(onChange)
+    const onOpenLinkRef = useRef(onOpenLink)
     const editorRef = useRef<Editor | null>(null)
     const documentPathRef = useRef(documentPath)
     const imageRefreshersRef = useRef<Set<() => void>>(new Set())
@@ -274,6 +277,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     const pendingFindRef = useRef<{ query: string; caseSensitive: boolean } | null>(null)
 
     onChangeRef.current = onChange
+    onOpenLinkRef.current = onOpenLink
     documentPathRef.current = documentPath
 
     useEffect(() => {
@@ -563,15 +567,27 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         })()
       }
 
+      const handleLinkClick = (event: MouseEvent): void => {
+        if (!event.ctrlKey && !event.metaKey) return
+        const anchor = (event.target as Element | null)?.closest('a[href]')
+        if (!(anchor instanceof HTMLAnchorElement)) return
+        event.preventDefault()
+        event.stopPropagation()
+        const href = anchor.getAttribute('href') ?? ''
+        onOpenLinkRef.current(classifyLink(href, documentPathRef.current))
+      }
+
       root.addEventListener('paste', handlePaste)
       root.addEventListener('dragover', handleDragOver)
       root.addEventListener('drop', handleDrop)
+      root.addEventListener('click', handleLinkClick, true)
 
       return () => {
         disposed = true
         root.removeEventListener('paste', handlePaste)
         root.removeEventListener('dragover', handleDragOver)
         root.removeEventListener('drop', handleDrop)
+        root.removeEventListener('click', handleLinkClick, true)
         if (editorRef.current === editor) editorRef.current = null
         void editor.destroy().catch((error) => {
           console.error('[MarkdownEditor] 销毁编辑器失败', error)

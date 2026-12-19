@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import type { ExportFormat, ExternalChange, MenuAction, RecoveryEntry, VaultListing } from '../../shared/ipc'
 import { rewritePendingImageRefs } from '../../shared/images'
+import type { LinkTarget } from '../../shared/links'
 import {
   addRecentDocument,
   clampSidebarWidth,
@@ -58,6 +59,7 @@ export type UseDocument = {
   findRequest: { replace: boolean; seq: number } | null
   externalChange: ExternalChange | null
   openPath: (filePath: string) => void
+  openLink: (target: LinkTarget) => void
   revealFile: (filePath: string) => void
   openDialog: () => void
   openInCurrentTab: (filePath: string) => void
@@ -846,6 +848,29 @@ export function useDocument(): UseDocument {
       schedulePersistSession,
       snapshotActive,
     ],
+  )
+
+  const openLink = useCallback(
+    (target: LinkTarget): void => {
+      if (target.kind === 'external') {
+        void window.hypora
+          .openExternal(target.url)
+          .then((ok) => {
+            if (!ok) showNotice('无法打开该链接')
+          })
+          .catch((error: unknown) => {
+            console.error('[Hypora] 打开外部链接失败', error)
+            showNotice('无法打开该链接')
+          })
+        return
+      }
+      if (target.kind === 'markdown') {
+        openPath(target.filePath)
+        return
+      }
+      showNotice('仅支持打开 http、https、mailto 链接或相对路径的 Markdown 文件')
+    },
+    [openPath, showNotice],
   )
 
   const openInCurrentTab = useCallback(
@@ -1670,6 +1695,7 @@ export function useDocument(): UseDocument {
     findRequest,
     externalChange: activeTab?.externalChange ?? null,
     openPath,
+    openLink,
     revealFile,
     openDialog,
     openInCurrentTab,

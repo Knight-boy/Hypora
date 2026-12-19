@@ -521,6 +521,7 @@ function App(): React.JSX.Element {
                   documentPath={activeTab.filePath}
                   initialScrollTop={activeTab.scrollTop}
                   onChange={doc.onEditorChange}
+                  onOpenLink={doc.openLink}
                 />
               </div>
               {findState.open && (
