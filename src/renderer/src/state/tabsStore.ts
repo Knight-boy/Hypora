@@ -16,6 +16,7 @@ export type Tab = {
   selection: EditorSelection | null
   externalChange: ExternalChange | null
   untitledRecoveryId: string | null
+  pinned: boolean
 }
 
 export type TabsState = { kind: 'empty' } | { kind: 'tabs'; tabs: Tab[]; activeId: string }
@@ -57,6 +58,8 @@ export type TabsAction =
   | { type: 'keepLocal'; id: string; diskBaseline: string }
   | { type: 'relocate'; id: string; filePath: string }
   | { type: 'setExternal'; id: string; change: ExternalChange | null }
+  | { type: 'move'; id: string; toIndex: number }
+  | { type: 'setPinned'; id: string; pinned: boolean }
   | { type: 'setUntitledRecoveryId'; id: string; untitledRecoveryId: string | null }
   | { type: 'setEditorKey'; id: string; editorKey: number }
   | { type: 'setSaveError'; id: string; message: string | null }
@@ -68,6 +71,23 @@ function hasTab(state: TabsState, id: string): state is { kind: 'tabs'; tabs: Ta
 function updateTab(state: TabsState, id: string, update: (tab: Tab) => Tab): TabsState {
   if (!hasTab(state, id)) return state
   const tabs = state.tabs.map((tab) => (tab.id === id ? update(tab) : tab))
+  return { ...state, tabs }
+}
+
+function sameOrder(a: Tab[], b: Tab[]): boolean {
+  return a.length === b.length && a.every((tab, index) => tab === b[index])
+}
+
+// 不变量：固定标签始终排在未固定标签之前，两组内部各自保持相对顺序。
+function normalizePinned(tabs: Tab[]): Tab[] {
+  if (!tabs.some((tab) => tab.pinned)) return tabs
+  const pinned = tabs.filter((tab) => tab.pinned)
+  if (pinned.every((tab, index) => tab === tabs[index])) return tabs
+  return [...pinned, ...tabs.filter((tab) => !tab.pinned)]
+}
+
+function replaceTabs(state: TabsState, tabs: Tab[]): TabsState {
+  if (state.kind === 'empty' || sameOrder(tabs, state.tabs)) return state
   return { ...state, tabs }
 }
 
@@ -152,6 +172,25 @@ export function tabsReducer(state: TabsState, action: TabsAction): TabsState {
       return updateTab(state, action.id, (tab) => ({ ...tab, filePath: action.filePath }))
     case 'setExternal':
       return updateTab(state, action.id, (tab) => ({ ...tab, externalChange: action.change }))
+    case 'move': {
+      if (state.kind === 'empty') return state
+      const from = state.tabs.findIndex((tab) => tab.id === action.id)
+      if (from < 0) return state
+      const moving = state.tabs[from]
+      const rest = state.tabs.filter((tab) => tab.id !== action.id)
+      const insertAt = action.toIndex > from ? action.toIndex - 1 : action.toIndex
+      const bounded = Math.max(0, Math.min(rest.length, insertAt))
+      return replaceTabs(state, normalizePinned([...rest.slice(0, bounded), moving, ...rest.slice(bounded)]))
+    }
+    case 'setPinned': {
+      if (state.kind === 'empty') return state
+      const current = state.tabs.find((tab) => tab.id === action.id)
+      if (current === undefined || current.pinned === action.pinned) return state
+      const updated = state.tabs.map((tab) =>
+        tab.id === action.id ? { ...tab, pinned: action.pinned } : tab,
+      )
+      return replaceTabs(state, normalizePinned(updated))
+    }
     case 'setUntitledRecoveryId':
       return updateTab(state, action.id, (tab) => ({
         ...tab,
@@ -193,13 +232,18 @@ export function tabsTitle(state: TabsState): string {
   return `${baseName}${active.dirty ? ' *' : ''} - Hypora`
 }
 
-export function sessionFromState(state: TabsState): { files: string[]; activeFile: string | null } | null {
+export function sessionFromState(
+  state: TabsState,
+): { files: string[]; activeFile: string | null; pinnedFiles: string[] } | null {
   if (state.kind === 'empty') return null
   const files: string[] = []
+  const pinnedFiles: string[] = []
   for (const tab of state.tabs) {
-    if (tab.filePath !== null) files.push(tab.filePath)
+    if (tab.filePath === null) continue
+    files.push(tab.filePath)
+    if (tab.pinned) pinnedFiles.push(tab.filePath)
   }
   if (files.length === 0) return null
   const active = activeTabOf(state)
-  return { files, activeFile: active?.filePath ?? null }
+  return { files, activeFile: active?.filePath ?? null, pinnedFiles }
 }

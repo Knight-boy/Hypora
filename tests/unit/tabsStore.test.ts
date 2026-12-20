@@ -27,6 +27,7 @@ function makeTab(overrides: Partial<Tab> = {}): Tab {
     selection: null,
     externalChange: null,
     untitledRecoveryId: null,
+    pinned: false,
     ...overrides,
   }
 }
@@ -274,11 +275,53 @@ test('sessionFromState 跳过未命名标签，activeFile 为当前标签路径�
     makeTab({ id: 'u', filePath: null }),
     makeTab({ id: 'b', filePath: 'D:\\b.md' }),
   )
-  expect(sessionFromState(state)).toEqual({ files: ['D:\\a.md', 'D:\\b.md'], activeFile: 'D:\\b.md' })
+  expect(sessionFromState(state)).toEqual({
+    files: ['D:\\a.md', 'D:\\b.md'],
+    activeFile: 'D:\\b.md',
+    pinnedFiles: [],
+  })
   const onUntitled = tabsReducer(state, { type: 'activate', id: 'u' })
-  expect(sessionFromState(onUntitled)).toEqual({ files: ['D:\\a.md', 'D:\\b.md'], activeFile: null })
+  expect(sessionFromState(onUntitled)).toEqual({
+    files: ['D:\\a.md', 'D:\\b.md'],
+    activeFile: null,
+    pinnedFiles: [],
+  })
   expect(sessionFromState(opened(makeTab({ id: 'u', filePath: null })))).toBeNull()
   expect(sessionFromState(empty)).toBeNull()
+})
+
+test('move 重排标签，固定标签始终在前', () => {
+  const state = opened(makeTab({ id: 'a' }), makeTab({ id: 'b' }), makeTab({ id: 'c' }))
+  const moved = tabsReducer(state, { type: 'move', id: 'c', toIndex: 0 })
+  if (moved.kind !== 'tabs') throw new Error('expected tabs')
+  expect(moved.tabs.map((t) => t.id)).toEqual(['c', 'a', 'b'])
+
+  const pinned = tabsReducer(moved, { type: 'setPinned', id: 'b', pinned: true })
+  if (pinned.kind !== 'tabs') throw new Error('expected tabs')
+  expect(pinned.tabs.map((t) => t.id)).toEqual(['b', 'c', 'a'])
+
+  const cross = tabsReducer(pinned, { type: 'move', id: 'a', toIndex: 0 })
+  if (cross.kind !== 'tabs') throw new Error('expected tabs')
+  // 跨组移动仍被规范化为“固定在前”；具体插入位置按请求执行。
+  expect(cross.tabs.map((t) => t.id)).toEqual(['b', 'a', 'c'])
+
+  const clamped = tabsReducer(state, { type: 'move', id: 'a', toIndex: 99 })
+  if (clamped.kind !== 'tabs') throw new Error('expected tabs')
+  expect(clamped.tabs.map((t) => t.id)).toEqual(['b', 'c', 'a'])
+  expect(tabsReducer(state, { type: 'move', id: 'missing', toIndex: 0 })).toBe(state)
+  expect(tabsReducer(pinned, { type: 'setPinned', id: 'b', pinned: true })).toBe(pinned)
+})
+
+test('sessionFromState 记录固定标签的文件路径', () => {
+  const state = opened(
+    makeTab({ id: 'a', filePath: 'D:\\a.md', pinned: true }),
+    makeTab({ id: 'b', filePath: 'D:\\b.md' }),
+  )
+  expect(sessionFromState(state)).toEqual({
+    files: ['D:\\a.md', 'D:\\b.md'],
+    activeFile: 'D:\\b.md',
+    pinnedFiles: ['D:\\a.md'],
+  })
 })
 
 test('tabsTitle 与 anyDirty', () => {
@@ -299,5 +342,9 @@ test('tabsTitle 与 anyDirty', () => {
     activeId: 'b',
   })
   expect(tabsTitle(restored)).toBe('未命名 - Hypora')
-  expect(sessionFromState(restored)).toEqual({ files: ['D:\\notes\\a.md'], activeFile: null })
+  expect(sessionFromState(restored)).toEqual({
+    files: ['D:\\notes\\a.md'],
+    activeFile: null,
+    pinnedFiles: [],
+  })
 })

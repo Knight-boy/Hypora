@@ -279,6 +279,7 @@ export function useDocument(): UseDocument {
         selection: null,
         externalChange: null,
         untitledRecoveryId: init.untitledRecoveryId ?? null,
+        pinned: false,
       }
     },
     [],
