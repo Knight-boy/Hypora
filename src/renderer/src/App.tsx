@@ -444,6 +444,10 @@ function App(): React.JSX.Element {
           onClose={doc.closeTab}
           onNew={doc.createNew}
           onReveal={doc.revealFile}
+          onMove={doc.moveTab}
+          onTogglePin={doc.togglePinTab}
+          onCloseOthers={doc.closeOtherTabs}
+          onCloseRight={doc.closeTabsToRight}
         />
       )}
       <div className="workspace" style={workspaceStyle}>

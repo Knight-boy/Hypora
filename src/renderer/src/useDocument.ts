@@ -90,6 +90,10 @@ export type UseDocument = {
   createNew: () => void
   activateTab: (id: string) => void
   closeTab: (id: string) => void
+  moveTab: (id: string, toIndex: number) => void
+  togglePinTab: (id: string) => void
+  closeOtherTabs: (id: string) => void
+  closeTabsToRight: (id: string) => void
   nextTab: () => void
   prevTab: () => void
   save: () => Promise<void>
@@ -1236,62 +1240,61 @@ export function useDocument(): UseDocument {
     })()
   }, [apply, buildTab, clearAutosaveTimer, leaveActiveTab, mountTab, schedulePersistSession, snapshotActive])
 
-  const closeTab = useCallback(
-    (id: string): void => {
+  const closeTabNow = useCallback(
+    async (id: string): Promise<boolean> => {
       const initial = tabOf(id)
-      if (initial === null) return
+      if (initial === null) return false
       const isActiveInitially = activeTabOf(stateRef.current)?.id === id
-      void (async () => {
-        if (isActiveInitially) snapshotActive()
-        let tab = tabOf(id)
-        if (tab === null) return
-        if (settingsRef.current.autoSave && tab.filePath !== null && tab.externalChange === null) {
-          while (true) {
-            tab = tabOf(id)
-            if (tab === null) return
-            if (!tab.dirty) break
-            if (savingRef.current) {
-              await waitForSave()
-              continue
-            }
-            const outcome = await performSave(id, false, 'auto')
-            if (outcome === 'saved' || outcome === 'saved-dirty' || outcome === 'clean' || outcome === 'busy') continue
-            // 保存失败：保留标签并显示错误，不关闭。
-            return
+      if (isActiveInitially) snapshotActive()
+      let tab = tabOf(id)
+      if (tab === null) return false
+      if (settingsRef.current.autoSave && tab.filePath !== null && tab.externalChange === null) {
+        while (true) {
+          tab = tabOf(id)
+          if (tab === null) return false
+          if (!tab.dirty) break
+          if (savingRef.current) {
+            await waitForSave()
+            continue
           }
-        } else if (tab.dirty) {
-          if (!window.confirm(DISCARD_CONFIRM_MESSAGE)) return
+          const outcome = await performSave(id, false, 'auto')
+          if (outcome === 'saved' || outcome === 'saved-dirty' || outcome === 'clean' || outcome === 'busy') continue
+          // 保存失败：保留标签并显示错误，不关闭。
+          return false
         }
-        const closing = tabOf(id)
-        if (closing === null) return
-        const closingActive = activeTabOf(stateRef.current)?.id === id
-        if (closingActive) clearAutosaveTimer()
-        if (closing.filePath !== null) {
-          void window.hypora.unwatchDocument(closing.filePath).catch((error: unknown) => {
-            console.error('[Hypora] 停止文件监听失败', error)
+      } else if (tab.dirty) {
+        if (!window.confirm(DISCARD_CONFIRM_MESSAGE)) return false
+      }
+      const closing = tabOf(id)
+      if (closing === null) return false
+      const closingActive = activeTabOf(stateRef.current)?.id === id
+      if (closingActive) clearAutosaveTimer()
+      if (closing.filePath !== null) {
+        void window.hypora.unwatchDocument(closing.filePath).catch((error: unknown) => {
+          console.error('[Hypora] 停止文件监听失败', error)
+        })
+      }
+      clearRecoveryForTab(closing)
+      apply({ type: 'close', id })
+      schedulePersistSession()
+      setTableDialogOpen(false)
+      if (closingActive) {
+        setOpenError(null)
+        const next = activeTabOf(stateRef.current)
+        if (next === null) {
+          setHeadings([])
+          sourceMarkdownRef.current = ''
+          void window.hypora.activateDocument(null).catch((error: unknown) => {
+            console.error('[Hypora] 重置图片保存位置失败', error)
+          })
+        } else {
+          remountTab(next.id, next.markdown, next.selection, true)
+          void window.hypora.activateDocument(next.filePath).catch((error: unknown) => {
+            console.error('[Hypora] 切换当前文档目录失败', error)
           })
         }
-        clearRecoveryForTab(closing)
-        apply({ type: 'close', id })
-        schedulePersistSession()
-        setTableDialogOpen(false)
-        if (closingActive) {
-          setOpenError(null)
-          const next = activeTabOf(stateRef.current)
-          if (next === null) {
-            setHeadings([])
-            sourceMarkdownRef.current = ''
-            void window.hypora.activateDocument(null).catch((error: unknown) => {
-              console.error('[Hypora] 重置图片保存位置失败', error)
-            })
-          } else {
-            remountTab(next.id, next.markdown, next.selection, true)
-            void window.hypora.activateDocument(next.filePath).catch((error: unknown) => {
-              console.error('[Hypora] 切换当前文档目录失败', error)
-            })
-          }
-        }
-      })()
+      }
+      return true
     },
     [
       apply,
@@ -1304,6 +1307,61 @@ export function useDocument(): UseDocument {
       tabOf,
       waitForSave,
     ],
+  )
+
+  const closeTab = useCallback(
+    (id: string): void => {
+      void closeTabNow(id)
+    },
+    [closeTabNow],
+  )
+
+  // 批量关闭：固定标签永远跳过，目标标签本身不关闭；逐个复用保存/确认流程。
+  const closeOtherTabs = useCallback(
+    (id: string): void => {
+      const state = stateRef.current
+      if (state.kind === 'empty') return
+      const targets = state.tabs.filter((tab) => tab.id !== id && !tab.pinned).map((tab) => tab.id)
+      void (async () => {
+        for (const target of targets) await closeTabNow(target)
+      })()
+    },
+    [closeTabNow],
+  )
+
+  const closeTabsToRight = useCallback(
+    (id: string): void => {
+      const state = stateRef.current
+      if (state.kind === 'empty') return
+      const index = state.tabs.findIndex((tab) => tab.id === id)
+      if (index < 0) return
+      const targets = state.tabs
+        .slice(index + 1)
+        .filter((tab) => !tab.pinned)
+        .map((tab) => tab.id)
+      void (async () => {
+        for (const target of targets) await closeTabNow(target)
+      })()
+    },
+    [closeTabNow],
+  )
+
+  const moveTab = useCallback(
+    (id: string, toIndex: number): void => {
+      apply({ type: 'move', id, toIndex })
+      schedulePersistSession()
+    },
+    [apply, schedulePersistSession],
+  )
+
+  const togglePinTab = useCallback(
+    (id: string): void => {
+      const tab = tabOf(id)
+      if (tab === null) return
+      apply({ type: 'setPinned', id, pinned: !tab.pinned })
+      schedulePersistSession()
+    },
+    [apply, schedulePersistSession, tabOf],
   )
 
   const vaultPathBlocked = useCallback((targetPath: string, isDirectory: boolean): string | null => {
@@ -1534,6 +1592,12 @@ export function useDocument(): UseDocument {
           // 恢复期间用户已经新建或打开了标签，不要抢走当前标签或覆盖其内容。
           if (stateRef.current.kind !== 'empty' || openRequestRef.current !== requestAtStart) return
           for (const item of restored) apply({ type: 'open', tab: item.tab })
+          const pinnedFiles = session.pinnedFiles ?? []
+          for (const item of restored) {
+            if (item.filePath !== null && pinnedFiles.some((pinned) => samePath(pinned, item.filePath))) {
+              apply({ type: 'setPinned', id: item.tab.id, pinned: true })
+            }
+          }
           const activeFile = session.activeFile
           const preferred =
             activeFile !== null
@@ -2067,6 +2131,10 @@ export function useDocument(): UseDocument {
     createNew,
     activateTab,
     closeTab,
+    moveTab,
+    togglePinTab,
+    closeOtherTabs,
+    closeTabsToRight,
     nextTab,
     prevTab,
     save,

@@ -320,7 +320,7 @@ test('重启后恢复上次打开的标签和当前标签，缺失文件被跳�
   await expect(page1).toHaveTitle('第二篇 - Hypora')
   await expect
     .poll(() => page1.evaluate(() => window.hypora.getSettings().then((settings) => settings.session)))
-    .toEqual({ files: [first, second, third], activeFile: second })
+    .toEqual({ files: [first, second, third], activeFile: second, pinnedFiles: [] })
   await app1.close()
 
   await fs.rm(third)

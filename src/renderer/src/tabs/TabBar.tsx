@@ -15,9 +15,13 @@ export type TabBarProps = {
   onClose: (id: string) => void
   onNew: () => void
   onReveal: (filePath: string) => void
+  onMove: (id: string, toIndex: number) => void
+  onTogglePin: (id: string) => void
+  onCloseOthers: (id: string) => void
+  onCloseRight: (id: string) => void
 }
 
-type TabMenuState = { filePath: string; x: number; y: number }
+type TabMenuState = { tabId: string; filePath: string | null; pinned: boolean; x: number; y: number }
 
 function tabTitle(filePath: string | null): string {
   if (filePath === null) return '未命名'
@@ -64,12 +68,25 @@ function computeVisibleIds(tabs: Tab[], activeId: string, widths: number[], cont
   return visible.map((index) => tabs[index].id)
 }
 
-export function TabBar({ tabs, activeId, onActivate, onClose, onNew, onReveal }: TabBarProps): React.JSX.Element {
+export function TabBar({
+  tabs,
+  activeId,
+  onActivate,
+  onClose,
+  onNew,
+  onReveal,
+  onMove,
+  onTogglePin,
+  onCloseOthers,
+  onCloseRight,
+}: TabBarProps): React.JSX.Element {
   const barRef = useRef<HTMLDivElement>(null)
   const measureRef = useRef<HTMLDivElement>(null)
   const overflowButtonRef = useRef<HTMLButtonElement>(null)
   const [visibleIds, setVisibleIds] = useState<string[]>(() => tabs.map((tab) => tab.id))
   const [menu, setMenu] = useState<TabMenuState | null>(null)
+  const [dragId, setDragId] = useState<string | null>(null)
+  const [dropTarget, setDropTarget] = useState<{ id: string; side: 'left' | 'right' } | null>(null)
   const [overflowOpen, setOverflowOpen] = useState(false)
   const [overflowAnchor, setOverflowAnchor] = useState<{ x: number; y: number } | null>(null)
   const { ref: overflowMenuRef, style: overflowMenuStyle } = useMenuPosition(overflowOpen ? overflowAnchor : null)
@@ -186,15 +203,53 @@ export function TabBar({ tabs, activeId, onActivate, onClose, onNew, onReveal }:
       <div ref={barRef} className="tab-bar" role="tablist" aria-label="标签页">
         {visibleTabs.map((tab) => {
           const isActive = tab.id === activeId
+          const dragging = dragId === tab.id
           return (
             <div
               key={tab.id}
-              className="tab"
+              className={`tab${dropTarget?.id === tab.id ? ` tab-drop-${dropTarget.side}` : ''}${dragging ? ' tab-dragging' : ''}`}
               role="tab"
               aria-selected={isActive}
               data-tab-id={tab.id}
               tabIndex={isActive ? 0 : -1}
               title={tab.filePath ?? '未命名'}
+              draggable
+              onDragStart={(event) => {
+                setDragId(tab.id)
+                event.dataTransfer.setData('text/plain', tab.id)
+                event.dataTransfer.effectAllowed = 'move'
+              }}
+              onDragOver={(event) => {
+                if (dragId === null || dragId === tab.id) return
+                const dragged = tabs.find((item) => item.id === dragId)
+                // 只在同一分组（固定/未固定）内允许排序。
+                if (dragged === undefined || dragged.pinned !== tab.pinned) return
+                event.preventDefault()
+                event.dataTransfer.dropEffect = 'move'
+                const rect = event.currentTarget.getBoundingClientRect()
+                const side = event.clientX < rect.left + rect.width / 2 ? 'left' : 'right'
+                setDropTarget((previous) =>
+                  previous?.id === tab.id && previous.side === side ? previous : { id: tab.id, side },
+                )
+              }}
+              onDragLeave={(event) => {
+                if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return
+                setDropTarget((previous) => (previous?.id === tab.id ? null : previous))
+              }}
+              onDrop={(event) => {
+                if (dragId === null || dropTarget === null) return
+                event.preventDefault()
+                const targetIndex = tabs.findIndex((item) => item.id === dropTarget.id)
+                if (targetIndex >= 0) {
+                  onMove(dragId, targetIndex + (dropTarget.side === 'right' ? 1 : 0))
+                }
+                setDragId(null)
+                setDropTarget(null)
+              }}
+              onDragEnd={() => {
+                setDragId(null)
+                setDropTarget(null)
+              }}
               onClick={() => onActivate(tab.id)}
               onAuxClick={(event) => {
                 if (event.button === 1) {
@@ -205,11 +260,7 @@ export function TabBar({ tabs, activeId, onActivate, onClose, onNew, onReveal }:
               onContextMenu={(event) => {
                 event.preventDefault()
                 setOverflowOpen(false)
-                if (tab.filePath !== null) {
-                  setMenu({ filePath: tab.filePath, x: event.clientX, y: event.clientY })
-                } else {
-                  setMenu(null)
-                }
+                setMenu({ tabId: tab.id, filePath: tab.filePath, pinned: tab.pinned, x: event.clientX, y: event.clientY })
               }}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' || event.key === ' ') {
@@ -218,6 +269,11 @@ export function TabBar({ tabs, activeId, onActivate, onClose, onNew, onReveal }:
                 }
               }}
             >
+              {tab.pinned && (
+                <span className="tab-pin" aria-label="已固定" title="已固定">
+                  📌
+                </span>
+              )}
               <span className="tab-title">{tabTitle(tab.filePath)}</span>
               {tab.dirty && (
                 <span className="tab-dirty" aria-label="未保存">
@@ -266,6 +322,7 @@ export function TabBar({ tabs, activeId, onActivate, onClose, onNew, onReveal }:
       <div ref={measureRef} className="tab-measure" aria-hidden="true">
         {tabs.map((tab) => (
           <div key={tab.id} className="tab-measure-item">
+            {tab.pinned && <span className="tab-measure-pin">📌</span>}
             <span className="tab-measure-title">{tabTitle(tab.filePath)}</span>
             {tab.dirty && <span className="tab-measure-dirty">•</span>}
             <span className="tab-measure-close">×</span>
@@ -323,12 +380,62 @@ export function TabBar({ tabs, activeId, onActivate, onClose, onNew, onReveal }:
             role="menuitem"
             className="tab-menu-item"
             onClick={() => {
-              const filePath = menu.filePath
+              const tabId = menu.tabId
               setMenu(null)
-              onReveal(filePath)
+              onTogglePin(tabId)
             }}
           >
-            在文件夹中显示
+            {menu.pinned ? '取消固定' : '固定标签'}
+          </button>
+          {menu.filePath !== null && (
+            <button
+              type="button"
+              role="menuitem"
+              className="tab-menu-item"
+              onClick={() => {
+                const filePath = menu.filePath
+                setMenu(null)
+                if (filePath !== null) onReveal(filePath)
+              }}
+            >
+              在文件夹中显示
+            </button>
+          )}
+          <button
+            type="button"
+            role="menuitem"
+            className="tab-menu-item"
+            onClick={() => {
+              const tabId = menu.tabId
+              setMenu(null)
+              onClose(tabId)
+            }}
+          >
+            关闭
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="tab-menu-item"
+            onClick={() => {
+              const tabId = menu.tabId
+              setMenu(null)
+              onCloseOthers(tabId)
+            }}
+          >
+            关闭其他标签
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="tab-menu-item"
+            onClick={() => {
+              const tabId = menu.tabId
+              setMenu(null)
+              onCloseRight(tabId)
+            }}
+          >
+            关闭右侧标签
           </button>
         </div>
       )}

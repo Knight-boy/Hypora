@@ -29,6 +29,45 @@
   background: var(--hypora-bg);
 }
 
+.tab {
+  position: relative;
+}
+
+.tab-drop-left::before,
+.tab-drop-right::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--hypora-accent);
+}
+
+.tab-drop-left::before {
+  left: 0;
+}
+
+.tab-drop-right::before {
+  right: 0;
+}
+
+.tab-dragging {
+  opacity: 0.55;
+}
+
+.tab-pin {
+  flex: none;
+  font-size: 11px;
+  line-height: 1;
+  opacity: 0.8;
+}
+
+.tab-measure-pin {
+  flex: none;
+  font-size: 11px;
+  line-height: 1;
+}
+
 .tab[aria-selected='true'] {
   background: var(--hypora-bg);
   color: var(--hypora-fg);
