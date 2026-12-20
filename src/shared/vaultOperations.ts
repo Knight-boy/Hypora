@@ -45,3 +45,7 @@ export function isPathInside(parent: string, child: string): boolean {
   if (base.length === 0) return target.length > 0
   return target !== base && target.startsWith(`${base}/`)
 }
+
+export function sameVaultPath(a: string, b: string): boolean {
+  return foldPath(a).toLowerCase() === foldPath(b).toLowerCase()
+}

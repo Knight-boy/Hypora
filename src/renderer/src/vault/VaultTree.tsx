@@ -103,6 +103,8 @@ function InlineEdit({
         value={value}
         onChange={(event) => setValue(event.target.value)}
         onKeyDown={(event: ReactKeyboardEvent<HTMLInputElement>) => {
+          // 输入法组词期间不拦截按键：Enter 用于确认候选词，Escape 用于取消候选。
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return
           if (event.key === 'Enter') {
             event.preventDefault()
             if (!busy) onSubmit(value)
@@ -266,6 +268,7 @@ type ContextMenuState = {
   entryPath: string
   name: string
   isDirectory: boolean
+  isRoot: boolean
   x: number
   y: number
 }
@@ -328,7 +331,14 @@ export function VaultTree({
 
   const openContextMenu = useCallback((entry: VaultEntry, event: ReactMouseEvent<HTMLButtonElement>): void => {
     event.preventDefault()
-    setMenu({ entryPath: entry.path, name: entry.name, isDirectory: entry.type === 'dir', x: event.clientX, y: event.clientY })
+    setMenu({
+      entryPath: entry.path,
+      name: entry.name,
+      isDirectory: entry.type === 'dir',
+      isRoot: false,
+      x: event.clientX,
+      y: event.clientY,
+    })
   }, [])
 
   useEffect(() => {
@@ -353,6 +363,7 @@ export function VaultTree({
       setEditing({ mode: 'create', dirPath })
       setEditError(null)
       setEditBusy(false)
+      if (dirPath.toLowerCase() === folderPath.toLowerCase()) return
       const current = expandedDirsRef.current
       const relative = relativeDirOf(dirPath, folderPath)
       if (!current.some((item) => foldDirKey(item, folderPath) === foldDirKey(relative, folderPath))) {
@@ -439,6 +450,19 @@ export function VaultTree({
     <>
       <ul
         className={`vault-tree${rootDragOver ? ' vault-tree-drop' : ''}`}
+        onContextMenu={(event) => {
+          if (event.target instanceof Element && event.target.closest('.vault-item') !== null) return
+          event.preventDefault()
+          const name = folderPath.split(/[\\/]/).filter((part) => part.length > 0).pop() ?? folderPath
+          setMenu({
+            entryPath: folderPath,
+            name,
+            isDirectory: true,
+            isRoot: true,
+            x: event.clientX,
+            y: event.clientY,
+          })
+        }}
         onDragOver={(event) => {
           if (!event.dataTransfer.types.includes(VAULT_DRAG_TYPE)) return
           if (event.target instanceof Element && event.target.closest('.vault-item') !== null) return
@@ -458,6 +482,19 @@ export function VaultTree({
           onMoveEntry(payload.path, folderPath, payload.isDirectory)
         }}
       >
+        {editing?.mode === 'create' && editing.dirPath.toLowerCase() === folderPath.toLowerCase() && (
+          <li>
+            <span style={{ paddingLeft: 12, display: 'block' }}>
+              <InlineEdit
+                initial="未命名.md"
+                busy={editBusy}
+                error={editError}
+                onSubmit={submitEdit}
+                onCancel={cancelEdit}
+              />
+            </span>
+          </li>
+        )}
         {tree.map((entry) => (
           <VaultNode
             key={entry.path}
@@ -519,30 +556,34 @@ export function VaultTree({
               在新标签页打开
             </button>
           )}
-          <button
-            type="button"
-            role="menuitem"
-            className="vault-menu-item"
-            onClick={() => {
-              const target = menu
-              setMenu(null)
-              startRename(target.entryPath, target.isDirectory, target.name)
-            }}
-          >
-            重命名
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="vault-menu-item"
-            onClick={() => {
-              const target = menu
-              setMenu(null)
-              deleteEntry(target.entryPath, target.isDirectory)
-            }}
-          >
-            删除
-          </button>
+          {!menu.isRoot && (
+            <button
+              type="button"
+              role="menuitem"
+              className="vault-menu-item"
+              onClick={() => {
+                const target = menu
+                setMenu(null)
+                startRename(target.entryPath, target.isDirectory, target.name)
+              }}
+            >
+              重命名
+            </button>
+          )}
+          {!menu.isRoot && (
+            <button
+              type="button"
+              role="menuitem"
+              className="vault-menu-item"
+              onClick={() => {
+                const target = menu
+                setMenu(null)
+                deleteEntry(target.entryPath, target.isDirectory)
+              }}
+            >
+              删除
+            </button>
+          )}
           <button
             type="button"
             role="menuitem"

@@ -1,5 +1,10 @@
 import { expect, test } from 'vitest'
-import { isPathInside, normalizeNoteName, validateEntryName } from '../../src/shared/vaultOperations'
+import {
+  isPathInside,
+  normalizeNoteName,
+  sameVaultPath,
+  validateEntryName,
+} from '../../src/shared/vaultOperations'
 
 test('normalizeNoteName 去空白并补 .md', () => {
   expect(normalizeNoteName('  笔记 ')).toBe('笔记.md')
@@ -35,4 +40,10 @@ test('isPathInside 处理大小写、分隔符与 ..', () => {
   expect(isPathInside('C:\\vault', 'C:\\vault\\..\\other\\a.md')).toBe(false)
   expect(isPathInside('C:\\vault', 'C:\\vault')).toBe(false)
   expect(isPathInside('C:\\vault', 'C:\\Vault')).toBe(false)
+})
+
+test('sameVaultPath 规范化分隔符、.、.. 与大小写', () => {
+  expect(sameVaultPath('C:\\vault\\a.md', 'c:/vault/./a.md')).toBe(true)
+  expect(sameVaultPath('C:\\vault\\sub\\..\\a.md', 'C:\\vault\\a.md')).toBe(true)
+  expect(sameVaultPath('C:\\vault\\a.md', 'C:\\vault\\b.md')).toBe(false)
 })

@@ -21,7 +21,7 @@ import {
   type Settings,
   type ThemeSetting,
 } from '../../shared/settings'
-import { isPathInside } from '../../shared/vaultOperations'
+import { isPathInside, sameVaultPath } from '../../shared/vaultOperations'
 import type { MarkdownEditorHandle } from './editor/MarkdownEditor'
 import { sameEditorSelection, type EditorSelection } from './editor/selection'
 import { extractHeadings, type Heading } from './outline/extractHeadings'
@@ -131,7 +131,7 @@ function errorMessage(error: unknown): string {
 }
 
 function samePath(a: string, b: string): boolean {
-  return a.toLowerCase() === b.toLowerCase()
+  return sameVaultPath(a, b)
 }
 
 export function useDocument(): UseDocument {
@@ -1377,7 +1377,8 @@ export function useDocument(): UseDocument {
         showNotice(result.message)
         return result.message
       }
-      if (!samePath(result.path, targetPath)) relocateTab(targetPath, result.path)
+      // 精确比较：仅大小写不同的重命名也要让标签跟随新路径。
+      if (result.path !== targetPath) relocateTab(targetPath, result.path)
       await refreshVault()
       return null
     },

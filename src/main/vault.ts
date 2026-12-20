@@ -6,7 +6,7 @@ import { watch, type FSWatcher } from 'node:fs'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { IPC, type PickFolderResult, type VaultListing, type VaultMutationResult } from '../shared/ipc'
 import type { Settings } from '../shared/settings'
-import { isPathInside, normalizeNoteName, validateEntryName } from '../shared/vaultOperations'
+import { isPathInside, normalizeNoteName, sameVaultPath, validateEntryName } from '../shared/vaultOperations'
 import { noteVaultRoot } from './images'
 import { buildVaultTree } from './lib/vaultTree'
 import { loadSettings, updateSettings, updateSettingsWith } from './settings'
@@ -91,7 +91,7 @@ async function isFile(target: string): Promise<boolean> {
 }
 
 function sameResolvedPath(a: string, b: string): boolean {
-  return resolve(a).toLowerCase() === resolve(b).toLowerCase()
+  return sameVaultPath(resolve(a), resolve(b))
 }
 
 async function entryExists(target: string): Promise<boolean> {
