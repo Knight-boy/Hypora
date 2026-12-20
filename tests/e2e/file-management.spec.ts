@@ -92,3 +92,51 @@ test('重命名有未保存修改的文件被拒绝', async () => {
   expect(existsSync(path.join(dir, '不应生效.md'))).toBe(false)
   await app.close()
 })
+
+test('删除文件后文件树与标签同步', async () => {
+  const dir = await copyFixtureDir('vault')
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await openVault(app, page, dir)
+  await page.locator('.vault-file', { hasText: '笔记一.md' }).click()
+  await expect(page).toHaveTitle('笔记一 - Hypora')
+  await page.evaluate(() => {
+    window.confirm = () => true
+  })
+  await page.locator('.vault-file', { hasText: '笔记一.md' }).click({ button: 'right' })
+  await page.locator('.vault-menu').getByRole('menuitem', { name: '删除' }).click()
+
+  await expect(page.locator('.vault-file', { hasText: '笔记一.md' })).toHaveCount(0)
+  await expect(page.locator('.tab')).toHaveCount(0)
+  await expect(page).toHaveTitle('Hypora')
+  expect(existsSync(path.join(dir, '笔记一.md'))).toBe(false)
+  await app.close()
+})
+
+test('删除有未保存修改的文件被拒绝且不弹确认', async () => {
+  const dir = await copyFixtureDir('vault')
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await openVault(app, page, dir)
+  await reloadWithAutoSaveOff(page)
+  await page.locator('.vault-file', { hasText: '笔记一.md' }).click()
+  await expect(page).toHaveTitle('笔记一 - Hypora')
+  await page.locator('#app .ProseMirror').click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.insertText('未保存修改')
+  await expect(page).toHaveTitle('笔记一 * - Hypora')
+  await page.evaluate(() => {
+    ;(window as unknown as { __confirmCalls: number }).__confirmCalls = 0
+    window.confirm = () => {
+      ;(window as unknown as { __confirmCalls: number }).__confirmCalls += 1
+      return true
+    }
+  })
+  await page.locator('.vault-file', { hasText: '笔记一.md' }).click({ button: 'right' })
+  await page.locator('.vault-menu').getByRole('menuitem', { name: '删除' }).click()
+
+  await expect(page.getByText('该文件有未保存的修改，请先保存或关闭')).toBeVisible()
+  expect(await page.evaluate(() => (window as unknown as { __confirmCalls: number }).__confirmCalls)).toBe(0)
+  expect(existsSync(path.join(dir, '笔记一.md'))).toBe(true)
+  await app.close()
+})

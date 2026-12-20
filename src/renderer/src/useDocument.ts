@@ -1422,6 +1422,9 @@ export function useDocument(): UseDocument {
         showNotice(blocked)
         return blocked
       }
+      const name = entryPath.split(/[\\/]/).pop() ?? entryPath
+      const kind = isDirectory ? '目录及其内容' : '文件'
+      if (!window.confirm(`确定删除“${name}”吗？${kind}会移到回收站。`)) return null
       let result: VaultMutationResult
       try {
         result = await window.hypora.deleteVaultEntry(entryPath)

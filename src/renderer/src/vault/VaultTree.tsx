@@ -376,9 +376,7 @@ export function VaultTree({
   )
 
   const deleteEntry = useCallback(
-    (entryPath: string, name: string, isDirectory: boolean): void => {
-      const kind = isDirectory ? '目录及其内容' : '文件'
-      if (!window.confirm(`确定删除“${name}”吗？${kind}会移到回收站。`)) return
+    (entryPath: string, isDirectory: boolean): void => {
       void onDeleteEntry(entryPath, isDirectory)
     },
     [onDeleteEntry],
@@ -474,7 +472,7 @@ export function VaultTree({
             onClick={() => {
               const target = menu
               setMenu(null)
-              deleteEntry(target.entryPath, target.name, target.isDirectory)
+              deleteEntry(target.entryPath, target.isDirectory)
             }}
           >
             删除
