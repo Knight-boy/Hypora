@@ -1326,6 +1326,8 @@ export function useDocument(): UseDocument {
       const previousPath = tab.filePath
       if (previousPath === newPath) return
       apply({ type: 'relocate', id: tab.id, filePath: newPath })
+      // 重命名/移动期间 watcher 可能把旧路径的“已删除”事件挂到这个标签上；旧路径已失效，清掉提示。
+      apply({ type: 'setExternal', id: tab.id, change: null })
       void window.hypora.unwatchDocument(previousPath).catch((error: unknown) => {
         console.error('[Hypora] 停止文件监听失败', error)
       })

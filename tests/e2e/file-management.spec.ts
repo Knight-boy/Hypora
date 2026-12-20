@@ -165,3 +165,24 @@ test('拖拽文件到目录完成移动并同步标签', async () => {
     .toContain('移动后编辑')
   await app.close()
 })
+
+test('目录中有打开的文件时重命名目录被拒绝', async () => {
+  const dir = await copyFixtureDir('vault')
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await openVault(app, page, dir)
+  await page.locator('.vault-dir', { hasText: '子目录' }).click()
+  await page.locator('.vault-file', { hasText: '笔记二.md' }).click()
+  await expect(page).toHaveTitle('笔记二 - Hypora')
+
+  await page.locator('.vault-dir', { hasText: '子目录' }).click({ button: 'right' })
+  await page.locator('.vault-menu').getByRole('menuitem', { name: '重命名' }).click()
+  const input = page.locator('.vault-edit-input')
+  await input.fill('新目录名')
+  await input.press('Enter')
+
+  await expect(page.locator('.vault-edit-error')).toContainText('目录中有打开的文件')
+  expect(existsSync(path.join(dir, '子目录'))).toBe(true)
+  expect(existsSync(path.join(dir, '新目录名'))).toBe(false)
+  await app.close()
+})
