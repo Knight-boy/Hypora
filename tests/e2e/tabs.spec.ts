@@ -665,6 +665,38 @@ test('溢出项 × 直接关闭而不切换标签', async () => {
   await app.close()
 })
 
+test('关闭全部溢出项后下拉关闭，再次溢出时不会自动弹出', async () => {
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await expect(page.locator('#app')).toBeVisible()
+  await openOverflowTabs(app, page)
+
+  const overflowButton = page.locator('.tab-overflow')
+  const overflowCount = Number((await overflowButton.textContent())?.match(/\d+/)?.[0] ?? '0')
+  expect(overflowCount).toBeGreaterThan(0)
+  await overflowButton.click()
+  const menu = page.locator('.tab-overflow-menu')
+  await expect(menu).toBeVisible()
+  for (let index = 0; index < overflowCount; index += 1) {
+    await menu.locator('.tab-overflow-close').first().click()
+  }
+  await expect(menu).toHaveCount(0)
+  await expect(overflowButton).toHaveCount(0)
+
+  const extraDir = tmpDir()
+  for (let index = 1; index <= 2; index += 1) {
+    const extraFile = path.join(extraDir, `extra-${index}-very-long-name.md`)
+    await fs.writeFile(extraFile, `# extra-${index}\n`, 'utf8')
+    await mockOpenFile(app, extraFile)
+    await page.keyboard.press('Control+O')
+    await expect(page).toHaveTitle(`extra-${index}-very-long-name - Hypora`)
+  }
+  await expect(overflowButton).toBeVisible()
+  await expect(overflowButton).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.locator('.tab-overflow-menu')).toHaveCount(0)
+  await app.close()
+})
+
 test('溢出下拉与标签右键菜单互斥', async () => {
   const app = await launchApp()
   const page = await app.firstWindow()

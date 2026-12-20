@@ -142,6 +142,10 @@ export function TabBar({ tabs, activeId, onActivate, onClose, onNew, onReveal }:
   const visibleTabs = tabs.filter((tab) => visibleSet.has(tab.id))
   const overflowTabs = tabs.filter((tab) => !visibleSet.has(tab.id))
 
+  useEffect(() => {
+    if (overflowOpen && overflowTabs.length === 0) setOverflowOpen(false)
+  }, [overflowOpen, overflowTabs.length])
+
   const toggleOverflowMenu = (): void => {
     if (overflowOpen) {
       setOverflowOpen(false)
@@ -303,6 +307,7 @@ export function TabBar({ tabs, activeId, onActivate, onClose, onNew, onReveal }:
                 onClick={(event) => {
                   event.stopPropagation()
                   onClose(tab.id)
+                  if (overflowTabs.length === 1) setOverflowOpen(false)
                 }}
               >
                 ×
