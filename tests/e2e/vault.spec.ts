@@ -122,7 +122,7 @@ test('会话恢复与标签切换后，上次打开的文档跟随当前标签',
   await expect(page1).toHaveTitle('笔记一 - Hypora')
   await expect
     .poll(() => page1.evaluate(() => window.hypora.getSettings().then((settings) => settings.session)))
-    .toEqual({ files: [first, second], activeFile: first })
+    .toEqual({ files: [first, second], activeFile: first, pinnedFiles: [] })
   await app1.close()
 
   const app2 = await launchAppWithUserData(userData)

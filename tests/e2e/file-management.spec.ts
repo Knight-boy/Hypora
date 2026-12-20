@@ -5,6 +5,7 @@ import type { ElectronApplication, Page } from '@playwright/test'
 import { copyFixtureDir, launchApp } from './helpers'
 
 async function openVault(app: ElectronApplication, page: Page, dir: string): Promise<void> {
+  await expect(page.locator('#app')).toBeVisible()
   await app.evaluate(({ dialog }, d) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [d] })
   }, dir)
