@@ -493,6 +493,9 @@ function App(): React.JSX.Element {
                   onOpen={doc.openPath}
                   onOpenInCurrent={doc.openInCurrentTab}
                   onReveal={doc.revealFile}
+                  onCreateNote={doc.vaultCreateNote}
+                  onRenameEntry={doc.vaultRenameEntry}
+                  onDeleteEntry={doc.vaultDeleteEntry}
                 />
               </aside>
             )}

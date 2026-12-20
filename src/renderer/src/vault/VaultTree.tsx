@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { MouseEvent as ReactMouseEvent } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react'
 import type { VaultEntry } from '../../../shared/ipc'
 import { ancestorDirsOf, foldDirKey } from '../../../shared/vaultExpansion'
+import { normalizeNoteName, validateEntryName } from '../../../shared/vaultOperations'
 import { useMenuPosition } from '../menu/useMenuPosition'
 import './vault.css'
 
@@ -14,6 +15,21 @@ export type VaultTreeProps = {
   onOpen: (filePath: string) => void
   onOpenInCurrent: (filePath: string) => void
   onReveal: (filePath: string) => void
+  onCreateNote: (dirPath: string, name: string) => Promise<string | null>
+  onRenameEntry: (entryPath: string, name: string, isDirectory: boolean) => Promise<string | null>
+  onDeleteEntry: (entryPath: string, isDirectory: boolean) => Promise<string | null>
+}
+
+type EditingState =
+  | { mode: 'create'; dirPath: string }
+  | { mode: 'rename'; targetPath: string; isDirectory: boolean; initial: string }
+
+type EditController = {
+  editing: EditingState | null
+  busy: boolean
+  error: string | null
+  submit: (value: string) => void
+  cancel: () => void
 }
 
 type VaultNodeProps = {
@@ -25,7 +41,8 @@ type VaultNodeProps = {
   foldKey: (key: string) => string
   currentPath: string | null
   onOpen: (filePath: string) => void
-  onFileContextMenu: (filePath: string, event: ReactMouseEvent<HTMLButtonElement>) => void
+  onContextMenu: (entry: VaultEntry, event: ReactMouseEvent<HTMLButtonElement>) => void
+  edit: EditController
 }
 
 function relativeDirOf(dirPath: string, folderPath: string): string {
@@ -39,6 +56,55 @@ function relativeDirOf(dirPath: string, folderPath: string): string {
   return normalizedDir
 }
 
+function InlineEdit({
+  initial,
+  busy,
+  error,
+  onSubmit,
+  onCancel,
+}: {
+  initial: string
+  busy: boolean
+  error: string | null
+  onSubmit: (value: string) => void
+  onCancel: () => void
+}): React.JSX.Element {
+  const [value, setValue] = useState(initial)
+  const inputRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    const input = inputRef.current
+    if (input === null) return
+    input.focus()
+    input.select()
+  }, [])
+  return (
+    <span className="vault-edit">
+      <input
+        ref={inputRef}
+        className="vault-edit-input"
+        aria-label="名称"
+        aria-invalid={error !== null}
+        aria-busy={busy}
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+        onKeyDown={(event: ReactKeyboardEvent<HTMLInputElement>) => {
+          if (event.key === 'Enter') {
+            event.preventDefault()
+            if (!busy) onSubmit(value)
+          } else if (event.key === 'Escape') {
+            event.preventDefault()
+            onCancel()
+          }
+        }}
+        onBlur={() => {
+          if (!busy) onCancel()
+        }}
+      />
+      {error !== null && <span className="vault-edit-error">{error}</span>}
+    </span>
+  )
+}
+
 function VaultNode({
   entry,
   depth,
@@ -48,30 +114,61 @@ function VaultNode({
   foldKey,
   currentPath,
   onOpen,
-  onFileContextMenu,
+  onContextMenu,
+  edit,
 }: VaultNodeProps): React.JSX.Element {
   const indent = 12 + depth * 16
+  const editing = edit.editing
   if (entry.type === 'dir') {
     const dirKey = relativeDirOf(entry.path, folderPath)
     const isExpanded = expanded.has(foldKey(dirKey))
+    const renaming = editing?.mode === 'rename' && editing.targetPath === entry.path
+    const creating = editing?.mode === 'create' && editing.dirPath === entry.path
+    const showChildren = isExpanded && (creating || (entry.children !== undefined && entry.children.length > 0))
     return (
       <li>
-        <button
-          type="button"
-          className="vault-item vault-dir"
-          style={{ paddingLeft: indent }}
-          title={entry.path}
-          aria-expanded={isExpanded}
-          onClick={() => onToggle(dirKey)}
-        >
-          <span className="vault-caret" aria-hidden="true">
-            {isExpanded ? '▾' : '▸'}
+        {renaming ? (
+          <span style={{ paddingLeft: indent, display: 'block' }}>
+            <InlineEdit
+              initial={editing.initial}
+              busy={edit.busy}
+              error={edit.error}
+              onSubmit={edit.submit}
+              onCancel={edit.cancel}
+            />
           </span>
-          <span className="vault-name">{entry.name}</span>
-        </button>
-        {isExpanded && entry.children && entry.children.length > 0 && (
+        ) : (
+          <button
+            type="button"
+            className="vault-item vault-dir"
+            style={{ paddingLeft: indent }}
+            title={entry.path}
+            aria-expanded={isExpanded}
+            onClick={() => onToggle(dirKey)}
+            onContextMenu={(event) => onContextMenu(entry, event)}
+          >
+            <span className="vault-caret" aria-hidden="true">
+              {isExpanded ? '▾' : '▸'}
+            </span>
+            <span className="vault-name">{entry.name}</span>
+          </button>
+        )}
+        {showChildren && (
           <ul className="vault-children">
-            {entry.children.map((child) => (
+            {creating && (
+              <li>
+                <span style={{ paddingLeft: indent + 16, display: 'block' }}>
+                  <InlineEdit
+                    initial="未命名.md"
+                    busy={edit.busy}
+                    error={edit.error}
+                    onSubmit={edit.submit}
+                    onCancel={edit.cancel}
+                  />
+                </span>
+              </li>
+            )}
+            {entry.children?.map((child) => (
               <VaultNode
                 key={child.path}
                 entry={child}
@@ -82,7 +179,8 @@ function VaultNode({
                 foldKey={foldKey}
                 currentPath={currentPath}
                 onOpen={onOpen}
-                onFileContextMenu={onFileContextMenu}
+                onContextMenu={onContextMenu}
+                edit={edit}
               />
             ))}
           </ul>
@@ -91,25 +189,40 @@ function VaultNode({
     )
   }
   const isActive = currentPath === entry.path
+  const renaming = editing?.mode === 'rename' && editing.targetPath === entry.path
   return (
     <li>
-      <button
-        type="button"
-        className={`vault-item vault-file${isActive ? ' vault-file-active' : ''}`}
-        style={{ paddingLeft: indent }}
-        title={entry.path}
-        aria-current={isActive ? 'true' : undefined}
-        onClick={() => onOpen(entry.path)}
-        onContextMenu={(event) => onFileContextMenu(entry.path, event)}
-      >
-        <span className="vault-name">{entry.name}</span>
-      </button>
+      {renaming ? (
+        <span style={{ paddingLeft: indent, display: 'block' }}>
+          <InlineEdit
+            initial={editing.initial}
+            busy={edit.busy}
+            error={edit.error}
+            onSubmit={edit.submit}
+            onCancel={edit.cancel}
+          />
+        </span>
+      ) : (
+        <button
+          type="button"
+          className={`vault-item vault-file${isActive ? ' vault-file-active' : ''}`}
+          style={{ paddingLeft: indent }}
+          title={entry.path}
+          aria-current={isActive ? 'true' : undefined}
+          onClick={() => onOpen(entry.path)}
+          onContextMenu={(event) => onContextMenu(entry, event)}
+        >
+          <span className="vault-name">{entry.name}</span>
+        </button>
+      )}
     </li>
   )
 }
 
 type ContextMenuState = {
-  filePath: string
+  entryPath: string
+  name: string
+  isDirectory: boolean
   x: number
   y: number
 }
@@ -123,6 +236,9 @@ export function VaultTree({
   onOpen,
   onOpenInCurrent,
   onReveal,
+  onCreateNote,
+  onRenameEntry,
+  onDeleteEntry,
 }: VaultTreeProps): React.JSX.Element {
   const foldKey = useCallback((key: string): string => foldDirKey(key, folderPath), [folderPath])
   const expanded = new Set(expandedDirs.map(foldKey))
@@ -130,6 +246,9 @@ export function VaultTree({
   expandedDirsRef.current = expandedDirs
   const [menu, setMenu] = useState<ContextMenuState | null>(null)
   const { ref: menuRef, style: menuStyle } = useMenuPosition(menu)
+  const [editing, setEditing] = useState<EditingState | null>(null)
+  const [editBusy, setEditBusy] = useState(false)
+  const [editError, setEditError] = useState<string | null>(null)
   // 同一个当前文件只自动展开一次：文件树刷新（如外部变化）不能把用户手动折叠的目录重新展开。
   const autoExpandedKeyRef = useRef<string | null>(null)
 
@@ -162,13 +281,10 @@ export function VaultTree({
     onExpandedChange(next)
   }, [currentPath, tree, folderPath, onExpandedChange])
 
-  const openContextMenu = useCallback(
-    (filePath: string, event: ReactMouseEvent<HTMLButtonElement>): void => {
-      event.preventDefault()
-      setMenu({ filePath, x: event.clientX, y: event.clientY })
-    },
-    [],
-  )
+  const openContextMenu = useCallback((entry: VaultEntry, event: ReactMouseEvent<HTMLButtonElement>): void => {
+    event.preventDefault()
+    setMenu({ entryPath: entry.path, name: entry.name, isDirectory: entry.type === 'dir', x: event.clientX, y: event.clientY })
+  }, [])
 
   useEffect(() => {
     if (menu === null) return
@@ -187,6 +303,95 @@ export function VaultTree({
     }
   }, [menu])
 
+  const startCreate = useCallback(
+    (dirPath: string): void => {
+      setEditing({ mode: 'create', dirPath })
+      setEditError(null)
+      setEditBusy(false)
+      const current = expandedDirsRef.current
+      const relative = relativeDirOf(dirPath, folderPath)
+      if (!current.some((item) => foldDirKey(item, folderPath) === foldDirKey(relative, folderPath))) {
+        const next = [...current, relative]
+        expandedDirsRef.current = next
+        onExpandedChange(next)
+      }
+    },
+    [folderPath, onExpandedChange],
+  )
+
+  const startRename = useCallback((targetPath: string, isDirectory: boolean, initial: string): void => {
+    setEditing({ mode: 'rename', targetPath, isDirectory, initial })
+    setEditError(null)
+    setEditBusy(false)
+  }, [])
+
+  const cancelEdit = useCallback((): void => {
+    if (editBusy) return
+    setEditing(null)
+    setEditError(null)
+  }, [editBusy])
+
+  const submitEdit = useCallback(
+    (value: string): void => {
+      if (editing === null || editBusy) return
+      if (editing.mode === 'create') {
+        const name = normalizeNoteName(value)
+        const error = validateEntryName(name)
+        if (error !== null) {
+          setEditError(error)
+          return
+        }
+        setEditBusy(true)
+        void onCreateNote(editing.dirPath, name)
+          .then((message) => {
+            if (message === null) {
+              setEditing(null)
+              setEditError(null)
+            } else {
+              setEditError(message)
+            }
+          })
+          .finally(() => setEditBusy(false))
+        return
+      }
+      const name = editing.isDirectory ? value.trim() : normalizeNoteName(value)
+      const error = validateEntryName(name)
+      if (error !== null) {
+        setEditError(error)
+        return
+      }
+      setEditBusy(true)
+      void onRenameEntry(editing.targetPath, name, editing.isDirectory)
+        .then((message) => {
+          if (message === null) {
+            setEditing(null)
+            setEditError(null)
+          } else {
+            setEditError(message)
+          }
+        })
+        .finally(() => setEditBusy(false))
+    },
+    [editBusy, editing, onCreateNote, onRenameEntry],
+  )
+
+  const deleteEntry = useCallback(
+    (entryPath: string, name: string, isDirectory: boolean): void => {
+      const kind = isDirectory ? '目录及其内容' : '文件'
+      if (!window.confirm(`确定删除“${name}”吗？${kind}会移到回收站。`)) return
+      void onDeleteEntry(entryPath, isDirectory)
+    },
+    [onDeleteEntry],
+  )
+
+  const edit: EditController = {
+    editing,
+    busy: editBusy,
+    error: editError,
+    submit: submitEdit,
+    cancel: cancelEdit,
+  }
+
   return (
     <>
       <ul className="vault-tree">
@@ -201,44 +406,87 @@ export function VaultTree({
             foldKey={foldKey}
             currentPath={currentPath}
             onOpen={onOpen}
-            onFileContextMenu={openContextMenu}
+            onContextMenu={openContextMenu}
+            edit={edit}
           />
         ))}
       </ul>
       {menu !== null && (
         <div ref={menuRef} className="vault-menu" role="menu" style={menuStyle}>
+          {menu.isDirectory && (
+            <button
+              type="button"
+              role="menuitem"
+              className="vault-menu-item"
+              onClick={() => {
+                const entryPath = menu.entryPath
+                setMenu(null)
+                startCreate(entryPath)
+              }}
+            >
+              新建笔记
+            </button>
+          )}
+          {!menu.isDirectory && (
+            <button
+              type="button"
+              role="menuitem"
+              className="vault-menu-item"
+              onClick={() => {
+                const entryPath = menu.entryPath
+                setMenu(null)
+                onOpenInCurrent(entryPath)
+              }}
+            >
+              在当前标签页打开
+            </button>
+          )}
+          {!menu.isDirectory && (
+            <button
+              type="button"
+              role="menuitem"
+              className="vault-menu-item"
+              onClick={() => {
+                const entryPath = menu.entryPath
+                setMenu(null)
+                onOpen(entryPath)
+              }}
+            >
+              在新标签页打开
+            </button>
+          )}
           <button
             type="button"
             role="menuitem"
             className="vault-menu-item"
             onClick={() => {
-              const filePath = menu.filePath
+              const target = menu
               setMenu(null)
-              onOpenInCurrent(filePath)
+              startRename(target.entryPath, target.isDirectory, target.name)
             }}
           >
-            在当前标签页打开
+            重命名
           </button>
           <button
             type="button"
             role="menuitem"
             className="vault-menu-item"
             onClick={() => {
-              const filePath = menu.filePath
+              const target = menu
               setMenu(null)
-              onOpen(filePath)
+              deleteEntry(target.entryPath, target.name, target.isDirectory)
             }}
           >
-            在新标签页打开
+            删除
           </button>
           <button
             type="button"
             role="menuitem"
             className="vault-menu-item"
             onClick={() => {
-              const filePath = menu.filePath
+              const entryPath = menu.entryPath
               setMenu(null)
-              onReveal(filePath)
+              onReveal(entryPath)
             }}
           >
             在文件夹中显示

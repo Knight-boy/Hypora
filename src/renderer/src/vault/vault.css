@@ -67,6 +67,41 @@
   background: var(--hypora-accent-bg);
 }
 
+.vault-edit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 12px 2px 0;
+}
+
+.vault-edit-input {
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 2px 6px;
+  border: 1px solid var(--hypora-accent);
+  border-radius: 4px;
+  outline: none;
+  background: var(--hypora-bg);
+  color: var(--hypora-fg);
+  font: inherit;
+  font-size: 13px;
+}
+
+.vault-edit-input[aria-invalid='true'] {
+  border-color: #d9534f;
+}
+
+.vault-edit-error {
+  flex: none;
+  max-width: 55%;
+  overflow: hidden;
+  color: #d9534f;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .vault-menu {
   position: fixed;
   z-index: 1000;
