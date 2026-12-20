@@ -741,15 +741,21 @@ export function useDocument(): UseDocument {
 
   const setVaultExpanded = useCallback(
     (folderPath: string, dirs: string[]): void => {
-      const nextMap = {
+      const optimistic = {
         ...settingsRef.current.vaultExpandedByFolder,
         [folderPath]: [...dirs],
       }
-      settingsRef.current = { ...settingsRef.current, vaultExpandedByFolder: nextMap }
-      setVaultExpandedByFolder(nextMap)
+      settingsRef.current = { ...settingsRef.current, vaultExpandedByFolder: optimistic }
+      setVaultExpandedByFolder(optimistic)
       void ensureSettingsLoaded()
         .then(() => {
+          // 设置加载完成后基于最新磁盘状态合并，避免覆盖其他目录已记住的展开状态。
+          const nextMap = {
+            ...settingsRef.current.vaultExpandedByFolder,
+            [folderPath]: [...dirs],
+          }
           settingsRef.current = { ...settingsRef.current, vaultExpandedByFolder: nextMap }
+          setVaultExpandedByFolder(nextMap)
           return window.hypora.updateSettings({ vaultExpandedByFolder: nextMap })
         })
         .then((settings) => {
