@@ -102,6 +102,55 @@ test('文件菜单的打开文件夹同样能打开文件夹', async () => {
   await app.close()
 })
 
+test('会话恢复与标签切换后，上次打开的文档跟随当前标签', async () => {
+  const dir = await copyFixtureDir('vault')
+  const userData = tmpDir()
+  const first = path.join(dir, '笔记一.md')
+  const second = path.join(dir, '子目录', '笔记二.md')
+  const app1 = await launchAppWithUserData(userData)
+  const page1 = await app1.firstWindow()
+  await app1.evaluate(({ dialog }, d) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [d] })
+  }, dir)
+  await page1.keyboard.press('Control+Shift+O')
+  await page1.locator('.vault-file', { hasText: '笔记一.md' }).click()
+  await expect(page1).toHaveTitle('笔记一 - Hypora')
+  await page1.getByText('子目录').click()
+  await page1.locator('.vault-file', { hasText: '笔记二.md' }).click()
+  await expect(page1).toHaveTitle('笔记二 - Hypora')
+  await page1.locator('.tab', { hasText: '笔记一' }).click()
+  await expect(page1).toHaveTitle('笔记一 - Hypora')
+  await expect
+    .poll(() => page1.evaluate(() => window.hypora.getSettings().then((settings) => settings.session)))
+    .toEqual({ files: [first, second], activeFile: first })
+  await app1.close()
+
+  const app2 = await launchAppWithUserData(userData)
+  const page2 = await app2.firstWindow()
+  await expect(page2.locator('.tab')).toHaveCount(2)
+  await expect(page2).toHaveTitle('笔记一 - Hypora')
+  await expect
+    .poll(() =>
+      page2.evaluate(() => window.hypora.getSettings().then((settings) => settings.lastFileByFolder[settings.lastFolder ?? ''])),
+    )
+    .toBe(first)
+  await page2.locator('.tab', { hasText: '笔记二' }).click()
+  await expect(page2).toHaveTitle('笔记二 - Hypora')
+  await expect
+    .poll(() =>
+      page2.evaluate(() => window.hypora.getSettings().then((settings) => settings.lastFileByFolder[settings.lastFolder ?? ''])),
+    )
+    .toBe(second)
+  await page2.locator('.tab', { hasText: '笔记一' }).click()
+  await expect(page2).toHaveTitle('笔记一 - Hypora')
+  await expect
+    .poll(() =>
+      page2.evaluate(() => window.hypora.getSettings().then((settings) => settings.lastFileByFolder[settings.lastFolder ?? ''])),
+    )
+    .toBe(first)
+  await app2.close()
+})
+
 test('重新打开文件夹时恢复上次打开的文档', async () => {
   const dir = await copyFixtureDir('vault')
   const app = await launchApp()

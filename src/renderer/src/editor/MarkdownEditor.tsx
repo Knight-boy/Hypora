@@ -94,6 +94,7 @@ export type MarkdownEditorProps = {
   documentPath: string | null // 当前文档路径；未命名文档为 null
   initialScrollTop?: number // 重新挂载时恢复的滚动位置
   initialSelection?: EditorSelection | null // 重新挂载时恢复的正文选区
+  initialFocus?: boolean // 切换/关闭/退出源码模式后把焦点放回编辑器
   onChange: () => void // 用户的编辑导致内容变化时调用
   onOpenLink: (target: LinkTarget) => void
   onFindStatusChange?: (status: FindStatus) => void
@@ -270,6 +271,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       documentPath,
       initialScrollTop = 0,
       initialSelection = null,
+      initialFocus = false,
       onChange,
       onOpenLink,
       onFindStatusChange,
@@ -280,6 +282,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     const scrollRef = useRef<HTMLDivElement>(null)
     const initialScrollTopRef = useRef(initialScrollTop)
     const initialSelectionRef = useRef<EditorSelection | null>(initialSelection)
+    const initialFocusRef = useRef(initialFocus)
     const initialSplit = useRef(splitFrontMatter(markdown)).current
     const initialBodyRef = useRef(initialSplit.body)
     const frontMatterRef = useRef(initialSplit.frontMatter)
@@ -532,18 +535,20 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
             })
           })
           const restoredSelection = initialSelectionRef.current
-          if (restoredSelection !== null) {
+          if (initialFocusRef.current || restoredSelection !== null) {
             editor.action((ctx) => {
               const view = ctx.get(editorViewCtx)
-              const { anchor, head } = clampEditorSelection(restoredSelection, view.state.doc.content.size)
-              try {
-                const selection = TextSelection.between(
-                  view.state.doc.resolve(anchor),
-                  view.state.doc.resolve(head),
-                )
-                view.dispatch(view.state.tr.setSelection(selection).setMeta('addToHistory', false))
-              } catch {
-                // 无法构造文本选区时保留默认选区，仍然聚焦编辑器。
+              if (restoredSelection !== null) {
+                const { anchor, head } = clampEditorSelection(restoredSelection, view.state.doc.content.size)
+                try {
+                  const selection = TextSelection.between(
+                    view.state.doc.resolve(anchor),
+                    view.state.doc.resolve(head),
+                  )
+                  view.dispatch(view.state.tr.setSelection(selection).setMeta('addToHistory', false))
+                } catch {
+                  // 无法构造文本选区时保留默认选区，仍然聚焦编辑器。
+                }
               }
               view.focus()
             })

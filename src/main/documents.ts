@@ -38,8 +38,7 @@ export function registerDocumentIpc(): void {
     }
     const result = await readDocumentFile(filePath)
     if (result.ok) {
-      // 后台读取不改变图片保存目录；由渲染进程在标签激活时通过 document:activate 设置。
-      await noteOpenedFile(filePath)
+      // 后台读取不改变图片保存目录或“上次打开的文档”，由渲染进程在标签激活时通过 document:activate 设置。
       documentWatchers.arm(filePath, result.content)
     }
     return result
@@ -75,7 +74,11 @@ export function registerDocumentIpc(): void {
       setActiveDocument(null)
       return
     }
-    if (typeof filePath === 'string' && filePath.length > 0) setActiveDocument(filePath)
+    if (typeof filePath === 'string' && filePath.length > 0) {
+      setActiveDocument(filePath)
+      // 以当前激活的标签为准记录该文件夹上次打开的文档（包括会话恢复和切换标签）。
+      await noteOpenedFile(filePath)
+    }
   })
 
   ipcMain.handle(IPC.revealDocument, async (_event, filePath: unknown): Promise<RevealResult> => {

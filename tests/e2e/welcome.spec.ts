@@ -54,6 +54,7 @@ test('打开文件后自动记录到最近列表', async () => {
 test('保存成功后自动记录到最近列表', async () => {
   const app = await launchApp()
   const page = await app.firstWindow()
+  await expect(page.getByRole('button', { name: '新建文档' })).toBeVisible()
   const target = path.join(tmpDir(), 'welcome-saved.md')
   await app.evaluate(
     ({ dialog }, t) => {

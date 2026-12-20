@@ -36,8 +36,14 @@ import {
   type TabsState,
 } from './state/tabsStore'
 import { createRecoveryTracker, type RecoverySnapshot } from './state/recoveryTracker'
+import { createSettingsGate } from './state/settingsGate'
 
-export type EditorSession = { key: number; markdown: string; selection: EditorSelection | null }
+export type EditorSession = {
+  key: number
+  markdown: string
+  selection: EditorSelection | null
+  focus: boolean
+}
 
 export type UseDocument = {
   tabs: Tab[]
@@ -131,7 +137,12 @@ export function useDocument(): UseDocument {
   const [vault, setVault] = useState<VaultListing | null>(null)
   const [vaultExpandedByFolder, setVaultExpandedByFolder] = useState<Record<string, string[]>>({})
   const [headings, setHeadings] = useState<Heading[]>([])
-  const [editorSession, setEditorSession] = useState<EditorSession>({ key: 0, markdown: '', selection: null })
+  const [editorSession, setEditorSession] = useState<EditorSession>({
+    key: 0,
+    markdown: '',
+    selection: null,
+    focus: false,
+  })
   const [notice, setNotice] = useState<string | null>(null)
   const [recoveries, setRecoveries] = useState<RecoveryEntry[]>([])
   const [tableDialogOpen, setTableDialogOpen] = useState(false)
@@ -139,7 +150,12 @@ export function useDocument(): UseDocument {
   const [sourceMode, setSourceMode] = useState(false)
   const [sidebarVisible, setSidebarVisible] = useState(DEFAULT_SETTINGS.sidebarVisible)
   const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SETTINGS.sidebarWidth)
-  const [sourceSession, setSourceSession] = useState<EditorSession>({ key: 0, markdown: '', selection: null })
+  const [sourceSession, setSourceSession] = useState<EditorSession>({
+    key: 0,
+    markdown: '',
+    selection: null,
+    focus: false,
+  })
 
   const stateRef = useRef<TabsState>(state)
   const editorRef = useRef<MarkdownEditorHandle | null>(null)
@@ -160,6 +176,7 @@ export function useDocument(): UseDocument {
   const savingWaitersRef = useRef<Array<() => void>>([])
   const settingsRef = useRef<Settings>({ ...DEFAULT_SETTINGS })
   const settingsLoadRef = useRef<Promise<void> | null>(null)
+  const settingsGateRef = useRef(createSettingsGate())
 
   const activeTab = activeTabOf(state)
 
@@ -206,12 +223,12 @@ export function useDocument(): UseDocument {
   }, [apply])
 
   const mountTab = useCallback(
-    (markdown: string, editorKey: number, selection: EditorSelection | null = null): void => {
-      setEditorSession({ key: editorKey, markdown, selection })
+    (markdown: string, editorKey: number, selection: EditorSelection | null = null, focus = false): void => {
+      setEditorSession({ key: editorKey, markdown, selection, focus })
       sourceMarkdownRef.current = markdown
       const sourceKey = nextSourceKeyRef.current
       nextSourceKeyRef.current += 1
-      setSourceSession({ key: sourceKey, markdown, selection: null })
+      setSourceSession({ key: sourceKey, markdown, selection: null, focus: false })
       // 编辑器创建前（以及创建期间）大纲直接取自即将挂载的 Markdown，避免等待首次变更通知。
       setHeadings(extractHeadings(markdown))
     },
@@ -219,11 +236,11 @@ export function useDocument(): UseDocument {
   )
 
   const remountTab = useCallback(
-    (tabId: string, markdown: string, selection: EditorSelection | null = null): void => {
+    (tabId: string, markdown: string, selection: EditorSelection | null = null, focus = false): void => {
       const key = nextEditorKeyRef.current
       nextEditorKeyRef.current += 1
       apply({ type: 'setEditorKey', id: tabId, editorKey: key })
-      mountTab(markdown, key, selection)
+      mountTab(markdown, key, selection, focus)
     },
     [apply, mountTab],
   )
@@ -285,26 +302,41 @@ export function useDocument(): UseDocument {
     [showNotice],
   )
 
+  const applySettings = useCallback((settings: Settings): void => {
+    settingsRef.current = settings
+    setRecentDocuments(settings.recentDocuments)
+    setTheme(settings.theme)
+    setFontSize(settings.fontSize)
+    setSidebarVisible(settings.sidebarVisible)
+    setSidebarWidth(settings.sidebarWidth)
+    setVaultExpandedByFolder(settings.vaultExpandedByFolder)
+  }, [])
+
+  const beginSettingsVersion = useCallback((): number => settingsGateRef.current.nextVersion(), [])
+
+  const applySettingsResponse = useCallback(
+    (version: number, settings: Settings): boolean => {
+      if (!settingsGateRef.current.isCurrent(version)) return false
+      applySettings(settings)
+      return true
+    },
+    [applySettings],
+  )
+
   // 设置只从主进程加载一次；记录最近文件必须等它完成，避免用默认空列表覆盖已保存的记录。
   const ensureSettingsLoaded = useCallback((): Promise<void> => {
     if (settingsLoadRef.current === null) {
       settingsLoadRef.current = window.hypora
         .getSettings()
         .then((settings) => {
-          settingsRef.current = settings
-          setRecentDocuments(settings.recentDocuments)
-          setTheme(settings.theme)
-          setFontSize(settings.fontSize)
-          setSidebarVisible(settings.sidebarVisible)
-          setSidebarWidth(settings.sidebarWidth)
-          setVaultExpandedByFolder(settings.vaultExpandedByFolder)
+          applySettings(settings)
         })
         .catch((error: unknown) => {
           console.error('[Hypora] 读取设置失败', error)
         })
     }
     return settingsLoadRef.current
-  }, [])
+  }, [applySettings])
 
   const refreshVault = useCallback(async (): Promise<VaultListing | null> => {
     try {
@@ -321,26 +353,32 @@ export function useDocument(): UseDocument {
     (filePath: string): void => {
       void ensureSettingsLoaded()
         .then(() => {
+          const version = beginSettingsVersion()
           const next = addRecentDocument(settingsRef.current, filePath)
           settingsRef.current = next
           setRecentDocuments(next.recentDocuments)
-          return window.hypora.updateSettings({ recentDocuments: next.recentDocuments })
+          return window.hypora
+            .updateSettings({ recentDocuments: next.recentDocuments })
+            .then((settings) => applySettingsResponse(version, settings))
         })
         .catch((error: unknown) => {
           console.error('[Hypora] 保存最近文件列表失败', error)
         })
     },
-    [ensureSettingsLoaded],
+    [applySettingsResponse, beginSettingsVersion, ensureSettingsLoaded],
   )
 
   const persistSessionNow = useCallback((): Promise<void> => {
     return ensureSettingsLoaded()
-      .then(() => window.hypora.updateSettings({ session: sessionFromState(stateRef.current) }))
+      .then(() => {
+        beginSettingsVersion()
+        return window.hypora.updateSettings({ session: sessionFromState(stateRef.current) })
+      })
       .then(() => undefined)
       .catch((error: unknown) => {
         console.error('[Hypora] 保存会话失败', error)
       })
-  }, [ensureSettingsLoaded])
+  }, [beginSettingsVersion, ensureSettingsLoaded])
 
   const schedulePersistSession = useCallback((): void => {
     if (sessionTimerRef.current !== null) clearTimeout(sessionTimerRef.current)
@@ -568,7 +606,7 @@ export function useDocument(): UseDocument {
             sourceMarkdownRef.current = finalMarkdown
             const sourceKey = nextSourceKeyRef.current
             nextSourceKeyRef.current += 1
-            setSourceSession({ key: sourceKey, markdown: finalMarkdown, selection: null })
+            setSourceSession({ key: sourceKey, markdown: finalMarkdown, selection: null, focus: false })
           }
         }
         const afterActiveMarkdown = stillActive ? readCurrentMarkdown() : null
@@ -764,7 +802,7 @@ export function useDocument(): UseDocument {
       const markdown = sourceMarkdownRef.current
       sourceModeRef.current = false
       setSourceMode(false)
-      remountTab(active.id, markdown, active.selection)
+      remountTab(active.id, markdown, active.selection, true)
       return
     }
     snapshotActive()
@@ -772,7 +810,7 @@ export function useDocument(): UseDocument {
     sourceMarkdownRef.current = markdown
     const sourceKey = nextSourceKeyRef.current
     nextSourceKeyRef.current += 1
-    setSourceSession({ key: sourceKey, markdown, selection: null })
+    setSourceSession({ key: sourceKey, markdown, selection: null, focus: false })
     sourceModeRef.current = true
     setSourceMode(true)
     setHeadings(extractHeadings(markdown))
@@ -782,46 +820,52 @@ export function useDocument(): UseDocument {
   const toggleSidebar = useCallback((): void => {
     void ensureSettingsLoaded()
       .then(() => {
+        const version = beginSettingsVersion()
         const visible = !settingsRef.current.sidebarVisible
         settingsRef.current = { ...settingsRef.current, sidebarVisible: visible }
         setSidebarVisible(visible)
-        return window.hypora.updateSettings({ sidebarVisible: visible })
-      })
-      .then((settings) => {
-        settingsRef.current = settings
-        setSidebarVisible(settings.sidebarVisible)
+        return window.hypora
+          .updateSettings({ sidebarVisible: visible })
+          .then((settings) => applySettingsResponse(version, settings))
       })
       .catch((error: unknown) => {
         console.error('[Hypora] 更新侧边栏设置失败', error)
       })
-  }, [ensureSettingsLoaded])
+  }, [applySettingsResponse, beginSettingsVersion, ensureSettingsLoaded])
 
-  const previewSidebarWidth = useCallback((width: number): void => {
-    const next = clampSidebarWidth(width)
-    settingsRef.current = { ...settingsRef.current, sidebarWidth: next }
-    setSidebarWidth(next)
-  }, [])
+  const previewSidebarWidth = useCallback(
+    (width: number): void => {
+      beginSettingsVersion()
+      const next = clampSidebarWidth(width)
+      settingsRef.current = { ...settingsRef.current, sidebarWidth: next }
+      setSidebarWidth(next)
+    },
+    [beginSettingsVersion],
+  )
 
   const commitSidebarWidth = useCallback(
     (width: number): void => {
+      beginSettingsVersion()
       const next = clampSidebarWidth(width)
       settingsRef.current = { ...settingsRef.current, sidebarWidth: next }
       setSidebarWidth(next)
       void ensureSettingsLoaded()
-        .then(() => window.hypora.updateSettings({ sidebarWidth: next }))
-        .then((settings) => {
-          settingsRef.current = settings
-          setSidebarWidth(settings.sidebarWidth)
+        .then(() => {
+          const version = beginSettingsVersion()
+          return window.hypora
+            .updateSettings({ sidebarWidth: next })
+            .then((settings) => applySettingsResponse(version, settings))
         })
         .catch((error: unknown) => {
           console.error('[Hypora] 更新侧边栏宽度失败', error)
         })
     },
-    [ensureSettingsLoaded],
+    [applySettingsResponse, beginSettingsVersion, ensureSettingsLoaded],
   )
 
   const setVaultExpanded = useCallback(
     (folderPath: string, dirs: string[]): void => {
+      beginSettingsVersion()
       const optimistic = {
         ...settingsRef.current.vaultExpandedByFolder,
         [folderPath]: [...dirs],
@@ -837,17 +881,16 @@ export function useDocument(): UseDocument {
           }
           settingsRef.current = { ...settingsRef.current, vaultExpandedByFolder: nextMap }
           setVaultExpandedByFolder(nextMap)
-          return window.hypora.updateSettings({ vaultExpandedByFolder: nextMap })
-        })
-        .then((settings) => {
-          settingsRef.current = settings
-          setVaultExpandedByFolder(settings.vaultExpandedByFolder)
+          const version = beginSettingsVersion()
+          return window.hypora
+            .updateSettings({ vaultExpandedByFolder: nextMap })
+            .then((settings) => applySettingsResponse(version, settings))
         })
         .catch((error: unknown) => {
           console.error('[Hypora] 保存文件树展开状态失败', error)
         })
     },
-    [ensureSettingsLoaded],
+    [applySettingsResponse, beginSettingsVersion, ensureSettingsLoaded],
   )
 
   const switchToTab = useCallback(
@@ -864,7 +907,7 @@ export function useDocument(): UseDocument {
       apply({ type: 'activate', id })
       const active = tabOf(id)
       if (active === null) return
-      remountTab(active.id, active.markdown, active.selection)
+      remountTab(active.id, active.markdown, active.selection, true)
       schedulePersistSession()
       setTableDialogOpen(false)
       setOpenError(null)
@@ -1205,7 +1248,7 @@ export function useDocument(): UseDocument {
               console.error('[Hypora] 重置图片保存位置失败', error)
             })
           } else {
-            remountTab(next.id, next.markdown, next.selection)
+            remountTab(next.id, next.markdown, next.selection, true)
             void window.hypora.activateDocument(next.filePath).catch((error: unknown) => {
               console.error('[Hypora] 切换当前文档目录失败', error)
             })
@@ -1264,8 +1307,11 @@ export function useDocument(): UseDocument {
         const listing = await refreshVault()
         if (lastFolder === null) return
         if (listing === null || listing.folderPath !== lastFolder) {
+          const version = beginSettingsVersion()
           settingsRef.current = { ...settingsRef.current, lastFolder: null }
-          await window.hypora.updateSettings({ lastFolder: null })
+          await window.hypora
+            .updateSettings({ lastFolder: null })
+            .then((settings) => applySettingsResponse(version, settings))
           return
         }
         if (skipRestoreFile) return
@@ -1276,7 +1322,7 @@ export function useDocument(): UseDocument {
         console.error('[Hypora] 恢复上次打开的文件夹失败', error)
       }
     },
-    [ensureSettingsLoaded, openPath, refreshVault],
+    [applySettingsResponse, beginSettingsVersion, ensureSettingsLoaded, openPath, refreshVault],
   )
 
   const restoreSession = useCallback(async (): Promise<void> => {
@@ -1323,16 +1369,29 @@ export function useDocument(): UseDocument {
           void restoreLastFolder(true)
           return
         }
+        const version = beginSettingsVersion()
         settingsRef.current = { ...settingsRef.current, session: null }
-        await window.hypora.updateSettings({ session: null }).catch((error: unknown) => {
-          console.error('[Hypora] 清空会话失败', error)
-        })
+        await window.hypora
+          .updateSettings({ session: null })
+          .then((settings) => applySettingsResponse(version, settings))
+          .catch((error: unknown) => {
+            console.error('[Hypora] 清空会话失败', error)
+          })
       }
     } catch (error) {
       console.error('[Hypora] 恢复上次会话失败', error)
     }
     await restoreLastFolder(false)
-  }, [apply, buildTab, ensureSettingsLoaded, mountTab, restoreLastFolder, schedulePersistSession])
+  }, [
+    apply,
+    applySettingsResponse,
+    beginSettingsVersion,
+    buildTab,
+    ensureSettingsLoaded,
+    mountTab,
+    restoreLastFolder,
+    schedulePersistSession,
+  ])
 
   const applyDiskVersion = useCallback(
     (tabId: string, change: Extract<ExternalChange, { kind: 'content' }>): void => {
@@ -1508,39 +1567,43 @@ export function useDocument(): UseDocument {
   const toggleAutoSave = useCallback((): void => {
     void ensureSettingsLoaded()
       .then(() => {
+        const version = beginSettingsVersion()
         const enabled = !settingsRef.current.autoSave
         settingsRef.current = { ...settingsRef.current, autoSave: enabled }
         if (enabled) scheduleAutosave()
         else clearAutosaveTimer()
-        return window.hypora.updateSettings({ autoSave: enabled })
-      })
-      .then((settings) => {
-        settingsRef.current = settings
-        if (!settings.autoSave) clearAutosaveTimer()
+        return window.hypora.updateSettings({ autoSave: enabled }).then((settings) => {
+          if (applySettingsResponse(version, settings) && !settings.autoSave) clearAutosaveTimer()
+        })
       })
       .catch((error: unknown) => {
         console.error('[Hypora] 更新自动保存设置失败', error)
       })
-  }, [clearAutosaveTimer, ensureSettingsLoaded, scheduleAutosave])
+  }, [applySettingsResponse, beginSettingsVersion, clearAutosaveTimer, ensureSettingsLoaded, scheduleAutosave])
 
-  const changeTheme = useCallback((nextTheme: ThemeSetting): void => {
-    settingsRef.current = { ...settingsRef.current, theme: nextTheme }
-    setTheme(nextTheme)
-    window.hypora
-      .updateSettings({ theme: nextTheme })
-      .then((settings) => {
-        settingsRef.current = settings
-        setTheme(settings.theme)
-      })
-      .catch((error: unknown) => {
-        console.error('[Hypora] 更新主题设置失败', error)
-      })
-  }, [])
+  const changeTheme = useCallback(
+    (nextTheme: ThemeSetting): void => {
+      void ensureSettingsLoaded()
+        .then(() => {
+          const version = beginSettingsVersion()
+          settingsRef.current = { ...settingsRef.current, theme: nextTheme }
+          setTheme(nextTheme)
+          return window.hypora
+            .updateSettings({ theme: nextTheme })
+            .then((settings) => applySettingsResponse(version, settings))
+        })
+        .catch((error: unknown) => {
+          console.error('[Hypora] 更新主题设置失败', error)
+        })
+    },
+    [applySettingsResponse, beginSettingsVersion, ensureSettingsLoaded],
+  )
 
   const changeFontSize = useCallback(
     (direction: 'increase' | 'decrease' | 'reset'): void => {
       void ensureSettingsLoaded()
         .then(() => {
+          const version = beginSettingsVersion()
           const current = settingsRef.current.fontSize
           const next =
             direction === 'reset'
@@ -1550,17 +1613,15 @@ export function useDocument(): UseDocument {
                 : Math.max(FONT_SIZE_MIN, current - 1)
           settingsRef.current = { ...settingsRef.current, fontSize: next }
           setFontSize(next)
-          return window.hypora.updateSettings({ fontSize: next })
-        })
-        .then((settings) => {
-          settingsRef.current = settings
-          setFontSize(settings.fontSize)
+          return window.hypora
+            .updateSettings({ fontSize: next })
+            .then((settings) => applySettingsResponse(version, settings))
         })
         .catch((error: unknown) => {
           console.error('[Hypora] 更新字号设置失败', error)
         })
     },
-    [ensureSettingsLoaded],
+    [applySettingsResponse, beginSettingsVersion, ensureSettingsLoaded],
   )
 
   const exportDocument = useCallback(

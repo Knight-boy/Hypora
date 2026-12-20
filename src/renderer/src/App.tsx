@@ -541,6 +541,7 @@ function App(): React.JSX.Element {
                   documentPath={activeTab.filePath}
                   initialScrollTop={activeTab.scrollTop}
                   initialSelection={doc.editorSession.selection}
+                  initialFocus={doc.editorSession.focus}
                   onChange={doc.onEditorChange}
                   onOpenLink={doc.openLink}
                   onFindStatusChange={handleFindStatusChange}

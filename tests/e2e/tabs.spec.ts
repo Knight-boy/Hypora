@@ -331,6 +331,9 @@ test('重启后恢复上次打开的标签和当前标签，缺失文件被跳�
   await page2.locator('.tab', { hasText: 'basic' }).click()
   await expect(page2).toHaveTitle('basic - Hypora')
   await expect(page2.locator('#app .ProseMirror')).toContainText('列表项')
+  await expect(page2.locator('#app .ProseMirror')).toBeFocused()
+  await page2.keyboard.type('Z')
+  await expect(page2.locator('#app .ProseMirror')).toContainText('Z')
   await expect
     .poll(() =>
       page2.evaluate(() => window.hypora.getSettings().then((settings) => settings.session?.files ?? [])),

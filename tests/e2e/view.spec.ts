@@ -28,6 +28,8 @@ test('Ctrl+/ 切换源码模式，源码编辑保存后切回所见即所得', a
   const nextMarkdown = '# 源码标题\n\n正文 $x^2$ 与 **加粗**。\n\n## 二级\n\n- 列表项\n'
   await source.fill(nextMarkdown)
   await expect(page).toHaveTitle('outline * - Hypora')
+  await expect(source).toBeFocused()
+  await page.waitForTimeout(100)
   await page.keyboard.press('Control+S')
   await expect.poll(() => readFileSync(filePath, 'utf8')).toBe(nextMarkdown)
   await expect(page).toHaveTitle('outline - Hypora')

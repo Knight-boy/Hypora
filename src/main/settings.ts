@@ -55,21 +55,25 @@ export async function loadSettings(): Promise<Settings> {
   return settings
 }
 
-export function updateSettings(patch: unknown): Promise<Settings> {
-  const update = updateQueue.then(async () => {
+export function updateSettingsWith(update: (current: Settings) => Settings): Promise<Settings> {
+  const job = updateQueue.then(async () => {
     const current = await readSettings()
-    const next = mergeSettings(current, patch)
+    const next = mergeSettings(current, update(current))
     await writeSettings(next)
     syncAutoSaveMenuItem(next.autoSave)
     syncSidebarMenuItem(next.sidebarVisible)
     syncAppearance(next)
     return next
   })
-  updateQueue = update.then(
+  updateQueue = job.then(
     () => undefined,
     () => undefined,
   )
-  return update
+  return job
+}
+
+export function updateSettings(patch: unknown): Promise<Settings> {
+  return updateSettingsWith((current) => mergeSettings(current, patch))
 }
 
 export function registerSettingsIpc(): void {

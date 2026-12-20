@@ -7,7 +7,7 @@ import { IPC, type PickFolderResult, type VaultListing } from '../shared/ipc'
 import type { Settings } from '../shared/settings'
 import { noteVaultRoot } from './images'
 import { buildVaultTree } from './lib/vaultTree'
-import { loadSettings, updateSettings } from './settings'
+import { loadSettings, updateSettings, updateSettingsWith } from './settings'
 
 const WATCH_COALESCE_MS = 300
 
@@ -162,10 +162,11 @@ export async function noteOpenedFile(filePath: string): Promise<void> {
   const folderPath = currentFolder
   if (folderPath === null) return
   try {
-    const settings = await loadSettings()
-    await updateSettings({
-      lastFileByFolder: { ...settings.lastFileByFolder, [folderPath]: filePath },
-    })
+    // 在设置队列内基于最新值合并，避免并行打开多个文件时互相覆盖其它目录的记录。
+    await updateSettingsWith((current) => ({
+      ...current,
+      lastFileByFolder: { ...current.lastFileByFolder, [folderPath]: filePath },
+    }))
   } catch (error) {
     console.error('[Hypora] 保存上次打开的文档失败', error)
   }
