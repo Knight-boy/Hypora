@@ -38,6 +38,8 @@ export type MenuAction =
   | 'toggleSidebar'
   | 'exportHtml'
   | 'exportPdf'
+  | 'quickOpen'
+  | 'searchVault'
 
 export type ExportFormat = 'html' | 'pdf'
 export type ExportResult =
@@ -75,6 +77,11 @@ export type PickFolderResult =
 export type VaultEntry = { name: string; path: string; type: 'dir' | 'file'; children?: VaultEntry[] }
 export type VaultListing = { folderPath: string; entries: VaultEntry[] }
 export type VaultMutationResult = { ok: true; path: string } | { ok: false; message: string }
+export type VaultSearchMatch = { line: number; text: string; start: number; end: number }
+export type VaultSearchFileResult = { filePath: string; matches: VaultSearchMatch[] }
+export type VaultSearchResult =
+  | { ok: true; files: VaultSearchFileResult[]; truncated: boolean }
+  | { ok: false; message: string }
 
 export type ImageSaveResult = { ok: true; relativePath: string } | { ok: false; message: string }
 export type RevealResult = { ok: true } | { ok: false; message: string }
@@ -95,6 +102,7 @@ export const IPC = {
   pickFolder: 'dialog:pick-folder',
   listVault: 'vault:list',
   vaultChanged: 'vault:changed',
+  searchVault: 'vault:search',
   createVaultNote: 'vault:create-note',
   renameVaultEntry: 'vault:rename-entry',
   deleteVaultEntry: 'vault:delete-entry',

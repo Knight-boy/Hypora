@@ -21,6 +21,7 @@ import type {
   TextEncoding,
   VaultListing,
   VaultMutationResult,
+  VaultSearchResult,
   WriteDocumentResult,
 } from '../shared/ipc'
 
@@ -70,6 +71,7 @@ function menuActionForKey(event: PreloadKeyboardEvent): MenuAction | null {
     if (key === 'o') return 'openFolder'
     if (key === 'l') return 'toggleSidebar'
     if (key === 'tab') return 'prevTab'
+    if (key === 'f') return 'searchVault'
     return null
   }
   if (key === 'n') return 'new'
@@ -78,6 +80,7 @@ function menuActionForKey(event: PreloadKeyboardEvent): MenuAction | null {
   if (key === 'w') return 'closeTab'
   if (key === 'f') return 'find'
   if (key === 'h') return 'replace'
+  if (key === 'p') return 'quickOpen'
   if (key === 'tab') return 'nextTab'
   if (key === '/') return 'toggleSourceMode'
   return null
@@ -153,6 +156,7 @@ contextBridge.exposeInMainWorld('hypora', {
     ipcRenderer.invoke(IPC.pickSavePath, defaultName, directory),
   pickFolder: (): Promise<PickFolderResult> => ipcRenderer.invoke(IPC.pickFolder),
   listVault: (): Promise<VaultListing | null> => ipcRenderer.invoke(IPC.listVault),
+  searchVault: (query: string): Promise<VaultSearchResult> => ipcRenderer.invoke(IPC.searchVault, query),
   createVaultNote: (dirPath: string, name: string): Promise<VaultMutationResult> =>
     ipcRenderer.invoke(IPC.createVaultNote, dirPath, name),
   renameVaultEntry: (entryPath: string, newName: string): Promise<VaultMutationResult> =>

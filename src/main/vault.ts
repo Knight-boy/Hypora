@@ -4,14 +4,26 @@ import { randomUUID } from 'node:crypto'
 import { open, readdir, rename, stat } from 'node:fs/promises'
 import { watch, type FSWatcher } from 'node:fs'
 import { basename, dirname, join, relative, resolve } from 'node:path'
-import { IPC, type PickFolderResult, type VaultListing, type VaultMutationResult } from '../shared/ipc'
+import {
+  IPC,
+  type PickFolderResult,
+  type VaultListing,
+  type VaultMutationResult,
+  type VaultSearchFileResult,
+  type VaultSearchResult,
+} from '../shared/ipc'
 import type { Settings } from '../shared/settings'
 import { isPathInside, normalizeNoteName, sameVaultPath, validateEntryName } from '../shared/vaultOperations'
 import { noteVaultRoot } from './images'
+import { readDocumentFile } from './lib/documentFile'
 import { buildVaultTree } from './lib/vaultTree'
+import { findMatchesInText } from './lib/vaultSearch'
 import { loadSettings, updateSettings, updateSettingsWith } from './settings'
 
 const WATCH_COALESCE_MS = 300
+const SEARCH_MAX_FILE_BYTES = 2 * 1024 * 1024
+const SEARCH_PER_FILE_LIMIT = 20
+const SEARCH_TOTAL_LIMIT = 200
 
 let currentFolder: string | null = null
 let watcher: FSWatcher | null = null
@@ -240,6 +252,42 @@ export function registerVaultIpc(): void {
     if (folderPath === null) return null
     const relativePaths = await collectRelativePaths(folderPath)
     return { folderPath, entries: buildVaultTree(folderPath, relativePaths) }
+  })
+
+  ipcMain.handle(IPC.searchVault, async (_event, query: unknown): Promise<VaultSearchResult> => {
+    const folder = currentFolder
+    if (folder === null) return { ok: false, message: '请先打开一个文件夹' }
+    if (typeof query !== 'string' || query.trim().length === 0) return { ok: true, files: [], truncated: false }
+    const relativePaths = (await collectRelativePaths(folder))
+      .filter((relativePath) => relativePath.toLowerCase().endsWith('.md'))
+      .sort((a, b) => a.localeCompare(b))
+    const files: VaultSearchFileResult[] = []
+    let remaining = SEARCH_TOTAL_LIMIT
+    let truncated = false
+    for (const relativePath of relativePaths) {
+      if (remaining <= 0) {
+        truncated = true
+        break
+      }
+      const filePath = join(folder, relativePath)
+      try {
+        if ((await stat(filePath)).size > SEARCH_MAX_FILE_BYTES) continue
+      } catch {
+        continue
+      }
+      const read = await readDocumentFile(filePath)
+      if (!read.ok) continue
+      const found = findMatchesInText(read.content, query, {
+        perFile: SEARCH_PER_FILE_LIMIT,
+        totalRemaining: remaining,
+      })
+      if (found.truncated) truncated = true
+      if (found.matches.length === 0) continue
+      remaining -= found.matches.length
+      files.push({ filePath, matches: found.matches })
+    }
+    if (remaining <= 0) truncated = true
+    return { ok: true, files, truncated }
   })
 
   ipcMain.handle(

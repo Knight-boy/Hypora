@@ -1,4 +1,6 @@
-export type SearchLineMatch = { line: number; text: string; start: number; end: number }
+import type { VaultSearchMatch } from '../../shared/ipc'
+
+export type SearchLineMatch = VaultSearchMatch
 
 const MAX_LINE_LENGTH = 400
 

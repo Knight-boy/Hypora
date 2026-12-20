@@ -29,6 +29,11 @@ export function installMenu(win: BrowserWindow): void {
           click: () => sendMenuAction(win, 'openFolder'),
         },
         {
+          label: '快速打开…',
+          accelerator: 'CommandOrControl+P',
+          click: () => sendMenuAction(win, 'quickOpen'),
+        },
+        {
           label: '保存',
           accelerator: 'CommandOrControl+S',
           click: () => sendMenuAction(win, 'save'),
@@ -79,6 +84,11 @@ export function installMenu(win: BrowserWindow): void {
           label: '替换',
           accelerator: 'CommandOrControl+H',
           click: () => sendMenuAction(win, 'replace'),
+        },
+        {
+          label: '在文件夹中搜索…',
+          accelerator: 'CommandOrControl+Shift+F',
+          click: () => sendMenuAction(win, 'searchVault'),
         },
       ],
     },
