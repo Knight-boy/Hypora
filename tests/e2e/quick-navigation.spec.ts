@@ -1,0 +1,49 @@
+import { expect, test } from '@playwright/test'
+import type { ElectronApplication, Page } from '@playwright/test'
+import { copyFixtureDir, launchApp } from './helpers'
+
+async function openVault(app: ElectronApplication, page: Page, dir: string): Promise<void> {
+  await expect(page.locator('#app')).toBeVisible()
+  await app.evaluate(({ dialog }, d) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [d] })
+  }, dir)
+  await page.keyboard.press('Control+Shift+O')
+  await expect(page.locator('.vault-sidebar .vault-file', { hasText: '笔记一.md' })).toBeVisible()
+}
+
+test('Ctrl+P 模糊搜索文件，上下键选择并回车打开', async () => {
+  const dir = await copyFixtureDir('vault')
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await openVault(app, page, dir)
+
+  await page.keyboard.press('Control+P')
+  const dialog = page.getByRole('dialog', { name: '快速打开' })
+  await expect(dialog).toBeVisible()
+  const input = dialog.getByRole('textbox')
+  await input.fill('笔记')
+  await expect(dialog.getByRole('option')).toHaveCount(2)
+  await input.press('ArrowDown')
+  await expect(dialog.getByRole('option').nth(1)).toHaveAttribute('aria-selected', 'true')
+  await input.fill('笔记二')
+  await expect(dialog.getByRole('option')).toHaveCount(1)
+  await input.press('Enter')
+  await expect(dialog).toHaveCount(0)
+  await expect(page).toHaveTitle('笔记二 - Hypora')
+  await app.close()
+})
+
+test('Ctrl+P 只打开一次弹窗，Esc 关闭', async () => {
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await expect(page.locator('#app')).toBeVisible()
+  await page.keyboard.press('Control+P')
+  const dialog = page.getByRole('dialog', { name: '快速打开' })
+  await expect(dialog).toBeVisible()
+  // 菜单加速器与 preload 键盘映射同发时也只应打开一次（不能被第二次触发关掉）。
+  await page.waitForTimeout(300)
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await app.close()
+})

@@ -6,6 +6,8 @@ import { EMPTY_FIND_STATUS, type FindStatus } from './editor/find/plugin'
 import { MarkdownEditor, type MarkdownEditorHandle } from './editor/MarkdownEditor'
 import { FindBar } from './find/FindBar'
 import { Outline } from './outline/Outline'
+import { QuickOpenDialog } from './quickopen/QuickOpenDialog'
+import { quickOpenItems } from './quickopen/quickOpen'
 import { SourceEditor, type SourceEditorHandle } from './source/SourceEditor'
 import { TabBar } from './tabs/TabBar'
 import './sidebar.css'
@@ -572,6 +574,16 @@ function App(): React.JSX.Element {
           )}
         </div>
       </div>
+      {doc.navigationDialog === 'quick-open' && (
+        <QuickOpenDialog
+          items={quickOpenItems(doc.vault?.entries ?? null, doc.tabs)}
+          onSelect={(filePath) => {
+            doc.openPath(filePath)
+            doc.closeNavigationDialog()
+          }}
+          onClose={doc.closeNavigationDialog}
+        />
+      )}
       {doc.tableDialogOpen && (
         <InsertTableDialog onCancel={doc.closeTableDialog} onConfirm={doc.confirmInsertTable} />
       )}

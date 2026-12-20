@@ -77,6 +77,8 @@ export type UseDocument = {
   editorSession: EditorSession
   notice: string | null
   findRequest: { replace: boolean; seq: number } | null
+  navigationDialog: 'quick-open' | 'search' | null
+  closeNavigationDialog: () => void
   externalChange: ExternalChange | null
   openPath: (filePath: string) => void
   openLink: (target: LinkTarget) => void
@@ -157,6 +159,7 @@ export function useDocument(): UseDocument {
   const [recoveries, setRecoveries] = useState<RecoveryEntry[]>([])
   const [tableDialogOpen, setTableDialogOpen] = useState(false)
   const [findRequest, setFindRequest] = useState<{ replace: boolean; seq: number } | null>(null)
+  const [navigationDialog, setNavigationDialog] = useState<'quick-open' | 'search' | null>(null)
   const [sourceMode, setSourceMode] = useState(false)
   const [sidebarVisible, setSidebarVisible] = useState(DEFAULT_SETTINGS.sidebarVisible)
   const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SETTINGS.sidebarWidth)
@@ -1914,6 +1917,10 @@ export function useDocument(): UseDocument {
     setFindRequest({ replace, seq })
   }, [])
 
+  const closeNavigationDialog = useCallback((): void => {
+    setNavigationDialog(null)
+  }, [])
+
   const runMenuAction = useCallback(
     (action: MenuAction): void => {
       if (action === 'new') createNew()
@@ -1938,6 +1945,11 @@ export function useDocument(): UseDocument {
       else if (action === 'toggleSidebar') toggleSidebar()
       else if (action === 'exportHtml') void exportDocument('html')
       else if (action === 'exportPdf') void exportDocument('pdf')
+      else if (action === 'quickOpen') setNavigationDialog('quick-open')
+      else if (action === 'searchVault') {
+        if (vault === null) showNotice('请先打开一个文件夹')
+        else setNavigationDialog('search')
+      }
     },
     [
       changeFontSize,
@@ -1951,9 +1963,11 @@ export function useDocument(): UseDocument {
       prevTab,
       requestFind,
       save,
+      showNotice,
       toggleAutoSave,
       toggleSidebar,
       toggleSourceMode,
+      vault,
     ],
   )
 
@@ -2118,6 +2132,8 @@ export function useDocument(): UseDocument {
     editorSession,
     notice,
     findRequest,
+    navigationDialog,
+    closeNavigationDialog,
     externalChange: activeTab?.externalChange ?? null,
     openPath,
     openLink,
