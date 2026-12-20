@@ -140,3 +140,28 @@ test('删除有未保存修改的文件被拒绝且不弹确认', async () => {
   expect(existsSync(path.join(dir, '笔记一.md'))).toBe(true)
   await app.close()
 })
+
+test('拖拽文件到目录完成移动并同步标签', async () => {
+  const dir = await copyFixtureDir('vault')
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await openVault(app, page, dir)
+  await page.locator('.vault-file', { hasText: '笔记一.md' }).click()
+  await expect(page).toHaveTitle('笔记一 - Hypora')
+
+  await page
+    .locator('.vault-file', { hasText: '笔记一.md' })
+    .dragTo(page.locator('.vault-dir', { hasText: '子目录' }))
+
+  await expect.poll(() => existsSync(path.join(dir, '子目录', '笔记一.md'))).toBe(true)
+  expect(existsSync(path.join(dir, '笔记一.md'))).toBe(false)
+  // 标签仍指向移动后的文件，继续编辑保存到新位置。
+  await page.locator('#app .ProseMirror').click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.insertText('移动后编辑')
+  await page.keyboard.press('Control+S')
+  await expect
+    .poll(() => readFileSync(path.join(dir, '子目录', '笔记一.md'), 'utf8'))
+    .toContain('移动后编辑')
+  await app.close()
+})

@@ -496,6 +496,7 @@ function App(): React.JSX.Element {
                   onCreateNote={doc.vaultCreateNote}
                   onRenameEntry={doc.vaultRenameEntry}
                   onDeleteEntry={doc.vaultDeleteEntry}
+                  onMoveEntry={doc.vaultMoveEntry}
                 />
               </aside>
             )}

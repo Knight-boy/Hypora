@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react'
+import type {
+  DragEvent as ReactDragEvent,
+  KeyboardEvent as ReactKeyboardEvent,
+  MouseEvent as ReactMouseEvent,
+} from 'react'
 import type { VaultEntry } from '../../../shared/ipc'
 import { ancestorDirsOf, foldDirKey } from '../../../shared/vaultExpansion'
 import { normalizeNoteName, validateEntryName } from '../../../shared/vaultOperations'
@@ -18,6 +22,16 @@ export type VaultTreeProps = {
   onCreateNote: (dirPath: string, name: string) => Promise<string | null>
   onRenameEntry: (entryPath: string, name: string, isDirectory: boolean) => Promise<string | null>
   onDeleteEntry: (entryPath: string, isDirectory: boolean) => Promise<string | null>
+  onMoveEntry: (entryPath: string, targetDir: string, isDirectory: boolean) => Promise<string | null>
+}
+
+const VAULT_DRAG_TYPE = 'application/x-hypora-vault-path'
+const VAULT_DRAG_DIR_TYPE = 'application/x-hypora-vault-dir'
+
+function readDragPayload(dataTransfer: DataTransfer): { path: string; isDirectory: boolean } | null {
+  const entryPath = dataTransfer.getData(VAULT_DRAG_TYPE)
+  if (entryPath.length === 0) return null
+  return { path: entryPath, isDirectory: dataTransfer.getData(VAULT_DRAG_DIR_TYPE) === '1' }
 }
 
 type EditingState =
@@ -42,6 +56,7 @@ type VaultNodeProps = {
   currentPath: string | null
   onOpen: (filePath: string) => void
   onContextMenu: (entry: VaultEntry, event: ReactMouseEvent<HTMLButtonElement>) => void
+  onMoveEntry: (entryPath: string, targetDir: string, isDirectory: boolean) => void
   edit: EditController
 }
 
@@ -115,10 +130,27 @@ function VaultNode({
   currentPath,
   onOpen,
   onContextMenu,
+  onMoveEntry,
   edit,
 }: VaultNodeProps): React.JSX.Element {
   const indent = 12 + depth * 16
   const editing = edit.editing
+  const [dragOver, setDragOver] = useState(false)
+  const handleDragOver = (event: ReactDragEvent<HTMLButtonElement>): void => {
+    if (!event.dataTransfer.types.includes(VAULT_DRAG_TYPE)) return
+    event.preventDefault()
+    event.stopPropagation()
+    event.dataTransfer.dropEffect = 'move'
+    setDragOver(true)
+  }
+  const handleDrop = (event: ReactDragEvent<HTMLButtonElement>, targetDir: string): void => {
+    setDragOver(false)
+    const payload = readDragPayload(event.dataTransfer)
+    if (payload === null) return
+    event.preventDefault()
+    event.stopPropagation()
+    onMoveEntry(payload.path, targetDir, payload.isDirectory)
+  }
   if (entry.type === 'dir') {
     const dirKey = relativeDirOf(entry.path, folderPath)
     const isExpanded = expanded.has(foldKey(dirKey))
@@ -140,12 +172,15 @@ function VaultNode({
         ) : (
           <button
             type="button"
-            className="vault-item vault-dir"
+            className={`vault-item vault-dir${dragOver ? ' vault-dir-drop' : ''}`}
             style={{ paddingLeft: indent }}
             title={entry.path}
             aria-expanded={isExpanded}
             onClick={() => onToggle(dirKey)}
             onContextMenu={(event) => onContextMenu(entry, event)}
+            onDragOver={handleDragOver}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={(event) => handleDrop(event, entry.path)}
           >
             <span className="vault-caret" aria-hidden="true">
               {isExpanded ? '▾' : '▸'}
@@ -180,6 +215,7 @@ function VaultNode({
                 currentPath={currentPath}
                 onOpen={onOpen}
                 onContextMenu={onContextMenu}
+                onMoveEntry={onMoveEntry}
                 edit={edit}
               />
             ))}
@@ -209,6 +245,13 @@ function VaultNode({
           style={{ paddingLeft: indent }}
           title={entry.path}
           aria-current={isActive ? 'true' : undefined}
+          draggable
+          onDragStart={(event) => {
+            event.dataTransfer.setData(VAULT_DRAG_TYPE, entry.path)
+            event.dataTransfer.setData(VAULT_DRAG_DIR_TYPE, '0')
+            event.dataTransfer.setData('text/plain', entry.path)
+            event.dataTransfer.effectAllowed = 'move'
+          }}
           onClick={() => onOpen(entry.path)}
           onContextMenu={(event) => onContextMenu(entry, event)}
         >
@@ -239,6 +282,7 @@ export function VaultTree({
   onCreateNote,
   onRenameEntry,
   onDeleteEntry,
+  onMoveEntry,
 }: VaultTreeProps): React.JSX.Element {
   const foldKey = useCallback((key: string): string => foldDirKey(key, folderPath), [folderPath])
   const expanded = new Set(expandedDirs.map(foldKey))
@@ -249,6 +293,7 @@ export function VaultTree({
   const [editing, setEditing] = useState<EditingState | null>(null)
   const [editBusy, setEditBusy] = useState(false)
   const [editError, setEditError] = useState<string | null>(null)
+  const [rootDragOver, setRootDragOver] = useState(false)
   // 同一个当前文件只自动展开一次：文件树刷新（如外部变化）不能把用户手动折叠的目录重新展开。
   const autoExpandedKeyRef = useRef<string | null>(null)
 
@@ -392,7 +437,27 @@ export function VaultTree({
 
   return (
     <>
-      <ul className="vault-tree">
+      <ul
+        className={`vault-tree${rootDragOver ? ' vault-tree-drop' : ''}`}
+        onDragOver={(event) => {
+          if (!event.dataTransfer.types.includes(VAULT_DRAG_TYPE)) return
+          if (event.target instanceof Element && event.target.closest('.vault-item') !== null) return
+          event.preventDefault()
+          event.dataTransfer.dropEffect = 'move'
+          setRootDragOver(true)
+        }}
+        onDragLeave={(event) => {
+          if (event.target === event.currentTarget) setRootDragOver(false)
+        }}
+        onDrop={(event) => {
+          setRootDragOver(false)
+          if (event.target instanceof Element && event.target.closest('.vault-item') !== null) return
+          const payload = readDragPayload(event.dataTransfer)
+          if (payload === null) return
+          event.preventDefault()
+          onMoveEntry(payload.path, folderPath, payload.isDirectory)
+        }}
+      >
         {tree.map((entry) => (
           <VaultNode
             key={entry.path}
@@ -405,6 +470,7 @@ export function VaultTree({
             currentPath={currentPath}
             onOpen={onOpen}
             onContextMenu={openContextMenu}
+            onMoveEntry={onMoveEntry}
             edit={edit}
           />
         ))}

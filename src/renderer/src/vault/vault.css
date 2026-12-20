@@ -57,6 +57,22 @@
   text-overflow: ellipsis;
 }
 
+.vault-tree {
+  min-height: 100%;
+  box-sizing: border-box;
+}
+
+.vault-dir-drop {
+  background: var(--hypora-accent-bg);
+  outline: 1px dashed var(--hypora-accent);
+  outline-offset: -2px;
+}
+
+.vault-tree-drop {
+  outline: 1px dashed var(--hypora-accent);
+  outline-offset: -2px;
+}
+
 .vault-file-active {
   background: var(--hypora-accent-bg);
   color: var(--hypora-accent);
