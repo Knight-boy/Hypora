@@ -70,11 +70,37 @@ test('Ctrl+Shift+F 搜索内容，回车打开并高亮', async () => {
   await app.close()
 })
 
-test('没有打开文件夹时搜索给出提示', async () => {
+test('没有打开文件夹时搜索给出提示且可 Esc 关闭', async () => {
   const app = await launchApp()
   const page = await app.firstWindow()
   await expect(page.locator('#app')).toBeVisible()
   await page.keyboard.press('Control+Shift+F')
-  await expect(page.getByText('请先打开一个文件夹')).toBeVisible()
+  const dialog = page.getByRole('dialog', { name: '全库搜索' })
+  await expect(dialog).toContainText('请先打开一个文件夹')
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await app.close()
+})
+
+test('新查询等待期间不会用旧结果打开文件', async () => {
+  const dir = await copyFixtureDir('vault')
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await openVault(app, page, dir)
+
+  await page.keyboard.press('Control+Shift+F')
+  const dialog = page.getByRole('dialog', { name: '全库搜索' })
+  const input = dialog.getByRole('textbox')
+  await input.fill('第一份')
+  await expect(dialog.locator('.vault-search-match')).toHaveCount(1)
+  // 防抖完成前改成新查询并回车：旧结果必须已经不可用。
+  await input.fill('第二份')
+  await input.press('Enter')
+  await expect(dialog).toBeVisible()
+  await expect(page).toHaveTitle('Hypora')
+  // 新结果到达后再回车，打开的是新查询对应的文件。
+  await expect(dialog.locator('.vault-search-match')).toHaveCount(1)
+  await input.press('Enter')
+  await expect(page).toHaveTitle('笔记二 - Hypora')
   await app.close()
 })

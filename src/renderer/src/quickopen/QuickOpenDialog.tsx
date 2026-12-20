@@ -20,6 +20,17 @@ export function QuickOpenDialog({ items, onSelect, onClose }: QuickOpenProps): R
     inputRef.current?.focus()
   }, [])
 
+  // Esc 在弹窗任意焦点位置都可用（包括 Tab 到选项按钮之后）。
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape' || event.isComposing) return
+      event.preventDefault()
+      onClose()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [onClose])
+
   useEffect(() => {
     listRef.current?.querySelector<HTMLElement>(`[data-index="${selected}"]`)?.scrollIntoView({ block: 'nearest' })
   }, [selected, results])
@@ -42,9 +53,6 @@ export function QuickOpenDialog({ items, onSelect, onClose }: QuickOpenProps): R
     } else if (event.key === 'Enter') {
       event.preventDefault()
       choose(selected)
-    } else if (event.key === 'Escape') {
-      event.preventDefault()
-      onClose()
     }
   }
 

@@ -61,6 +61,12 @@ export function VaultSearchDialog({ folderPath, onSelect, onClose }: VaultSearch
       setError(null)
       return
     }
+    // 查询一变就作废旧请求并清空旧结果：等待期间不能再用旧结果打开文件。
+    requestRef.current += 1
+    setFiles([])
+    setTruncated(false)
+    setSelected(0)
+    setError(null)
     setLoading(true)
     timerRef.current = setTimeout(() => {
       timerRef.current = null
@@ -90,6 +96,17 @@ export function VaultSearchDialog({ folderPath, onSelect, onClose }: VaultSearch
         })
     }, SEARCH_DEBOUNCE_MS)
   }, [folderPath, query])
+
+  // Esc 在弹窗任意焦点位置都可用（无笔记库时输入框是禁用的）。
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape' || event.isComposing) return
+      event.preventDefault()
+      onClose()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [onClose])
 
   useEffect(() => {
     return () => {
@@ -124,9 +141,6 @@ export function VaultSearchDialog({ folderPath, onSelect, onClose }: VaultSearch
     } else if (event.key === 'Enter') {
       event.preventDefault()
       openMatch(flat[current])
-    } else if (event.key === 'Escape') {
-      event.preventDefault()
-      onClose()
     }
   }
 
