@@ -76,6 +76,7 @@
 | `Ctrl+Shift+F` | 在文件夹中搜索内容 |
 | `Ctrl+点击` | 打开链接（外链用系统程序打开，相对 `.md` 在新标签打开） |
 | `Ctrl+W` | 关闭当前标签页 |
+| `Ctrl+Z` / `Ctrl+Y` | 撤销 / 重做（切换标签后仍保留） |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | 循环切换标签页 |
 | `Ctrl+/` | 切换源码模式 |
 | `Ctrl+Shift+L` | 显示/隐藏侧边栏 |
@@ -84,7 +85,7 @@
 
 - 运行时：Electron 45（`contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`）
 - 界面：React 19 + TypeScript + Vite（electron-vite）
-- 编辑器：Milkdown / Crepe（ProseMirror）
+- 编辑器：Milkdown（ProseMirror）
 - Markdown / 导出：remark、rehype、unified、DOMPurify
 - 扩展渲染：KaTeX、Mermaid、lowlight
 - 测试：Vitest（单元测试）、Playwright（Electron 端到端测试）
@@ -139,11 +140,17 @@ src/
   preload/         预加载脚本：通过 contextBridge 暴露受限 IPC 接口
   renderer/
     src/
-      editor/      编辑器内核、扩展插件（图片、图表、公式、脚注、高亮、原始 HTML 等）
+      editor/      编辑器内核、扩展插件（图片、图表、公式、脚注、高亮、原始 HTML 等）与后台实例池
+      find/        查找替换栏
+      menu/        右键菜单定位
+      quickopen/   Ctrl+P 快速打开
+      search/      全库搜索弹窗
+      session/     会话恢复
       tabs/        标签栏与溢出下拉菜单
       vault/       笔记库文件树
       outline/     大纲
       source/      源码模式编辑器
+      welcome/     欢迎页
       export/      HTML / PDF 导出
       state/       标签页状态
   shared/          主进程与渲染进程共享的类型和工具
