@@ -110,14 +110,28 @@ test('session 字段只接受合法值', () => {
   expect(mergeSettings(base, { session: { files: ['D:\\a.md'], activeFile: 'D:\\a.md' } }).session).toEqual({
     files: ['D:\\a.md'],
     activeFile: 'D:\\a.md',
+    pinnedFiles: [],
   })
   expect(mergeSettings(base, { session: { files: ['D:\\a.md'], activeFile: null } }).session).toEqual({
     files: ['D:\\a.md'],
     activeFile: null,
+    pinnedFiles: [],
   })
   expect(mergeSettings(base, { session: { files: ['D:\\a.md'], activeFile: 'D:\\b.md' } }).session).toBeNull()
   expect(mergeSettings(base, { session: { files: 'x', activeFile: null } }).session).toBeNull()
   expect(mergeSettings(base, { session: { files: [], activeFile: null } }).session).toBeNull()
+})
+
+test('session.pinnedFiles 可选、去重并过滤非字符串', () => {
+  const base = DEFAULT_SETTINGS
+  expect(
+    mergeSettings(base, {
+      session: { files: ['D:\\a.md'], activeFile: null, pinnedFiles: ['D:\\a.md', 'd:\\A.MD', 3] },
+    }).session,
+  ).toEqual({ files: ['D:\\a.md'], activeFile: null, pinnedFiles: ['D:\\a.md'] })
+  expect(
+    mergeSettings(base, { session: { files: ['D:\\a.md'], activeFile: null, pinnedFiles: 'x' } }).session,
+  ).toEqual({ files: ['D:\\a.md'], activeFile: null, pinnedFiles: [] })
 })
 
 test('合并设置校验 windowBounds', () => {

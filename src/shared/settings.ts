@@ -42,6 +42,7 @@ export function normalizeWindowBounds(value: unknown): WindowBounds | null {
 export type SessionSettings = {
   files: string[]
   activeFile: string | null
+  pinnedFiles: string[]
 }
 
 export type Settings = {
@@ -89,11 +90,26 @@ function isThemeSetting(value: unknown): value is ThemeSetting {
 
 function normalizeSession(value: unknown): SessionSettings | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
-  const { files, activeFile } = value as Record<string, unknown>
+  const { files, activeFile, pinnedFiles } = value as Record<string, unknown>
   if (!isStringArray(files) || files.length === 0) return null
   if (activeFile !== null && typeof activeFile !== 'string') return null
   if (typeof activeFile === 'string' && !files.includes(activeFile)) return null
-  return { files: [...files], activeFile }
+  return { files: [...files], activeFile, pinnedFiles: normalizePinnedFiles(pinnedFiles) }
+}
+
+// Windows 路径大小写不敏感：固定标签按文件去重。
+function normalizePinnedFiles(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const item of value) {
+    if (typeof item !== 'string') continue
+    const key = item.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    result.push(item)
+  }
+  return result
 }
 
 export function normalizeVaultExpanded(value: unknown): Record<string, string[]> | null {
