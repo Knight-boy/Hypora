@@ -44,8 +44,11 @@ const editorPool = createEditorPool<StashedEditor>({
   },
 })
 
-export function takeEditorInstance(tabId: string): StashedEditor | undefined {
-  return editorPool.take(tabId)
+export function takeEditorInstance(
+  tabId: string,
+  accept: (item: StashedEditor) => boolean,
+): StashedEditor | undefined {
+  return editorPool.take(tabId, accept)
 }
 
 export function stashEditorInstance(tabId: string, item: StashedEditor): void {

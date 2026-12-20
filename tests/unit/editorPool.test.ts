@@ -35,6 +35,15 @@ test('take 取出并移除条目，不销毁', () => {
   expect(disposed).toEqual([])
 })
 
+test('take 带条件时不满足会销毁并返回 undefined', () => {
+  const disposed: string[] = []
+  const pool = createEditorPool<string>({ limit: 3, dispose: (value) => disposed.push(value) })
+  pool.put('a', 'A')
+  expect(pool.take('a', (value) => value === 'B')).toBeUndefined()
+  expect(disposed).toEqual(['A'])
+  expect(pool.size()).toBe(0)
+})
+
 test('drop 销毁并移除，limit 为 1 时只保留最新', () => {
   const disposed: string[] = []
   const pool = createEditorPool<string>({ limit: 1, dispose: (value) => disposed.push(value) })

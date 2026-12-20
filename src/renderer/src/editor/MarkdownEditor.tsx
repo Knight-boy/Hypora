@@ -21,7 +21,6 @@ import { imageDisplayFor } from './imageDisplay'
 import { clampEditorSelection, type EditorSelection } from './selection'
 import {
   createEditorRuntime,
-  dropEditorInstance,
   stashEditorInstance,
   takeEditorInstance,
   type EditorRuntime,
@@ -536,12 +535,11 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       if (!root) return
       let disposed = false
 
-      const candidate = takeEditorInstance(tabId)
-      const reusable =
-        candidate !== undefined &&
-        candidate.editorKey === editorKey &&
-        candidate.bodyMarkdown === initialBodyRef.current
-      if (candidate !== undefined && !reusable) dropEditorInstance(tabId)
+      const candidate = takeEditorInstance(
+        tabId,
+        (item) => item.editorKey === editorKey && item.bodyMarkdown === initialBodyRef.current,
+      )
+      const reusable = candidate !== undefined
 
       let editor: Editor
       let runtime: EditorRuntime
