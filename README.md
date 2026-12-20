@@ -8,6 +8,10 @@
 | --- | --- |
 | ![浅色主题：所见即所得编辑与笔记库文件树](docs/screenshots/editor-light.png) | ![深色主题：公式、代码块、Mermaid 图表与脚注](docs/screenshots/editor-dark.png) |
 
+| 快速打开 | 全库搜索 | 文件树菜单 |
+| --- | --- | --- |
+| ![Ctrl+P 快速打开](docs/screenshots/quick-open.png) | ![全库内容搜索](docs/screenshots/vault-search.png) | ![文件树右键菜单](docs/screenshots/vault-menu.png) |
+
 ## 特性
 
 ### 编辑
