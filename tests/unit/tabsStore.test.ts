@@ -24,6 +24,7 @@ function makeTab(overrides: Partial<Tab> = {}): Tab {
     diskBaseline: 'A',
     editorKey: 1,
     scrollTop: 0,
+    selection: null,
     externalChange: null,
     untitledRecoveryId: null,
     ...overrides,
@@ -192,6 +193,40 @@ test('snapshot 只改内容与滚动位置，replaceContent 清空外部修改�
     { type: 'keepLocal', id: 't1', diskBaseline: 'EXTERNAL' },
   )
   expect(activeTabOf(kept)).toMatchObject({ diskBaseline: 'EXTERNAL', externalChange: null })
+})
+
+test('snapshot 可选更新选区，缺省时保留；replaceContent 清空选区', () => {
+  const initial = opened(makeTab({ selection: { anchor: 1, head: 3 } }))
+  const kept = tabsReducer(initial, { type: 'snapshot', id: 't1', markdown: 'B', scrollTop: 5 })
+  expect(activeTabOf(kept)?.selection).toEqual({ anchor: 1, head: 3 })
+  const moved = tabsReducer(kept, {
+    type: 'snapshot',
+    id: 't1',
+    markdown: 'B',
+    scrollTop: 5,
+    selection: { anchor: 4, head: 4 },
+  })
+  expect(activeTabOf(moved)?.selection).toEqual({ anchor: 4, head: 4 })
+  const cleared = tabsReducer(moved, {
+    type: 'snapshot',
+    id: 't1',
+    markdown: 'B',
+    scrollTop: 5,
+    selection: null,
+  })
+  expect(activeTabOf(cleared)?.selection).toBeNull()
+  const replaced = tabsReducer(moved, {
+    type: 'replaceContent',
+    id: 't1',
+    markdown: 'DISK',
+    encoding: 'utf8',
+    lineEnding: 'lf',
+    dirty: false,
+    editorKey: 8,
+    savedMarkdown: 'DISK',
+    diskBaseline: 'DISK',
+  })
+  expect(activeTabOf(replaced)?.selection).toBeNull()
 })
 
 test('setExternal、setUntitledRecoveryId、setSaveError 更新指定标签', () => {

@@ -21,6 +21,7 @@ import {
   type ThemeSetting,
 } from '../../shared/settings'
 import type { MarkdownEditorHandle } from './editor/MarkdownEditor'
+import { sameEditorSelection, type EditorSelection } from './editor/selection'
 import { extractHeadings, type Heading } from './outline/extractHeadings'
 import { loadSessionDocuments } from './session/loadSessionDocuments'
 import {
@@ -36,7 +37,7 @@ import {
 } from './state/tabsStore'
 import { createRecoveryTracker, type RecoverySnapshot } from './state/recoveryTracker'
 
-export type EditorSession = { key: number; markdown: string }
+export type EditorSession = { key: number; markdown: string; selection: EditorSelection | null }
 
 export type UseDocument = {
   tabs: Tab[]
@@ -130,7 +131,7 @@ export function useDocument(): UseDocument {
   const [vault, setVault] = useState<VaultListing | null>(null)
   const [vaultExpandedByFolder, setVaultExpandedByFolder] = useState<Record<string, string[]>>({})
   const [headings, setHeadings] = useState<Heading[]>([])
-  const [editorSession, setEditorSession] = useState<EditorSession>({ key: 0, markdown: '' })
+  const [editorSession, setEditorSession] = useState<EditorSession>({ key: 0, markdown: '', selection: null })
   const [notice, setNotice] = useState<string | null>(null)
   const [recoveries, setRecoveries] = useState<RecoveryEntry[]>([])
   const [tableDialogOpen, setTableDialogOpen] = useState(false)
@@ -138,7 +139,7 @@ export function useDocument(): UseDocument {
   const [sourceMode, setSourceMode] = useState(false)
   const [sidebarVisible, setSidebarVisible] = useState(DEFAULT_SETTINGS.sidebarVisible)
   const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SETTINGS.sidebarWidth)
-  const [sourceSession, setSourceSession] = useState<EditorSession>({ key: 0, markdown: '' })
+  const [sourceSession, setSourceSession] = useState<EditorSession>({ key: 0, markdown: '', selection: null })
 
   const stateRef = useRef<TabsState>(state)
   const editorRef = useRef<MarkdownEditorHandle | null>(null)
@@ -185,33 +186,44 @@ export function useDocument(): UseDocument {
   const snapshotActive = useCallback((): void => {
     const active = activeTabOf(stateRef.current)
     if (active === null) return
-    const markdown = sourceModeRef.current
-      ? sourceMarkdownRef.current
-      : (editorRef.current?.getMarkdown() ?? active.markdown)
-    const scrollTop = sourceModeRef.current
-      ? active.scrollTop
-      : (editorRef.current?.getScrollTop() ?? active.scrollTop)
-    if (markdown !== active.markdown || scrollTop !== active.scrollTop) {
-      apply({ type: 'snapshot', id: active.id, markdown, scrollTop })
+    if (sourceModeRef.current) {
+      const markdown = sourceMarkdownRef.current
+      if (markdown !== active.markdown) {
+        apply({ type: 'snapshot', id: active.id, markdown, scrollTop: active.scrollTop })
+      }
+      return
+    }
+    const markdown = editorRef.current?.getMarkdown() ?? active.markdown
+    const scrollTop = editorRef.current?.getScrollTop() ?? active.scrollTop
+    const selection = editorRef.current?.getSelection() ?? active.selection
+    if (
+      markdown !== active.markdown ||
+      scrollTop !== active.scrollTop ||
+      !sameEditorSelection(selection, active.selection)
+    ) {
+      apply({ type: 'snapshot', id: active.id, markdown, scrollTop, selection })
     }
   }, [apply])
 
-  const mountTab = useCallback((markdown: string, editorKey: number): void => {
-    setEditorSession({ key: editorKey, markdown })
-    sourceMarkdownRef.current = markdown
-    const sourceKey = nextSourceKeyRef.current
-    nextSourceKeyRef.current += 1
-    setSourceSession({ key: sourceKey, markdown })
-    // 编辑器创建前（以及创建期间）大纲直接取自即将挂载的 Markdown，避免等待首次变更通知。
-    setHeadings(extractHeadings(markdown))
-  }, [])
+  const mountTab = useCallback(
+    (markdown: string, editorKey: number, selection: EditorSelection | null = null): void => {
+      setEditorSession({ key: editorKey, markdown, selection })
+      sourceMarkdownRef.current = markdown
+      const sourceKey = nextSourceKeyRef.current
+      nextSourceKeyRef.current += 1
+      setSourceSession({ key: sourceKey, markdown, selection: null })
+      // 编辑器创建前（以及创建期间）大纲直接取自即将挂载的 Markdown，避免等待首次变更通知。
+      setHeadings(extractHeadings(markdown))
+    },
+    [],
+  )
 
   const remountTab = useCallback(
-    (tabId: string, markdown: string): void => {
+    (tabId: string, markdown: string, selection: EditorSelection | null = null): void => {
       const key = nextEditorKeyRef.current
       nextEditorKeyRef.current += 1
       apply({ type: 'setEditorKey', id: tabId, editorKey: key })
-      mountTab(markdown, key)
+      mountTab(markdown, key, selection)
     },
     [apply, mountTab],
   )
@@ -241,6 +253,7 @@ export function useDocument(): UseDocument {
         diskBaseline: init.diskBaseline,
         editorKey: key,
         scrollTop: 0,
+        selection: null,
         externalChange: null,
         untitledRecoveryId: init.untitledRecoveryId ?? null,
       }
@@ -555,7 +568,7 @@ export function useDocument(): UseDocument {
             sourceMarkdownRef.current = finalMarkdown
             const sourceKey = nextSourceKeyRef.current
             nextSourceKeyRef.current += 1
-            setSourceSession({ key: sourceKey, markdown: finalMarkdown })
+            setSourceSession({ key: sourceKey, markdown: finalMarkdown, selection: null })
           }
         }
         const afterActiveMarkdown = stillActive ? readCurrentMarkdown() : null
@@ -751,19 +764,20 @@ export function useDocument(): UseDocument {
       const markdown = sourceMarkdownRef.current
       sourceModeRef.current = false
       setSourceMode(false)
-      remountTab(active.id, markdown)
+      remountTab(active.id, markdown, active.selection)
       return
     }
+    snapshotActive()
     const markdown = editorRef.current !== null ? editorRef.current.getMarkdown() : active.markdown
     sourceMarkdownRef.current = markdown
     const sourceKey = nextSourceKeyRef.current
     nextSourceKeyRef.current += 1
-    setSourceSession({ key: sourceKey, markdown })
+    setSourceSession({ key: sourceKey, markdown, selection: null })
     sourceModeRef.current = true
     setSourceMode(true)
     setHeadings(extractHeadings(markdown))
     setTableDialogOpen(false)
-  }, [remountTab])
+  }, [remountTab, snapshotActive])
 
   const toggleSidebar = useCallback((): void => {
     void ensureSettingsLoaded()
@@ -850,7 +864,7 @@ export function useDocument(): UseDocument {
       apply({ type: 'activate', id })
       const active = tabOf(id)
       if (active === null) return
-      remountTab(active.id, active.markdown)
+      remountTab(active.id, active.markdown, active.selection)
       schedulePersistSession()
       setTableDialogOpen(false)
       setOpenError(null)
@@ -1191,7 +1205,7 @@ export function useDocument(): UseDocument {
               console.error('[Hypora] 重置图片保存位置失败', error)
             })
           } else {
-            remountTab(next.id, next.markdown)
+            remountTab(next.id, next.markdown, next.selection)
             void window.hypora.activateDocument(next.filePath).catch((error: unknown) => {
               console.error('[Hypora] 切换当前文档目录失败', error)
             })

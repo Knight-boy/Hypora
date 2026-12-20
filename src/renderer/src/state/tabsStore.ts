@@ -1,4 +1,5 @@
 import type { ExternalChange, LineEnding, TextEncoding } from '../../../shared/ipc'
+import type { EditorSelection } from '../editor/selection'
 
 export type Tab = {
   id: string
@@ -12,6 +13,7 @@ export type Tab = {
   diskBaseline: string
   editorKey: number
   scrollTop: number
+  selection: EditorSelection | null
   externalChange: ExternalChange | null
   untitledRecoveryId: string | null
 }
@@ -34,7 +36,13 @@ export type TabsAction =
       keepContent?: boolean
     }
   | { type: 'saveFailed'; id: string; message: string }
-  | { type: 'snapshot'; id: string; markdown: string; scrollTop: number }
+  | {
+      type: 'snapshot'
+      id: string
+      markdown: string
+      scrollTop: number
+      selection?: EditorSelection | null
+    }
   | {
       type: 'replaceContent'
       id: string
@@ -117,6 +125,7 @@ export function tabsReducer(state: TabsState, action: TabsAction): TabsState {
         ...tab,
         markdown: action.markdown,
         scrollTop: action.scrollTop,
+        ...(action.selection !== undefined ? { selection: action.selection } : {}),
       }))
     case 'replaceContent':
       return updateTab(state, action.id, (tab) => ({
@@ -126,6 +135,7 @@ export function tabsReducer(state: TabsState, action: TabsAction): TabsState {
         lineEnding: action.lineEnding,
         dirty: action.dirty,
         editorKey: action.editorKey,
+        selection: null,
         savedMarkdown: action.savedMarkdown,
         diskBaseline: action.diskBaseline,
         externalChange: null,

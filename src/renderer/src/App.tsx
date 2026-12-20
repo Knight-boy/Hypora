@@ -540,6 +540,7 @@ function App(): React.JSX.Element {
                   markdown={doc.editorSession.markdown}
                   documentPath={activeTab.filePath}
                   initialScrollTop={activeTab.scrollTop}
+                  initialSelection={doc.editorSession.selection}
                   onChange={doc.onEditorChange}
                   onOpenLink={doc.openLink}
                   onFindStatusChange={handleFindStatusChange}

@@ -18,6 +18,7 @@ import {
 import { joinFrontMatter, splitFrontMatter } from '../frontMatter'
 import { classifyLink, type LinkTarget } from '../../../shared/links'
 import { imageDisplayFor } from './imageDisplay'
+import { clampEditorSelection, type EditorSelection } from './selection'
 import { remarkCjkFriendly } from './remark/cjkFriendly'
 import { highlightInputRule, highlightSchema, remarkHighlightPlugin } from './plugins/highlight'
 import {
@@ -80,6 +81,7 @@ export type MarkdownEditorHandle = {
   rewritePendingImageRefs(fileNames: ReadonlySet<string>): void
   scrollToHeading(level: number, text: string, index: number): void
   getScrollTop(): number
+  getSelection(): EditorSelection | null
   setFindQuery(query: string, caseSensitive: boolean): FindStatus
   stepFind(direction: 'next' | 'prev'): FindStatus
   clearFind(): void
@@ -91,6 +93,7 @@ export type MarkdownEditorProps = {
   markdown: string // 初始内容
   documentPath: string | null // 当前文档路径；未命名文档为 null
   initialScrollTop?: number // 重新挂载时恢复的滚动位置
+  initialSelection?: EditorSelection | null // 重新挂载时恢复的正文选区
   onChange: () => void // 用户的编辑导致内容变化时调用
   onOpenLink: (target: LinkTarget) => void
   onFindStatusChange?: (status: FindStatus) => void
@@ -262,12 +265,21 @@ function createTableKeymap() {
 
 export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
   function MarkdownEditor(
-    { markdown, documentPath, initialScrollTop = 0, onChange, onOpenLink, onFindStatusChange },
+    {
+      markdown,
+      documentPath,
+      initialScrollTop = 0,
+      initialSelection = null,
+      onChange,
+      onOpenLink,
+      onFindStatusChange,
+    },
     ref,
   ) {
     const rootRef = useRef<HTMLDivElement>(null)
     const scrollRef = useRef<HTMLDivElement>(null)
     const initialScrollTopRef = useRef(initialScrollTop)
+    const initialSelectionRef = useRef<EditorSelection | null>(initialSelection)
     const initialSplit = useRef(splitFrontMatter(markdown)).current
     const initialBodyRef = useRef(initialSplit.body)
     const frontMatterRef = useRef(initialSplit.frontMatter)
@@ -383,6 +395,16 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
           })
         },
         getScrollTop: () => scrollRef.current?.scrollTop ?? 0,
+        getSelection: (): EditorSelection | null => {
+          const editor = editorRef.current
+          if (!editor || editor.status !== EditorStatus.Created) return null
+          let selection: EditorSelection | null = null
+          editor.action((ctx) => {
+            const current = ctx.get(editorViewCtx).state.selection
+            selection = { anchor: current.anchor, head: current.head }
+          })
+          return selection
+        },
         setFindQuery: (query: string, caseSensitive: boolean): FindStatus => {
           pendingFindRef.current = query.length > 0 ? { query, caseSensitive } : null
           const editor = editorRef.current
@@ -509,6 +531,23 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
               if (nextMarkdown !== prevMarkdown) onChangeRef.current()
             })
           })
+          const restoredSelection = initialSelectionRef.current
+          if (restoredSelection !== null) {
+            editor.action((ctx) => {
+              const view = ctx.get(editorViewCtx)
+              const { anchor, head } = clampEditorSelection(restoredSelection, view.state.doc.content.size)
+              try {
+                const selection = TextSelection.between(
+                  view.state.doc.resolve(anchor),
+                  view.state.doc.resolve(head),
+                )
+                view.dispatch(view.state.tr.setSelection(selection).setMeta('addToHistory', false))
+              } catch {
+                // 无法构造文本选区时保留默认选区，仍然聚焦编辑器。
+              }
+              view.focus()
+            })
+          }
           if (scrollRef.current !== null && initialScrollTopRef.current > 0) {
             scrollRef.current.scrollTop = initialScrollTopRef.current
           }
