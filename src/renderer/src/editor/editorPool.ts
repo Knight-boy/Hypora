@@ -1,0 +1,57 @@
+export type PoolOptions<T> = { limit: number; dispose: (value: T) => void }
+
+export type EditorPool<T> = {
+  get(key: string): T | undefined
+  put(key: string, value: T): void
+  drop(key: string): void
+  retain(keys: ReadonlySet<string>): void
+  size(): number
+}
+
+export function createEditorPool<T>({ limit, dispose }: PoolOptions<T>): EditorPool<T> {
+  const entries = new Map<string, T>()
+
+  const touch = (key: string, value: T): void => {
+    entries.delete(key)
+    entries.set(key, value)
+  }
+
+  const evict = (): void => {
+    while (entries.size > Math.max(0, limit)) {
+      const oldest = entries.keys().next()
+      if (oldest.done) return
+      const value = entries.get(oldest.value)
+      entries.delete(oldest.value)
+      if (value !== undefined) dispose(value)
+    }
+  }
+
+  return {
+    get: (key) => {
+      const value = entries.get(key)
+      if (value === undefined) return undefined
+      touch(key, value)
+      return value
+    },
+    put: (key, value) => {
+      const previous = entries.get(key)
+      if (previous !== undefined && previous !== value) dispose(previous)
+      touch(key, value)
+      evict()
+    },
+    drop: (key) => {
+      const value = entries.get(key)
+      if (value === undefined) return
+      entries.delete(key)
+      dispose(value)
+    },
+    retain: (keys) => {
+      for (const [key, value] of Array.from(entries)) {
+        if (keys.has(key)) continue
+        entries.delete(key)
+        dispose(value)
+      }
+    },
+    size: () => entries.size,
+  }
+}
