@@ -46,6 +46,22 @@ function opened(...tabs: Tab[]): TabsState {
   return state
 }
 
+test('relocate 只更新指定标签的路径，不改变内容与脏标记', () => {
+  const tab = makeTab({ id: 'a', dirty: true, markdown: 'EDIT', savedMarkdown: 'A', externalChange: external })
+  const state = opened(tab, makeTab({ id: 'b', filePath: 'D:\\notes\\b.md' }))
+  const next = tabsReducer(state, { type: 'relocate', id: 'a', filePath: 'D:\\notes\\renamed.md' })
+  if (next.kind !== 'tabs') throw new Error('expected tabs')
+  expect(next.tabs[0]).toMatchObject({
+    filePath: 'D:\\notes\\renamed.md',
+    dirty: true,
+    markdown: 'EDIT',
+    savedMarkdown: 'A',
+    externalChange: external,
+  })
+  expect(next.tabs[1].filePath).toBe('D:\\notes\\b.md')
+  expect(tabsReducer(next, { type: 'relocate', id: 'missing', filePath: 'D:\\x.md' })).toBe(next)
+})
+
 test('open 追加并激活，restore 设置整组标签与当前标签', () => {
   const state = opened(makeTab({ id: 'a' }), makeTab({ id: 'b' }))
   expect(state.kind).toBe('tabs')

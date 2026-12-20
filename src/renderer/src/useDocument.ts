@@ -7,6 +7,7 @@ import type {
   RecoveryEntry,
   RecoveryWritePayload,
   VaultListing,
+  VaultMutationResult,
 } from '../../shared/ipc'
 import { rewritePendingImageRefs } from '../../shared/images'
 import type { LinkTarget } from '../../shared/links'
@@ -20,6 +21,7 @@ import {
   type Settings,
   type ThemeSetting,
 } from '../../shared/settings'
+import { isPathInside } from '../../shared/vaultOperations'
 import type { MarkdownEditorHandle } from './editor/MarkdownEditor'
 import { sameEditorSelection, type EditorSelection } from './editor/selection'
 import { extractHeadings, type Heading } from './outline/extractHeadings'
@@ -79,6 +81,10 @@ export type UseDocument = {
   openPath: (filePath: string) => void
   openLink: (target: LinkTarget) => void
   revealFile: (filePath: string) => void
+  vaultCreateNote: (dirPath: string, name: string) => Promise<string | null>
+  vaultRenameEntry: (entryPath: string, name: string, isDirectory: boolean) => Promise<string | null>
+  vaultDeleteEntry: (entryPath: string, isDirectory: boolean) => Promise<string | null>
+  vaultMoveEntry: (entryPath: string, targetDir: string, isDirectory: boolean) => Promise<string | null>
   openDialog: () => void
   openInCurrentTab: (filePath: string) => void
   createNew: () => void
@@ -1299,6 +1305,143 @@ export function useDocument(): UseDocument {
     ],
   )
 
+  const vaultPathBlocked = useCallback((targetPath: string, isDirectory: boolean): string | null => {
+    const state = stateRef.current
+    if (state.kind === 'empty') return null
+    for (const tab of state.tabs) {
+      if (tab.filePath === null) continue
+      const exact = samePath(tab.filePath, targetPath)
+      const inside = isDirectory && isPathInside(targetPath, tab.filePath)
+      if (!exact && !inside) continue
+      if (isDirectory && !exact) return '目录中有打开的文件，请先关闭'
+      if (tab.dirty || tab.externalChange !== null) return '该文件有未保存的修改，请先保存或关闭'
+    }
+    return null
+  }, [])
+
+  const relocateTab = useCallback(
+    (oldPath: string, newPath: string): void => {
+      const tab = tabForPath(stateRef.current, oldPath)
+      if (tab === null || tab.filePath === null) return
+      const previousPath = tab.filePath
+      if (previousPath === newPath) return
+      apply({ type: 'relocate', id: tab.id, filePath: newPath })
+      void window.hypora.unwatchDocument(previousPath).catch((error: unknown) => {
+        console.error('[Hypora] 停止文件监听失败', error)
+      })
+      void window.hypora
+        .deleteRecovery({ kind: 'file', filePath: previousPath })
+        .catch((error: unknown) => console.error('[Hypora] 清理旧路径恢复副本失败', error))
+      setRecoveries((list) =>
+        list.filter(
+          (item) => !(item.kind === 'file' && item.filePath !== null && samePath(item.filePath, previousPath)),
+        ),
+      )
+      // 重新读取以把 watcher 挂到新路径；标签是干净的，磁盘内容与标签一致。
+      void window.hypora.readDocument(newPath).catch((error: unknown) => {
+        console.error('[Hypora] 重新监听文件失败', error)
+      })
+      if (activeTabOf(stateRef.current)?.id === tab.id) {
+        void window.hypora.activateDocument(newPath).catch((error: unknown) => {
+          console.error('[Hypora] 切换当前文档目录失败', error)
+        })
+      }
+      recordRecentDocument(newPath)
+      schedulePersistSession()
+    },
+    [apply, recordRecentDocument, schedulePersistSession],
+  )
+
+  const mutateVaultEntry = useCallback(
+    async (
+      targetPath: string,
+      isDirectory: boolean,
+      action: () => Promise<VaultMutationResult>,
+    ): Promise<string | null> => {
+      const blocked = vaultPathBlocked(targetPath, isDirectory)
+      if (blocked !== null) {
+        showNotice(blocked)
+        return blocked
+      }
+      let result: VaultMutationResult
+      try {
+        result = await action()
+      } catch (error) {
+        const message = `操作失败：${errorMessage(error)}`
+        showNotice(message)
+        return message
+      }
+      if (!result.ok) {
+        showNotice(result.message)
+        return result.message
+      }
+      if (!samePath(result.path, targetPath)) relocateTab(targetPath, result.path)
+      await refreshVault()
+      return null
+    },
+    [refreshVault, relocateTab, showNotice, vaultPathBlocked],
+  )
+
+  const vaultCreateNote = useCallback(
+    async (dirPath: string, name: string): Promise<string | null> => {
+      let result: VaultMutationResult
+      try {
+        result = await window.hypora.createVaultNote(dirPath, name)
+      } catch (error) {
+        const message = `操作失败：${errorMessage(error)}`
+        showNotice(message)
+        return message
+      }
+      if (!result.ok) {
+        showNotice(result.message)
+        return result.message
+      }
+      await refreshVault()
+      openPath(result.path)
+      return null
+    },
+    [openPath, refreshVault, showNotice],
+  )
+
+  const vaultRenameEntry = useCallback(
+    (entryPath: string, name: string, isDirectory: boolean): Promise<string | null> =>
+      mutateVaultEntry(entryPath, isDirectory, () => window.hypora.renameVaultEntry(entryPath, name)),
+    [mutateVaultEntry],
+  )
+
+  const vaultMoveEntry = useCallback(
+    (entryPath: string, targetDir: string, isDirectory: boolean): Promise<string | null> =>
+      mutateVaultEntry(entryPath, isDirectory, () => window.hypora.moveVaultEntry(entryPath, targetDir)),
+    [mutateVaultEntry],
+  )
+
+  const vaultDeleteEntry = useCallback(
+    async (entryPath: string, isDirectory: boolean): Promise<string | null> => {
+      const blocked = vaultPathBlocked(entryPath, isDirectory)
+      if (blocked !== null) {
+        showNotice(blocked)
+        return blocked
+      }
+      let result: VaultMutationResult
+      try {
+        result = await window.hypora.deleteVaultEntry(entryPath)
+      } catch (error) {
+        const message = `操作失败：${errorMessage(error)}`
+        showNotice(message)
+        return message
+      }
+      if (!result.ok) {
+        showNotice(result.message)
+        return result.message
+      }
+      const tab = tabForPath(stateRef.current, entryPath)
+      if (tab !== null) closeTab(tab.id)
+      await refreshVault()
+      return null
+    },
+    [closeTab, refreshVault, showNotice, vaultPathBlocked],
+  )
+
   const closeDocument = useCallback((): void => {
     const active = activeTabOf(stateRef.current)
     if (active !== null) closeTab(active.id)
@@ -1908,6 +2051,10 @@ export function useDocument(): UseDocument {
     openPath,
     openLink,
     revealFile,
+    vaultCreateNote,
+    vaultRenameEntry,
+    vaultDeleteEntry,
+    vaultMoveEntry,
     openDialog,
     openInCurrentTab,
     createNew,

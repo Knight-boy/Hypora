@@ -55,6 +55,7 @@ export type TabsAction =
       diskBaseline: string
     }
   | { type: 'keepLocal'; id: string; diskBaseline: string }
+  | { type: 'relocate'; id: string; filePath: string }
   | { type: 'setExternal'; id: string; change: ExternalChange | null }
   | { type: 'setUntitledRecoveryId'; id: string; untitledRecoveryId: string | null }
   | { type: 'setEditorKey'; id: string; editorKey: number }
@@ -147,6 +148,8 @@ export function tabsReducer(state: TabsState, action: TabsAction): TabsState {
         diskBaseline: action.diskBaseline,
         externalChange: null,
       }))
+    case 'relocate':
+      return updateTab(state, action.id, (tab) => ({ ...tab, filePath: action.filePath }))
     case 'setExternal':
       return updateTab(state, action.id, (tab) => ({ ...tab, externalChange: action.change }))
     case 'setUntitledRecoveryId':
