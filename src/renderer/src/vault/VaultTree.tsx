@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent } from 'react'
 import type { VaultEntry } from '../../../shared/ipc'
-import { ancestorDirsOf } from '../../../shared/vaultExpansion'
+import { ancestorDirsOf, foldDirKey } from '../../../shared/vaultExpansion'
 import { useMenuPosition } from '../menu/useMenuPosition'
 import './vault.css'
 
@@ -22,6 +22,7 @@ type VaultNodeProps = {
   folderPath: string
   expanded: ReadonlySet<string>
   onToggle: (dirPath: string) => void
+  foldKey: (key: string) => string
   currentPath: string | null
   onOpen: (filePath: string) => void
   onFileContextMenu: (filePath: string, event: ReactMouseEvent<HTMLButtonElement>) => void
@@ -44,6 +45,7 @@ function VaultNode({
   folderPath,
   expanded,
   onToggle,
+  foldKey,
   currentPath,
   onOpen,
   onFileContextMenu,
@@ -51,7 +53,7 @@ function VaultNode({
   const indent = 12 + depth * 16
   if (entry.type === 'dir') {
     const dirKey = relativeDirOf(entry.path, folderPath)
-    const isExpanded = expanded.has(dirKey)
+    const isExpanded = expanded.has(foldKey(dirKey))
     return (
       <li>
         <button
@@ -77,6 +79,7 @@ function VaultNode({
                 folderPath={folderPath}
                 expanded={expanded}
                 onToggle={onToggle}
+                foldKey={foldKey}
                 currentPath={currentPath}
                 onOpen={onOpen}
                 onFileContextMenu={onFileContextMenu}
@@ -121,7 +124,8 @@ export function VaultTree({
   onOpenInCurrent,
   onReveal,
 }: VaultTreeProps): React.JSX.Element {
-  const expanded = new Set(expandedDirs)
+  const foldKey = useCallback((key: string): string => foldDirKey(key, folderPath), [folderPath])
+  const expanded = new Set(expandedDirs.map(foldKey))
   const expandedDirsRef = useRef(expandedDirs)
   expandedDirsRef.current = expandedDirs
   const [menu, setMenu] = useState<ContextMenuState | null>(null)
@@ -130,21 +134,23 @@ export function VaultTree({
   const toggle = useCallback(
     (dirPath: string): void => {
       const current = expandedDirsRef.current
-      const next = current.includes(dirPath)
-        ? current.filter((item) => item !== dirPath)
+      const folded = foldDirKey(dirPath, folderPath)
+      const isExpanded = current.some((item) => foldDirKey(item, folderPath) === folded)
+      const next = isExpanded
+        ? current.filter((item) => foldDirKey(item, folderPath) !== folded)
         : Array.from(new Set([...current, dirPath]))
       expandedDirsRef.current = next
       onExpandedChange(next)
     },
-    [onExpandedChange],
+    [folderPath, onExpandedChange],
   )
 
   useEffect(() => {
     if (currentPath === null) return
     const ancestors = ancestorDirsOf(currentPath, folderPath)
     const current = expandedDirsRef.current
-    const existing = new Set(current)
-    const missing = ancestors.filter((dir) => !existing.has(dir))
+    const existing = new Set(current.map((item) => foldDirKey(item, folderPath)))
+    const missing = ancestors.filter((dir) => !existing.has(foldDirKey(dir, folderPath)))
     if (missing.length === 0) return
     const next = Array.from(new Set([...current, ...missing]))
     expandedDirsRef.current = next
@@ -187,6 +193,7 @@ export function VaultTree({
             folderPath={folderPath}
             expanded={expanded}
             onToggle={toggle}
+            foldKey={foldKey}
             currentPath={currentPath}
             onOpen={onOpen}
             onFileContextMenu={openContextMenu}

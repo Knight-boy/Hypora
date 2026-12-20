@@ -271,6 +271,29 @@ test('设置写入失败时不阻断展开', async () => {
   await app.close()
 })
 
+test('以不同大小写路径打开文件时仍自动展开对应目录', async () => {
+  const dir = tmpDir()
+  await fs.mkdir(path.join(dir, 'SubDir'), { recursive: true })
+  await fs.writeFile(path.join(dir, 'SubDir', 'Note.md'), '# Note\n', 'utf8')
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await app.evaluate(({ dialog }, d) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [d] })
+  }, dir)
+  await page.keyboard.press('Control+Shift+O')
+  const subDir = page.locator('.vault-dir', { hasText: 'SubDir' })
+  await expect(subDir).toHaveAttribute('aria-expanded', 'false')
+
+  await app.evaluate(({ dialog }, f) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] })
+  }, path.join(dir, 'SUBDIR', 'Note.md'))
+  await page.keyboard.press('Control+O')
+  await expect(page).toHaveTitle('Note - Hypora')
+  await expect(subDir).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.locator('.vault-sidebar .vault-file', { hasText: 'Note.md' })).toBeVisible()
+  await app.close()
+})
+
 test('靠右/靠下的文件树菜单完整留在视口内', async () => {
   const dir = await copyFixtureDir('vault')
   const app = await launchApp()

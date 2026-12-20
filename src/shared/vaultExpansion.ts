@@ -2,12 +2,16 @@ function normalizePath(value: string): string {
   return value.replace(/\\/g, '/').replace(/\/+/g, '/')
 }
 
+function isCaseInsensitivePath(value: string): boolean {
+  return /^[a-zA-Z]:/.test(value) || value.includes('\\')
+}
+
+export function foldDirKey(key: string, folderPath: string): string {
+  return isCaseInsensitivePath(folderPath) ? key.toLowerCase() : key
+}
+
 export function ancestorDirsOf(filePath: string, folderPath: string): string[] {
-  const caseInsensitive =
-    /^[a-zA-Z]:/.test(filePath) ||
-    /^[a-zA-Z]:/.test(folderPath) ||
-    filePath.includes('\\') ||
-    folderPath.includes('\\')
+  const caseInsensitive = isCaseInsensitivePath(filePath) || isCaseInsensitivePath(folderPath)
   const normalizedFile = normalizePath(filePath)
   let normalizedFolder = normalizePath(folderPath)
   if (normalizedFolder.length > 1) normalizedFolder = normalizedFolder.replace(/\/+$/, '')
