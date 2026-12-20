@@ -130,6 +130,8 @@ export function VaultTree({
   expandedDirsRef.current = expandedDirs
   const [menu, setMenu] = useState<ContextMenuState | null>(null)
   const { ref: menuRef, style: menuStyle } = useMenuPosition(menu)
+  // 同一个当前文件只自动展开一次：文件树刷新（如外部变化）不能把用户手动折叠的目录重新展开。
+  const autoExpandedKeyRef = useRef<string | null>(null)
 
   const toggle = useCallback(
     (dirPath: string): void => {
@@ -147,6 +149,9 @@ export function VaultTree({
 
   useEffect(() => {
     if (currentPath === null) return
+    const key = `${folderPath}\n${currentPath}`
+    if (autoExpandedKeyRef.current === key) return
+    autoExpandedKeyRef.current = key
     const ancestors = ancestorDirsOf(currentPath, folderPath)
     const current = expandedDirsRef.current
     const existing = new Set(current.map((item) => foldDirKey(item, folderPath)))
