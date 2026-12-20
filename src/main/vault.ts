@@ -1,10 +1,12 @@
-import { BrowserWindow, dialog, ipcMain } from 'electron'
+import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import type { OpenDialogOptions, WebContents } from 'electron'
-import { readdir, stat } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { open, readdir, rename, stat } from 'node:fs/promises'
 import { watch, type FSWatcher } from 'node:fs'
-import { join, relative } from 'node:path'
-import { IPC, type PickFolderResult, type VaultListing } from '../shared/ipc'
+import { basename, dirname, join, relative, resolve } from 'node:path'
+import { IPC, type PickFolderResult, type VaultListing, type VaultMutationResult } from '../shared/ipc'
 import type { Settings } from '../shared/settings'
+import { isPathInside, normalizeNoteName, validateEntryName } from '../shared/vaultOperations'
 import { noteVaultRoot } from './images'
 import { buildVaultTree } from './lib/vaultTree'
 import { loadSettings, updateSettings, updateSettingsWith } from './settings'
@@ -86,6 +88,45 @@ async function isFile(target: string): Promise<boolean> {
   } catch {
     return false
   }
+}
+
+function sameResolvedPath(a: string, b: string): boolean {
+  return resolve(a).toLowerCase() === resolve(b).toLowerCase()
+}
+
+async function entryExists(target: string): Promise<boolean> {
+  try {
+    await stat(target)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function mutationMessage(error: unknown): string {
+  const code = (error as NodeJS.ErrnoException | null)?.code
+  if (code === 'ENOENT') return '文件或目录不存在'
+  if (code === 'EEXIST' || code === 'EPERM' || code === 'EACCES' || code === 'EBUSY') {
+    return '目标已存在、被占用或没有权限'
+  }
+  if (code === 'ENOTDIR' || code === 'EISDIR') return '文件类型不匹配'
+  return `操作失败：${error instanceof Error ? error.message : String(error)}`
+}
+
+async function renameEntry(source: string, target: string): Promise<void> {
+  if (sameResolvedPath(source, target) && source !== target) {
+    // Windows 上仅大小写不同的重命名先转到临时名，失败时尽量改回原名。
+    const temp = `${source}.hypora-rename-${randomUUID()}`
+    await rename(source, temp)
+    try {
+      await rename(temp, target)
+    } catch (error) {
+      await rename(temp, source).catch(() => undefined)
+      throw error
+    }
+    return
+  }
+  await rename(source, target)
 }
 
 async function collectRelativePaths(root: string): Promise<string[]> {
@@ -199,6 +240,121 @@ export function registerVaultIpc(): void {
     if (folderPath === null) return null
     const relativePaths = await collectRelativePaths(folderPath)
     return { folderPath, entries: buildVaultTree(folderPath, relativePaths) }
+  })
+
+  ipcMain.handle(
+    IPC.createVaultNote,
+    async (_event, dirPath: unknown, rawName: unknown): Promise<VaultMutationResult> => {
+      const folder = currentFolder
+      if (folder === null) return { ok: false, message: '请先打开一个文件夹' }
+      if (typeof dirPath !== 'string' || typeof rawName !== 'string') {
+        return { ok: false, message: '无效的参数' }
+      }
+      const dir = resolve(dirPath)
+      if (!isPathInside(folder, dir) && !sameResolvedPath(folder, dir)) {
+        return { ok: false, message: '路径不在当前笔记库内' }
+      }
+      const name = normalizeNoteName(rawName)
+      const nameError = validateEntryName(name)
+      if (nameError !== null) return { ok: false, message: nameError }
+      const target = join(dir, name)
+      if (!isPathInside(folder, target)) return { ok: false, message: '路径不在当前笔记库内' }
+      try {
+        if (!(await stat(dir)).isDirectory()) return { ok: false, message: '目标不是目录' }
+        // wx：目标已存在时失败，绝不覆盖已有笔记。
+        const handle = await open(target, 'wx')
+        await handle.close()
+      } catch (error) {
+        return { ok: false, message: mutationMessage(error) }
+      }
+      broadcastVaultChanged(folder)
+      return { ok: true, path: target }
+    },
+  )
+
+  ipcMain.handle(
+    IPC.renameVaultEntry,
+    async (_event, entryPath: unknown, rawName: unknown): Promise<VaultMutationResult> => {
+      const folder = currentFolder
+      if (folder === null) return { ok: false, message: '请先打开一个文件夹' }
+      if (typeof entryPath !== 'string' || typeof rawName !== 'string') {
+        return { ok: false, message: '无效的参数' }
+      }
+      const source = resolve(entryPath)
+      if (!isPathInside(folder, source)) return { ok: false, message: '路径不在当前笔记库内' }
+      let info
+      try {
+        info = await stat(source)
+      } catch (error) {
+        return { ok: false, message: mutationMessage(error) }
+      }
+      const name = info.isFile() ? normalizeNoteName(rawName) : rawName.trim()
+      const nameError = validateEntryName(name)
+      if (nameError !== null) return { ok: false, message: nameError }
+      const target = join(dirname(source), name)
+      if (!isPathInside(folder, target)) return { ok: false, message: '路径不在当前笔记库内' }
+      if (source === target) return { ok: true, path: source }
+      if (!sameResolvedPath(source, target) && (await entryExists(target))) {
+        return { ok: false, message: '同名文件或目录已存在' }
+      }
+      try {
+        await renameEntry(source, target)
+      } catch (error) {
+        return { ok: false, message: mutationMessage(error) }
+      }
+      broadcastVaultChanged(folder)
+      return { ok: true, path: target }
+    },
+  )
+
+  ipcMain.handle(
+    IPC.moveVaultEntry,
+    async (_event, entryPath: unknown, dirPath: unknown): Promise<VaultMutationResult> => {
+      const folder = currentFolder
+      if (folder === null) return { ok: false, message: '请先打开一个文件夹' }
+      if (typeof entryPath !== 'string' || typeof dirPath !== 'string') {
+        return { ok: false, message: '无效的参数' }
+      }
+      const source = resolve(entryPath)
+      const targetDir = resolve(dirPath)
+      if (
+        !isPathInside(folder, source) ||
+        (!isPathInside(folder, targetDir) && !sameResolvedPath(folder, targetDir))
+      ) {
+        return { ok: false, message: '路径不在当前笔记库内' }
+      }
+      try {
+        const info = await stat(source)
+        if (!(await stat(targetDir)).isDirectory()) return { ok: false, message: '目标不是目录' }
+        if (sameResolvedPath(dirname(source), targetDir)) return { ok: true, path: source }
+        if (info.isDirectory() && (sameResolvedPath(targetDir, source) || isPathInside(source, targetDir))) {
+          return { ok: false, message: '不能移动到自身或子目录' }
+        }
+        const target = join(targetDir, basename(source))
+        if (!isPathInside(folder, target)) return { ok: false, message: '路径不在当前笔记库内' }
+        if (await entryExists(target)) return { ok: false, message: '目标目录已有同名文件或目录' }
+        await rename(source, target)
+        broadcastVaultChanged(folder)
+        return { ok: true, path: target }
+      } catch (error) {
+        return { ok: false, message: mutationMessage(error) }
+      }
+    },
+  )
+
+  ipcMain.handle(IPC.deleteVaultEntry, async (_event, entryPath: unknown): Promise<VaultMutationResult> => {
+    const folder = currentFolder
+    if (folder === null) return { ok: false, message: '请先打开一个文件夹' }
+    if (typeof entryPath !== 'string') return { ok: false, message: '无效的参数' }
+    const source = resolve(entryPath)
+    if (!isPathInside(folder, source)) return { ok: false, message: '路径不在当前笔记库内' }
+    try {
+      await shell.trashItem(source)
+    } catch (error) {
+      return { ok: false, message: mutationMessage(error) }
+    }
+    broadcastVaultChanged(folder)
+    return { ok: true, path: source }
   })
 
   initialization = restoreLastFolder().catch((error) => {

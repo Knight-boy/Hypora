@@ -74,6 +74,7 @@ export type PickFolderResult =
 
 export type VaultEntry = { name: string; path: string; type: 'dir' | 'file'; children?: VaultEntry[] }
 export type VaultListing = { folderPath: string; entries: VaultEntry[] }
+export type VaultMutationResult = { ok: true; path: string } | { ok: false; message: string }
 
 export type ImageSaveResult = { ok: true; relativePath: string } | { ok: false; message: string }
 export type RevealResult = { ok: true } | { ok: false; message: string }
@@ -94,6 +95,10 @@ export const IPC = {
   pickFolder: 'dialog:pick-folder',
   listVault: 'vault:list',
   vaultChanged: 'vault:changed',
+  createVaultNote: 'vault:create-note',
+  renameVaultEntry: 'vault:rename-entry',
+  deleteVaultEntry: 'vault:delete-entry',
+  moveVaultEntry: 'vault:move-entry',
   menu: 'app:menu',
   getSettings: 'settings:get',
   updateSettings: 'settings:update',

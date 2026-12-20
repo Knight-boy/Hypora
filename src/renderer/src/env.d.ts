@@ -19,6 +19,7 @@ import type {
   RevealResult,
   TextEncoding,
   VaultListing,
+  VaultMutationResult,
   WriteDocumentResult,
 } from '../../shared/ipc'
 
@@ -46,6 +47,10 @@ declare global {
       pickSavePath(defaultName: string, directory?: string): Promise<PickSavePathResult>
       pickFolder(): Promise<PickFolderResult>
       listVault(): Promise<VaultListing | null>
+      createVaultNote(dirPath: string, name: string): Promise<VaultMutationResult>
+      renameVaultEntry(entryPath: string, newName: string): Promise<VaultMutationResult>
+      deleteVaultEntry(entryPath: string): Promise<VaultMutationResult>
+      moveVaultEntry(entryPath: string, targetDir: string): Promise<VaultMutationResult>
       onVaultChanged(callback: (folderPath: string) => void): () => void
       onExternalChanged(callback: (change: ExternalChange) => void): () => void
       onMenu(callback: (action: MenuAction) => void): () => void

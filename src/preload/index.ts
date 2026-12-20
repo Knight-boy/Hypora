@@ -20,6 +20,7 @@ import type {
   RevealResult,
   TextEncoding,
   VaultListing,
+  VaultMutationResult,
   WriteDocumentResult,
 } from '../shared/ipc'
 
@@ -152,6 +153,14 @@ contextBridge.exposeInMainWorld('hypora', {
     ipcRenderer.invoke(IPC.pickSavePath, defaultName, directory),
   pickFolder: (): Promise<PickFolderResult> => ipcRenderer.invoke(IPC.pickFolder),
   listVault: (): Promise<VaultListing | null> => ipcRenderer.invoke(IPC.listVault),
+  createVaultNote: (dirPath: string, name: string): Promise<VaultMutationResult> =>
+    ipcRenderer.invoke(IPC.createVaultNote, dirPath, name),
+  renameVaultEntry: (entryPath: string, newName: string): Promise<VaultMutationResult> =>
+    ipcRenderer.invoke(IPC.renameVaultEntry, entryPath, newName),
+  deleteVaultEntry: (entryPath: string): Promise<VaultMutationResult> =>
+    ipcRenderer.invoke(IPC.deleteVaultEntry, entryPath),
+  moveVaultEntry: (entryPath: string, targetDir: string): Promise<VaultMutationResult> =>
+    ipcRenderer.invoke(IPC.moveVaultEntry, entryPath, targetDir),
   onVaultChanged: (callback: (folderPath: string) => void): (() => void) => {
     const listener = (_event: IpcRendererEvent, folderPath: string): void => callback(folderPath)
     ipcRenderer.on(IPC.vaultChanged, listener)
