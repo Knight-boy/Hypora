@@ -8,6 +8,7 @@ import { FindBar } from './find/FindBar'
 import { Outline } from './outline/Outline'
 import { QuickOpenDialog } from './quickopen/QuickOpenDialog'
 import { quickOpenItems } from './quickopen/quickOpen'
+import { VaultSearchDialog } from './search/VaultSearchDialog'
 import { SourceEditor, type SourceEditorHandle } from './source/SourceEditor'
 import { TabBar } from './tabs/TabBar'
 import './sidebar.css'
@@ -231,12 +232,32 @@ function App(): React.JSX.Element {
     setFindState((previous) => ({ ...previous, open: true, replace }))
   }, [findRequestSeq])
 
+  // 全库搜索选中的结果：等目标文件成为当前标签后再打开查找栏并填入查询词。
+  const [pendingSearch, setPendingSearch] = useState<{ filePath: string; query: string } | null>(null)
+
   const activeTabId = activeTab?.id ?? null
   useEffect(() => {
     if (!findState.open) return
     editorRef.current?.clearFind()
     setFindState({ open: false, replace: false, query: '', caseSensitive: false, status: { ...EMPTY_FIND_STATUS } })
   }, [activeTabId, doc.sourceMode])
+
+  useEffect(() => {
+    if (pendingSearch === null || activeTab === null || doc.sourceMode) return
+    if (activeTab.filePath === null || activeTab.filePath.toLowerCase() !== pendingSearch.filePath.toLowerCase()) {
+      return
+    }
+    setPendingSearch(null)
+    const status = editorRef.current?.setFindQuery(pendingSearch.query, false) ?? { ...EMPTY_FIND_STATUS }
+    setFindState((previous) => ({
+      ...previous,
+      open: true,
+      replace: false,
+      query: pendingSearch.query,
+      caseSensitive: false,
+      status: { ...status },
+    }))
+  }, [pendingSearch, activeTabId, doc.sourceMode])
 
   const vaultFolderPath = doc.vault?.folderPath ?? null
   const setVaultExpanded = doc.setVaultExpanded
@@ -578,6 +599,17 @@ function App(): React.JSX.Element {
         <QuickOpenDialog
           items={quickOpenItems(doc.vault?.entries ?? null, doc.tabs)}
           onSelect={(filePath) => {
+            doc.openPath(filePath)
+            doc.closeNavigationDialog()
+          }}
+          onClose={doc.closeNavigationDialog}
+        />
+      )}
+      {doc.navigationDialog === 'search' && (
+        <VaultSearchDialog
+          folderPath={doc.vault?.folderPath ?? null}
+          onSelect={(filePath, query) => {
+            setPendingSearch({ filePath, query })
             doc.openPath(filePath)
             doc.closeNavigationDialog()
           }}

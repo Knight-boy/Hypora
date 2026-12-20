@@ -47,3 +47,34 @@ test('Ctrl+P 只打开一次弹窗，Esc 关闭', async () => {
   await expect(dialog).toHaveCount(0)
   await app.close()
 })
+
+test('Ctrl+Shift+F 搜索内容，回车打开并高亮', async () => {
+  const dir = await copyFixtureDir('vault')
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await openVault(app, page, dir)
+
+  await page.keyboard.press('Control+Shift+F')
+  const dialog = page.getByRole('dialog', { name: '全库搜索' })
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('textbox').fill('第一份')
+  await expect(dialog.locator('.vault-search-match')).toHaveCount(1)
+  await expect(dialog.locator('.vault-search-file')).toContainText('笔记一.md')
+  await dialog.getByRole('textbox').press('Enter')
+
+  await expect(dialog).toHaveCount(0)
+  await expect(page).toHaveTitle('笔记一 - Hypora')
+  const findInput = page.locator('.find-bar input').first()
+  await expect(findInput).toHaveValue('第一份')
+  await expect(page.locator('.find-bar')).toContainText('1 / 1')
+  await app.close()
+})
+
+test('没有打开文件夹时搜索给出提示', async () => {
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await expect(page.locator('#app')).toBeVisible()
+  await page.keyboard.press('Control+Shift+F')
+  await expect(page.getByText('请先打开一个文件夹')).toBeVisible()
+  await app.close()
+})

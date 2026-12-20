@@ -1946,10 +1946,7 @@ export function useDocument(): UseDocument {
       else if (action === 'exportHtml') void exportDocument('html')
       else if (action === 'exportPdf') void exportDocument('pdf')
       else if (action === 'quickOpen') setNavigationDialog('quick-open')
-      else if (action === 'searchVault') {
-        if (vault === null) showNotice('请先打开一个文件夹')
-        else setNavigationDialog('search')
-      }
+      else if (action === 'searchVault') setNavigationDialog('search')
     },
     [
       changeFontSize,
@@ -1963,11 +1960,9 @@ export function useDocument(): UseDocument {
       prevTab,
       requestFind,
       save,
-      showNotice,
       toggleAutoSave,
       toggleSidebar,
       toggleSourceMode,
-      vault,
     ],
   )
 

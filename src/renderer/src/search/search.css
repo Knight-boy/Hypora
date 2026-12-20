@@ -1,0 +1,107 @@
+.vault-search-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 12vh;
+  background: rgba(0, 0, 0, 0.28);
+}
+
+.vault-search {
+  display: flex;
+  flex-direction: column;
+  width: min(640px, 92vw);
+  max-height: 68vh;
+  overflow: hidden;
+  border: 1px solid var(--hypora-border-strong);
+  border-radius: 8px;
+  background: var(--hypora-bg);
+  color: var(--hypora-fg);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+}
+
+.vault-search-input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 10px 12px;
+  border: none;
+  border-bottom: 1px solid var(--hypora-border);
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+}
+
+.vault-search-results {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.vault-search-hint {
+  padding: 12px;
+  color: var(--hypora-muted);
+  font-size: 13px;
+}
+
+.vault-search-error {
+  color: var(--hypora-danger);
+}
+
+.vault-search-group {
+  padding: 4px 0;
+}
+
+.vault-search-file {
+  padding: 6px 12px 2px;
+  overflow: hidden;
+  color: var(--hypora-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vault-search-match {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 4px 12px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.vault-search-match.is-selected {
+  background: var(--hypora-accent-bg);
+}
+
+.vault-search-line {
+  flex: none;
+  min-width: 36px;
+  color: var(--hypora-muted);
+  font-size: 12px;
+  text-align: right;
+}
+
+.vault-search-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.vault-search-text mark {
+  border-radius: 2px;
+  background: var(--hypora-warning-bg, #ffe58f);
+  color: inherit;
+}
