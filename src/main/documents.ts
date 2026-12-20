@@ -46,13 +46,29 @@ export function registerDocumentIpc(): void {
 
   ipcMain.handle(
     IPC.writeDocument,
-    async (_event, filePath: unknown, content: unknown, options: unknown): Promise<WriteDocumentResult> => {
-      if (typeof filePath !== 'string' || typeof content !== 'string' || !isWriteOptions(options)) {
+    async (
+      _event,
+      filePath: unknown,
+      content: unknown,
+      options: unknown,
+      expectedContent: unknown,
+    ): Promise<WriteDocumentResult> => {
+      if (
+        typeof filePath !== 'string' ||
+        typeof content !== 'string' ||
+        !isWriteOptions(options) ||
+        (expectedContent !== undefined && expectedContent !== null && typeof expectedContent !== 'string')
+      ) {
         return { ok: false, code: 'io', message: '无效的写入参数' }
       }
       const prepared = await prepareImagesForDocumentWrite(filePath, content)
       if (!prepared.ok) return { ok: false, code: 'io', message: prepared.message }
-      const result = await writeDocumentFile(filePath, prepared.content, options)
+      const result = await writeDocumentFile(
+        filePath,
+        prepared.content,
+        options,
+        typeof expectedContent === 'string' ? expectedContent : undefined,
+      )
       if (result.ok) {
         await prepared.commit()
         noteDocumentRoot(filePath)

@@ -32,6 +32,7 @@ declare global {
         filePath: string,
         content: string,
         options: { encoding: TextEncoding; lineEnding: LineEnding },
+        expectedContent?: string | null,
       ): Promise<WriteDocumentResult>
       clearCurrentDocument(): Promise<void>
       unwatchDocument(filePath: string): Promise<void>

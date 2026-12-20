@@ -133,7 +133,9 @@ contextBridge.exposeInMainWorld('hypora', {
     filePath: string,
     content: string,
     options: { encoding: TextEncoding; lineEnding: LineEnding },
-  ): Promise<WriteDocumentResult> => ipcRenderer.invoke(IPC.writeDocument, filePath, content, options),
+    expectedContent?: string | null,
+  ): Promise<WriteDocumentResult> =>
+    ipcRenderer.invoke(IPC.writeDocument, filePath, content, options, expectedContent),
   clearCurrentDocument: (): Promise<void> => ipcRenderer.invoke(IPC.clearCurrentDocument),
   unwatchDocument: (filePath: string): Promise<void> => ipcRenderer.invoke(IPC.unwatchDocument, filePath),
   activateDocument: (filePath: string | null): Promise<void> =>

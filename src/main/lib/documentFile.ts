@@ -44,7 +44,29 @@ export async function writeDocumentFile(
   filePath: string,
   content: string,
   options: { encoding: TextEncoding; lineEnding: LineEnding },
+  expectedContent?: string,
 ): Promise<WriteDocumentResult> {
+  if (expectedContent !== undefined) {
+    const current = await readDocumentFile(filePath)
+    if (current.ok) {
+      if (current.content !== expectedContent) {
+        return {
+          ok: false,
+          code: 'conflict',
+          message: '文件已在外部修改，已取消保存',
+          disk: { content: current.content, encoding: current.encoding, lineEnding: current.lineEnding },
+        }
+      }
+    } else if (current.code !== 'not-found') {
+      return {
+        ok: false,
+        code: 'conflict',
+        message: `无法确认磁盘内容，已取消保存：${current.message}`,
+        disk: null,
+      }
+    }
+  }
+
   const data = encodeDocument(content, options.encoding, options.lineEnding)
   const tempPath = `${filePath}.hypora-tmp-${randomUUID()}`
   try {

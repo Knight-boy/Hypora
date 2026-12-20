@@ -584,10 +584,32 @@ export function useDocument(): UseDocument {
         } else {
           markdown = tabNow.markdown
         }
-        const result = await window.hypora.writeDocument(filePath, markdown, { encoding, lineEnding })
+        const expectedContent =
+          forcePicker || initialTab.filePath === null ? undefined : tabNow.diskBaseline
+        const result = await window.hypora.writeDocument(
+          filePath,
+          markdown,
+          { encoding, lineEnding },
+          expectedContent,
+        )
         const latest = tabOf(targetId)
         if (latest === null) return 'stale'
         if (!result.ok) {
+          if (result.code === 'conflict') {
+            if (result.disk !== null) {
+              apply({ type: 'setSaveError', id: targetId, message: null })
+              apply({
+                type: 'setExternal',
+                id: targetId,
+                change: { kind: 'content', filePath, ...result.disk },
+              })
+              if (activeTabOf(stateRef.current)?.id === targetId) clearAutosaveTimer()
+              showNotice('文件已在外部修改，已取消保存')
+            } else {
+              apply({ type: 'saveFailed', id: targetId, message: result.message })
+            }
+            return 'failed'
+          }
           apply({ type: 'saveFailed', id: targetId, message: result.message })
           return 'failed'
         }

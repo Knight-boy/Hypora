@@ -42,6 +42,42 @@ test('非 UTF-8 文件返回 not-utf8', async () => {
   expect(await readDocumentFile(file)).toMatchObject({ ok: false, code: 'not-utf8' })
 })
 
+test('期望内容与磁盘一致时正常写入', async () => {
+  const file = path.join(dir, 'a.md')
+  await fs.writeFile(file, '旧内容', 'utf8')
+  const result = await writeDocumentFile(file, '新内容', { encoding: 'utf8', lineEnding: 'lf' }, '旧内容')
+  expect(result).toEqual({ ok: true, content: '新内容' })
+  expect(await fs.readFile(file, 'utf8')).toBe('新内容')
+})
+
+test('磁盘内容与期望不一致时返回 conflict 且不覆盖', async () => {
+  const file = path.join(dir, 'a.md')
+  await fs.writeFile(file, '外部内容', 'utf8')
+  const result = await writeDocumentFile(file, '本地内容', { encoding: 'utf8', lineEnding: 'lf' }, '旧内容')
+  expect(result).toMatchObject({
+    ok: false,
+    code: 'conflict',
+    disk: { content: '外部内容', encoding: 'utf8', lineEnding: 'lf' },
+  })
+  expect(await fs.readFile(file, 'utf8')).toBe('外部内容')
+  expect((await fs.readdir(dir)).filter((name) => name.includes('.hypora-tmp-'))).toEqual([])
+})
+
+test('文件不存在时允许按期望基线创建', async () => {
+  const file = path.join(dir, 'new.md')
+  const result = await writeDocumentFile(file, '新内容', { encoding: 'utf8', lineEnding: 'lf' }, '任意旧内容')
+  expect(result).toEqual({ ok: true, content: '新内容' })
+})
+
+test('磁盘文件不是 UTF-8 时返回 conflict 且不覆盖', async () => {
+  const file = path.join(dir, 'gbk.md')
+  const original = Buffer.from([0xd6, 0xd0, 0xce, 0xc4])
+  await fs.writeFile(file, original)
+  const result = await writeDocumentFile(file, '本地内容', { encoding: 'utf8', lineEnding: 'lf' }, '旧内容')
+  expect(result).toMatchObject({ ok: false, code: 'conflict', disk: null })
+  expect(await fs.readFile(file)).toEqual(original)
+})
+
 test('写入失败时返回 io 错误而不是抛出异常', async () => {
   const result = await writeDocumentFile(path.join(dir, 'no-such-dir', 'a.md'), 'x', { encoding: 'utf8', lineEnding: 'lf' })
   expect(result).toMatchObject({ ok: false, code: 'io' })
