@@ -75,6 +75,11 @@ function relativeDirOf(dirPath: string, folderPath: string): string {
   return normalizedDir
 }
 
+// 子级 ul 与 treeitem 是兄弟节点；用 aria-owns 让辅助技术把它们关联起来。
+function groupDomId(entryPath: string): string {
+  return `vault-group-${encodeURIComponent(entryPath)}`
+}
+
 function InlineEdit({
   initial,
   busy,
@@ -188,6 +193,7 @@ function VaultNode({
             data-vault-path={entry.path}
             tabIndex={entry.path === focusedPath ? 0 : -1}
             aria-expanded={isExpanded}
+            aria-owns={isExpanded ? groupDomId(entry.path) : undefined}
             onFocus={() => onFocusEntry(entry.path)}
             onClick={() => onToggle(entry.path)}
             onContextMenu={(event) => onContextMenu(entry, event)}
@@ -202,7 +208,7 @@ function VaultNode({
           </button>
         )}
         {showChildren && (
-          <ul className="vault-children" role="group">
+          <ul className="vault-children" role="group" id={groupDomId(entry.path)}>
             {creating && (
               <li>
                 <span style={{ paddingLeft: indent + 16, display: 'block' }}>
@@ -330,20 +336,29 @@ export function VaultTree({
     ? focusedPath
     : (flatEntries[0]?.path ?? null)
 
-  const toggle = useCallback(
-    (dirPath: string): void => {
-      // 调用方传绝对路径；存储仍用相对笔记库的 key。
+  const setDirExpanded = useCallback(
+    (dirPath: string, expand: boolean): void => {
       const relative = relativeDirOf(dirPath, folderPath)
       const current = expandedDirsRef.current
       const folded = foldDirKey(relative, folderPath)
       const isExpanded = current.some((item) => foldDirKey(item, folderPath) === folded)
-      const next = isExpanded
-        ? current.filter((item) => foldDirKey(item, folderPath) !== folded)
-        : Array.from(new Set([...current, relative]))
+      if (isExpanded === expand) return
+      const next = expand
+        ? Array.from(new Set([...current, relative]))
+        : current.filter((item) => foldDirKey(item, folderPath) !== folded)
       expandedDirsRef.current = next
       onExpandedChange(next)
     },
     [folderPath, onExpandedChange],
+  )
+
+  const toggle = useCallback(
+    (dirPath: string): void => {
+      // 过滤时渲染是强制展开的；此时点击不应改写用户保存的展开状态。
+      if (filtering) return
+      setDirExpanded(dirPath, !isExpandedForRender(dirPath))
+    },
+    [filtering, isExpandedForRender, setDirExpanded],
   )
 
   const focusEntry = useCallback((entryPath: string): void => {
@@ -356,6 +371,10 @@ export function VaultTree({
 
   const handleTreeKeyDown = (event: ReactKeyboardEvent<HTMLUListElement>): void => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return
+    if (event.ctrlKey || event.metaKey || event.altKey) return
+    // 内联输入框里的方向键/Home/End 属于文本编辑，不能被树导航抢走。
+    const origin = event.target instanceof Element ? event.target : null
+    if (origin !== null && origin.closest('input, textarea, [contenteditable="true"]') !== null) return
     const key = event.key
     if (
       key !== 'ArrowDown' &&
@@ -367,7 +386,7 @@ export function VaultTree({
     ) {
       return
     }
-    const target = event.target instanceof Element ? event.target.closest<HTMLElement>('.vault-item') : null
+    const target = origin?.closest<HTMLElement>('.vault-item') ?? null
     const result = navigateVault(
       flatEntries,
       target?.dataset.vaultPath ?? effectiveFocusedPath,
@@ -376,8 +395,16 @@ export function VaultTree({
     )
     if (result === null) return
     event.preventDefault()
-    if (result.toggle !== undefined) toggle(result.toggle.path)
-    if (result.focus !== null) focusEntry(result.focus)
+    let nextFocus = result.focus
+    if (result.toggle !== undefined) {
+      if (filtering) {
+        // 过滤时全部强制展开：向左只回到父目录，不改写保存的展开状态。
+        nextFocus = flatEntries.find((entry) => entry.path === result.toggle?.path)?.parentPath ?? result.focus
+      } else {
+        setDirExpanded(result.toggle.path, result.toggle.expand)
+      }
+    }
+    if (nextFocus !== null) focusEntry(nextFocus)
   }
 
   useEffect(() => {
@@ -573,7 +600,7 @@ export function VaultTree({
         }}
       >
         {editing?.mode === 'create' && editing.dirPath.toLowerCase() === folderPath.toLowerCase() && (
-          <li>
+          <li role="none">
             <span style={{ paddingLeft: 12, display: 'block' }}>
               <InlineEdit
                 initial="未命名.md"
