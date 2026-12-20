@@ -23,6 +23,7 @@ import {
 } from '../../shared/settings'
 import { isPathInside, sameVaultPath } from '../../shared/vaultOperations'
 import type { MarkdownEditorHandle } from './editor/MarkdownEditor'
+import { dropEditorInstance } from './editor/editorInstances'
 import { sameEditorSelection, type EditorSelection } from './editor/selection'
 import { extractHeadings, type Heading } from './outline/extractHeadings'
 import { loadSessionDocuments } from './session/loadSessionDocuments'
@@ -248,14 +249,14 @@ export function useDocument(): UseDocument {
     [],
   )
 
-  const remountTab = useCallback(
+  const attachTab = useCallback(
     (tabId: string, markdown: string, selection: EditorSelection | null = null, focus = false): void => {
-      const key = nextEditorKeyRef.current
-      nextEditorKeyRef.current += 1
-      apply({ type: 'setEditorKey', id: tabId, editorKey: key })
-      mountTab(markdown, key, selection, focus)
+      const tab = tabOf(tabId)
+      if (tab === null) return
+      // 复用标签已有的 editorKey，让 MarkdownEditor 能取回暂存的编辑器实例（含撤销历史）。
+      mountTab(markdown, tab.editorKey, selection, focus)
     },
-    [apply, mountTab],
+    [mountTab, tabOf],
   )
 
   const buildTab = useCallback(
@@ -846,7 +847,7 @@ export function useDocument(): UseDocument {
       const markdown = sourceMarkdownRef.current
       sourceModeRef.current = false
       setSourceMode(false)
-      remountTab(active.id, markdown, active.selection, true)
+      attachTab(active.id, markdown, active.selection, true)
       return
     }
     snapshotActive()
@@ -859,7 +860,7 @@ export function useDocument(): UseDocument {
     setSourceMode(true)
     setHeadings(extractHeadings(markdown))
     setTableDialogOpen(false)
-  }, [remountTab, snapshotActive])
+  }, [attachTab, snapshotActive])
 
   const toggleSidebar = useCallback((): void => {
     void ensureSettingsLoaded()
@@ -951,7 +952,7 @@ export function useDocument(): UseDocument {
       apply({ type: 'activate', id })
       const active = tabOf(id)
       if (active === null) return
-      remountTab(active.id, active.markdown, active.selection, true)
+      attachTab(active.id, active.markdown, active.selection, true)
       schedulePersistSession()
       setTableDialogOpen(false)
       setOpenError(null)
@@ -960,7 +961,7 @@ export function useDocument(): UseDocument {
         console.error('[Hypora] 切换当前文档目录失败', error)
       })
     },
-    [apply, leaveActiveTab, remountTab, schedulePersistSession, tabOf],
+    [apply, attachTab, leaveActiveTab, schedulePersistSession, tabOf],
   )
 
   const activateTab = useCallback(
@@ -1291,7 +1292,7 @@ export function useDocument(): UseDocument {
             console.error('[Hypora] 重置图片保存位置失败', error)
           })
         } else {
-          remountTab(next.id, next.markdown, next.selection, true)
+          attachTab(next.id, next.markdown, next.selection, true)
           void window.hypora.activateDocument(next.filePath).catch((error: unknown) => {
             console.error('[Hypora] 切换当前文档目录失败', error)
           })
@@ -1304,7 +1305,7 @@ export function useDocument(): UseDocument {
       clearAutosaveTimer,
       clearRecoveryForTab,
       performSave,
-      remountTab,
+      attachTab,
       schedulePersistSession,
       snapshotActive,
       tabOf,
@@ -1387,6 +1388,8 @@ export function useDocument(): UseDocument {
       if (tab === null || tab.filePath === null) return
       const previousPath = tab.filePath
       if (previousPath === newPath) return
+      // 路径变了，缓存的编辑器实例里的图片目录已失效。
+      dropEditorInstance(tab.id)
       apply({ type: 'relocate', id: tab.id, filePath: newPath })
       // 重命名/移动期间 watcher 可能把旧路径的“已删除”事件挂到这个标签上；旧路径已失效，清掉提示。
       apply({ type: 'setExternal', id: tab.id, change: null })

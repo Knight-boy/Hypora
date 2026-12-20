@@ -19,6 +19,13 @@ import { joinFrontMatter, splitFrontMatter } from '../frontMatter'
 import { classifyLink, type LinkTarget } from '../../../shared/links'
 import { imageDisplayFor } from './imageDisplay'
 import { clampEditorSelection, type EditorSelection } from './selection'
+import {
+  createEditorRuntime,
+  dropEditorInstance,
+  stashEditorInstance,
+  takeEditorInstance,
+  type EditorRuntime,
+} from './editorInstances'
 import { remarkCjkFriendly } from './remark/cjkFriendly'
 import { highlightInputRule, highlightSchema, remarkHighlightPlugin } from './plugins/highlight'
 import {
@@ -90,6 +97,8 @@ export type MarkdownEditorHandle = {
   replaceAllMatches(replacement: string): FindStatus
 }
 export type MarkdownEditorProps = {
+  tabId: string // 所在标签，用于复用编辑器实例
+  editorKey: number // 标签的编辑器版本；内容被替换时会变化
   markdown: string // 初始内容
   documentPath: string | null // 当前文档路径；未命名文档为 null
   initialScrollTop?: number // 重新挂载时恢复的滚动位置
@@ -98,28 +107,6 @@ export type MarkdownEditorProps = {
   onChange: () => void // 用户的编辑导致内容变化时调用
   onOpenLink: (target: LinkTarget) => void
   onFindStatusChange?: (status: FindStatus) => void
-}
-
-// 与编辑器实例同寿命的运行状态：插件闭包持有一份，组件挂载时只更新字段。
-type EditorRuntime = {
-  documentPathRef: { current: string | null }
-  callbacks: {
-    onChange: () => void
-    onFindStatusChange?: (status: FindStatus) => void
-  }
-  imageRefreshers: Set<() => void>
-  footnoteRefreshers: Set<() => void>
-  codeBlockRefreshers: Set<() => void>
-}
-
-function createEditorRuntime(documentPath: string | null): EditorRuntime {
-  return {
-    documentPathRef: { current: documentPath },
-    callbacks: { onChange: () => undefined },
-    imageRefreshers: new Set(),
-    footnoteRefreshers: new Set(),
-    codeBlockRefreshers: new Set(),
-  }
 }
 
 const placeholderKey = new PluginKey('hypora-placeholder')
@@ -286,9 +273,63 @@ function createTableKeymap() {
   })
 }
 
+function buildEditor(root: HTMLDivElement, runtime: EditorRuntime, initialBody: string): Editor {
+  const mediaContext = {
+    getDocumentPath: () => runtime.documentPathRef.current,
+    getPendingAssetsDir: () => window.hypora.pendingAssetsDir,
+    refreshers: runtime.imageRefreshers,
+  }
+  return Editor.make()
+    .config((ctx) => {
+      ctx.set(rootCtx, root)
+      ctx.set(defaultValueCtx, initialBody)
+    })
+    .use(commonmark)
+    .use(gfm)
+    .use(taskCheckboxPlugin)
+    .use($remark('remarkCjkFriendly', () => remarkCjkFriendly))
+    .use(imageInputRule)
+    .use(remarkMathPlugin)
+    .use(mathInlineSchema)
+    .use(mathBlockSchema)
+    .use(mathInlineInputRule)
+    .use(latexInlineInputRule)
+    .use(mathBlockInputRule)
+    .use(latexBlockInputRule)
+    .use(mathBlockCloseInputRule)
+    .use(latexBlockCloseInputRule)
+    .use(mathPastePlugin)
+    .use(createMathNodeViews())
+    .use(clipboard)
+    .use(highlightSchema)
+    .use(highlightInputRule)
+    .use(remarkHighlightPlugin)
+    .use(htmlTagMarks)
+    .use(htmlBrSchema)
+    .use(remarkInlineHtmlPlugin)
+    .use(htmlSummarySchema)
+    .use(htmlDetailsSchema)
+    .use(remarkDetailsPlugin)
+    .use(remarkRawHtmlPlugin)
+    .use(htmlBlockSchema)
+    .use(htmlInlineElementSchema)
+    .use(createRawHtmlNodeViews(mediaContext))
+    .use(createFootnotePlugins({ refreshers: runtime.footnoteRefreshers }))
+    .use(createCodeBlockPlugins({ refreshers: runtime.codeBlockRefreshers }))
+    .use(history)
+    .use(cursor)
+    .use(listener)
+    .use(createPlaceholderPlugin())
+    .use(createFindPlugin((status) => runtime.callbacks.onFindStatusChange?.(status)))
+    .use(createTableKeymap())
+    .use(createImageViewPlugin(mediaContext))
+}
+
 export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
   function MarkdownEditor(
     {
+      tabId,
+      editorKey,
       markdown,
       documentPath,
       initialScrollTop = 0,
@@ -311,8 +352,12 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     const onChangeRef = useRef(onChange)
     const onOpenLinkRef = useRef(onOpenLink)
     const runtimeRef = useRef<EditorRuntime | null>(null)
-    if (runtimeRef.current === null) runtimeRef.current = createEditorRuntime(documentPath)
-    const runtime = runtimeRef.current
+    const activeRuntime = runtimeRef.current
+    if (activeRuntime !== null) {
+      activeRuntime.callbacks.onChange = onChange
+      activeRuntime.callbacks.onFindStatusChange = onFindStatusChange
+      activeRuntime.documentPathRef.current = documentPath
+    }
     const editorRef = useRef<Editor | null>(null)
     const documentPathRef = useRef(documentPath)
     const pendingFindRef = useRef<{ query: string; caseSensitive: boolean } | null>(null)
@@ -320,14 +365,13 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     onChangeRef.current = onChange
     onOpenLinkRef.current = onOpenLink
     documentPathRef.current = documentPath
-    runtime.callbacks.onChange = onChange
-    runtime.callbacks.onFindStatusChange = onFindStatusChange
-    runtime.documentPathRef.current = documentPath
 
     useEffect(() => {
+      const runtime = runtimeRef.current
+      if (runtime === null) return
       runtime.documentPathRef.current = documentPath
       for (const refresh of runtime.imageRefreshers) refresh()
-    }, [documentPath, runtime])
+    }, [documentPath])
 
     const insertImageAtCaret = useCallback((relativePath: string, alt = ''): void => {
       const editor = editorRef.current
@@ -491,62 +535,36 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       const root = rootRef.current
       if (!root) return
       let disposed = false
-      const mediaContext = {
-        getDocumentPath: () => runtime.documentPathRef.current,
-        getPendingAssetsDir: () => window.hypora.pendingAssetsDir,
-        refreshers: runtime.imageRefreshers,
+
+      const candidate = takeEditorInstance(tabId)
+      const reusable =
+        candidate !== undefined &&
+        candidate.editorKey === editorKey &&
+        candidate.bodyMarkdown === initialBodyRef.current
+      if (candidate !== undefined && !reusable) dropEditorInstance(tabId)
+
+      let editor: Editor
+      let runtime: EditorRuntime
+      if (reusable && candidate !== undefined) {
+        editor = candidate.editor
+        runtime = candidate.runtime
+        // 把上次摘下的编辑器 DOM 放回新容器。
+        for (const node of candidate.nodes) root.appendChild(node)
+        candidate.nodes = []
+      } else {
+        runtime = createEditorRuntime(documentPath)
+        editor = buildEditor(root, runtime, initialBodyRef.current)
       }
 
-      const editor = Editor.make()
-        .config((ctx) => {
-          ctx.set(rootCtx, root)
-          ctx.set(defaultValueCtx, initialBodyRef.current)
-        })
-        .use(commonmark)
-        .use(gfm)
-        .use(taskCheckboxPlugin)
-        .use($remark('remarkCjkFriendly', () => remarkCjkFriendly))
-        .use(imageInputRule)
-        .use(remarkMathPlugin)
-        .use(mathInlineSchema)
-        .use(mathBlockSchema)
-        .use(mathInlineInputRule)
-        .use(latexInlineInputRule)
-        .use(mathBlockInputRule)
-        .use(latexBlockInputRule)
-        .use(mathBlockCloseInputRule)
-        .use(latexBlockCloseInputRule)
-        .use(mathPastePlugin)
-        .use(createMathNodeViews())
-        .use(clipboard)
-        .use(highlightSchema)
-        .use(highlightInputRule)
-        .use(remarkHighlightPlugin)
-        .use(htmlTagMarks)
-        .use(htmlBrSchema)
-        .use(remarkInlineHtmlPlugin)
-        .use(htmlSummarySchema)
-        .use(htmlDetailsSchema)
-        .use(remarkDetailsPlugin)
-        .use(remarkRawHtmlPlugin)
-        .use(htmlBlockSchema)
-        .use(htmlInlineElementSchema)
-        .use(createRawHtmlNodeViews(mediaContext))
-        .use(createFootnotePlugins({ refreshers: runtime.footnoteRefreshers }))
-        .use(createCodeBlockPlugins({ refreshers: runtime.codeBlockRefreshers }))
-        .use(history)
-        .use(cursor)
-        .use(listener)
-        .use(createPlaceholderPlugin())
-        .use(createFindPlugin((status) => runtime.callbacks.onFindStatusChange?.(status)))
-        .use(createTableKeymap())
-        .use(createImageViewPlugin(mediaContext))
-
+      runtimeRef.current = runtime
+      runtime.callbacks.onChange = onChange
+      runtime.callbacks.onFindStatusChange = onFindStatusChange
+      runtime.documentPathRef.current = documentPath
       editorRef.current = editor
 
-      void editor
-        .create()
-        .then(() => {
+      const createEditor = async (): Promise<void> => {
+        try {
+          await editor.create()
           if (disposed) {
             void editor.destroy()
             return
@@ -585,10 +603,25 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
               setFindQuery(ctx.get(editorViewCtx), pendingFind.query, pendingFind.caseSensitive)
             })
           }
-        })
-        .catch((error) => {
+        } catch (error) {
           if (!disposed) console.error('[MarkdownEditor] 创建编辑器失败', error)
+        }
+      }
+
+      if (reusable) {
+        for (const refresh of runtime.imageRefreshers) refresh()
+        editor.action((ctx) => {
+          const view = ctx.get(editorViewCtx)
+          // 重新挂载后强制一次布局更新，避免沿用摘下时的尺寸缓存。
+          view.dispatch(view.state.tr.setMeta('addToHistory', false))
+          if (initialFocusRef.current) view.focus()
         })
+        if (scrollRef.current !== null && initialScrollTopRef.current > 0) {
+          scrollRef.current.scrollTop = initialScrollTopRef.current
+        }
+      } else {
+        void createEditor()
+      }
 
       const handlePaste = (event: ClipboardEvent): void => {
         const files = Array.from(event.clipboardData?.files ?? []).filter(isImageFile)
@@ -663,9 +696,22 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         root.removeEventListener('drop', handleDrop)
         root.removeEventListener('click', handleLinkClick, true)
         if (editorRef.current === editor) editorRef.current = null
-        void editor.destroy().catch((error) => {
-          console.error('[MarkdownEditor] 销毁编辑器失败', error)
-        })
+        if (editor.status !== EditorStatus.Created) {
+          void editor.destroy().catch((error) => {
+            console.error('[MarkdownEditor] 销毁编辑器失败', error)
+          })
+          return
+        }
+        // 保留实例（含撤销历史）：摘下 DOM 放入实例池，切回时重新挂载。
+        let bodyMarkdown = ''
+        try {
+          bodyMarkdown = editor.action(getMarkdown())
+        } catch (error) {
+          console.error('[Hypora] 读取编辑器内容失败', error)
+        }
+        const nodes = Array.from(root.childNodes)
+        root.replaceChildren()
+        stashEditorInstance(tabId, { editor, nodes, runtime, editorKey, bodyMarkdown })
       }
     }, [insertImageAtCaret])
 

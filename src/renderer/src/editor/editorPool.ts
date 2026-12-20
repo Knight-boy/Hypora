@@ -2,6 +2,7 @@ export type PoolOptions<T> = { limit: number; dispose: (value: T) => void }
 
 export type EditorPool<T> = {
   get(key: string): T | undefined
+  take(key: string): T | undefined
   put(key: string, value: T): void
   drop(key: string): void
   retain(keys: ReadonlySet<string>): void
@@ -31,6 +32,12 @@ export function createEditorPool<T>({ limit, dispose }: PoolOptions<T>): EditorP
       const value = entries.get(key)
       if (value === undefined) return undefined
       touch(key, value)
+      return value
+    },
+    take: (key) => {
+      const value = entries.get(key)
+      if (value === undefined) return undefined
+      entries.delete(key)
       return value
     },
     put: (key, value) => {

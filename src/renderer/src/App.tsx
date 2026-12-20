@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from '../../shared/settings'
 import { InsertTableDialog } from './editor/InsertTableDialog'
+import { retainEditorInstances } from './editor/editorInstances'
 import { EMPTY_FIND_STATUS, type FindStatus } from './editor/find/plugin'
 import { MarkdownEditor, type MarkdownEditorHandle } from './editor/MarkdownEditor'
 import { FindBar } from './find/FindBar'
@@ -236,6 +237,11 @@ function App(): React.JSX.Element {
   const [pendingSearch, setPendingSearch] = useState<{ filePath: string; query: string } | null>(null)
 
   const activeTabId = activeTab?.id ?? null
+  useEffect(() => {
+    // 关闭的标签不再保留编辑器实例；实例池自身还有容量上限。
+    retainEditorInstances(new Set(doc.tabs.map((tab) => tab.id)))
+  }, [doc.tabs])
+
   useEffect(() => {
     if (!findState.open) return
     editorRef.current?.clearFind()
@@ -568,6 +574,8 @@ function App(): React.JSX.Element {
                 <MarkdownEditor
                   key={doc.editorSession.key}
                   ref={setEditorRef}
+                  tabId={activeTab.id}
+                  editorKey={doc.editorSession.key}
                   markdown={doc.editorSession.markdown}
                   documentPath={activeTab.filePath}
                   initialScrollTop={activeTab.scrollTop}

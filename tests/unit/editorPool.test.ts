@@ -25,6 +25,16 @@ test('put 同 key 先销毁旧值，retain 清理不在集合中的条目', () =
   expect(pool.size()).toBe(1)
 })
 
+test('take 取出并移除条目，不销毁', () => {
+  const disposed: string[] = []
+  const pool = createEditorPool<string>({ limit: 3, dispose: (value) => disposed.push(value) })
+  pool.put('a', 'A')
+  expect(pool.take('a')).toBe('A')
+  expect(pool.take('a')).toBeUndefined()
+  expect(pool.size()).toBe(0)
+  expect(disposed).toEqual([])
+})
+
 test('drop 销毁并移除，limit 为 1 时只保留最新', () => {
   const disposed: string[] = []
   const pool = createEditorPool<string>({ limit: 1, dispose: (value) => disposed.push(value) })
