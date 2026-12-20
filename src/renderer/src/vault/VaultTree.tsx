@@ -8,6 +8,7 @@ import type { VaultEntry } from '../../../shared/ipc'
 import { ancestorDirsOf, foldDirKey } from '../../../shared/vaultExpansion'
 import { normalizeNoteName, validateEntryName } from '../../../shared/vaultOperations'
 import { useMenuPosition } from '../menu/useMenuPosition'
+import { flattenVisibleEntries, navigateVault } from './vaultNavigation'
 import './vault.css'
 
 export type VaultTreeProps = {
@@ -57,6 +58,8 @@ type VaultNodeProps = {
   onOpen: (filePath: string) => void
   onContextMenu: (entry: VaultEntry, event: ReactMouseEvent<HTMLButtonElement>) => void
   onMoveEntry: (entryPath: string, targetDir: string, isDirectory: boolean) => void
+  focusedPath: string | null
+  onFocusEntry: (entryPath: string) => void
   edit: EditController
 }
 
@@ -133,6 +136,8 @@ function VaultNode({
   onOpen,
   onContextMenu,
   onMoveEntry,
+  focusedPath,
+  onFocusEntry,
   edit,
 }: VaultNodeProps): React.JSX.Element {
   const indent = 12 + depth * 16
@@ -160,7 +165,7 @@ function VaultNode({
     const creating = editing?.mode === 'create' && editing.dirPath === entry.path
     const showChildren = isExpanded && (creating || (entry.children !== undefined && entry.children.length > 0))
     return (
-      <li>
+      <li role="none">
         {renaming ? (
           <span style={{ paddingLeft: indent, display: 'block' }}>
             <InlineEdit
@@ -174,11 +179,15 @@ function VaultNode({
         ) : (
           <button
             type="button"
+            role="treeitem"
             className={`vault-item vault-dir${dragOver ? ' vault-dir-drop' : ''}`}
             style={{ paddingLeft: indent }}
             title={entry.path}
+            data-vault-path={entry.path}
+            tabIndex={entry.path === focusedPath ? 0 : -1}
             aria-expanded={isExpanded}
-            onClick={() => onToggle(dirKey)}
+            onFocus={() => onFocusEntry(entry.path)}
+            onClick={() => onToggle(entry.path)}
             onContextMenu={(event) => onContextMenu(entry, event)}
             onDragOver={handleDragOver}
             onDragLeave={() => setDragOver(false)}
@@ -191,7 +200,7 @@ function VaultNode({
           </button>
         )}
         {showChildren && (
-          <ul className="vault-children">
+          <ul className="vault-children" role="group">
             {creating && (
               <li>
                 <span style={{ paddingLeft: indent + 16, display: 'block' }}>
@@ -218,6 +227,8 @@ function VaultNode({
                 onOpen={onOpen}
                 onContextMenu={onContextMenu}
                 onMoveEntry={onMoveEntry}
+                focusedPath={focusedPath}
+                onFocusEntry={onFocusEntry}
                 edit={edit}
               />
             ))}
@@ -229,7 +240,7 @@ function VaultNode({
   const isActive = currentPath === entry.path
   const renaming = editing?.mode === 'rename' && editing.targetPath === entry.path
   return (
-    <li>
+    <li role="none">
       {renaming ? (
         <span style={{ paddingLeft: indent, display: 'block' }}>
           <InlineEdit
@@ -243,10 +254,14 @@ function VaultNode({
       ) : (
         <button
           type="button"
+          role="treeitem"
           className={`vault-item vault-file${isActive ? ' vault-file-active' : ''}`}
           style={{ paddingLeft: indent }}
           title={entry.path}
+          data-vault-path={entry.path}
+          tabIndex={entry.path === focusedPath ? 0 : -1}
           aria-current={isActive ? 'true' : undefined}
+          onFocus={() => onFocusEntry(entry.path)}
           draggable
           onDragStart={(event) => {
             event.dataTransfer.setData(VAULT_DRAG_TYPE, entry.path)
@@ -297,22 +312,67 @@ export function VaultTree({
   const [editBusy, setEditBusy] = useState(false)
   const [editError, setEditError] = useState<string | null>(null)
   const [rootDragOver, setRootDragOver] = useState(false)
+  const [focusedPath, setFocusedPath] = useState<string | null>(null)
+  const treeRef = useRef<HTMLUListElement>(null)
   // 同一个当前文件只自动展开一次：文件树刷新（如外部变化）不能把用户手动折叠的目录重新展开。
   const autoExpandedKeyRef = useRef<string | null>(null)
 
+  const isExpandedForRender = (dirPath: string): boolean =>
+    expanded.has(foldKey(relativeDirOf(dirPath, folderPath)))
+  const flatEntries = flattenVisibleEntries(tree, isExpandedForRender)
+  const effectiveFocusedPath = flatEntries.some((entry) => entry.path === focusedPath)
+    ? focusedPath
+    : (flatEntries[0]?.path ?? null)
+
   const toggle = useCallback(
     (dirPath: string): void => {
+      // 调用方传绝对路径；存储仍用相对笔记库的 key。
+      const relative = relativeDirOf(dirPath, folderPath)
       const current = expandedDirsRef.current
-      const folded = foldDirKey(dirPath, folderPath)
+      const folded = foldDirKey(relative, folderPath)
       const isExpanded = current.some((item) => foldDirKey(item, folderPath) === folded)
       const next = isExpanded
         ? current.filter((item) => foldDirKey(item, folderPath) !== folded)
-        : Array.from(new Set([...current, dirPath]))
+        : Array.from(new Set([...current, relative]))
       expandedDirsRef.current = next
       onExpandedChange(next)
     },
     [folderPath, onExpandedChange],
   )
+
+  const focusEntry = useCallback((entryPath: string): void => {
+    setFocusedPath(entryPath)
+    const element = Array.from(treeRef.current?.querySelectorAll<HTMLElement>('.vault-item') ?? []).find(
+      (item) => item.dataset.vaultPath === entryPath,
+    )
+    element?.focus()
+  }, [])
+
+  const handleTreeKeyDown = (event: ReactKeyboardEvent<HTMLUListElement>): void => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return
+    const key = event.key
+    if (
+      key !== 'ArrowDown' &&
+      key !== 'ArrowUp' &&
+      key !== 'ArrowLeft' &&
+      key !== 'ArrowRight' &&
+      key !== 'Home' &&
+      key !== 'End'
+    ) {
+      return
+    }
+    const target = event.target instanceof Element ? event.target.closest<HTMLElement>('.vault-item') : null
+    const result = navigateVault(
+      flatEntries,
+      target?.dataset.vaultPath ?? effectiveFocusedPath,
+      key,
+      isExpandedForRender,
+    )
+    if (result === null) return
+    event.preventDefault()
+    if (result.toggle !== undefined) toggle(result.toggle.path)
+    if (result.focus !== null) focusEntry(result.focus)
+  }
 
   useEffect(() => {
     if (currentPath === null) return
@@ -449,7 +509,11 @@ export function VaultTree({
   return (
     <>
       <ul
+        ref={treeRef}
+        role="tree"
+        aria-label="文件"
         className={`vault-tree${rootDragOver ? ' vault-tree-drop' : ''}`}
+        onKeyDown={handleTreeKeyDown}
         onContextMenu={(event) => {
           if (event.target instanceof Element && event.target.closest('.vault-item') !== null) return
           event.preventDefault()
@@ -508,6 +572,8 @@ export function VaultTree({
             onOpen={onOpen}
             onContextMenu={openContextMenu}
             onMoveEntry={onMoveEntry}
+            focusedPath={effectiveFocusedPath}
+            onFocusEntry={setFocusedPath}
             edit={edit}
           />
         ))}
