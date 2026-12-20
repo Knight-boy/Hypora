@@ -53,6 +53,49 @@ export function parseRecoveryWritePayload(value: unknown): RecoveryWritePayload 
   return { kind, filePath: null, untitledId, title, markdown, encoding, lineEnding }
 }
 
+export type RecoveryMeta = Omit<RecoveryEntry, 'updatedAt'>
+
+export function parseRecoveryMeta(value: unknown): RecoveryMeta | null {
+  if (typeof value !== 'object' || value === null) return null
+  const record = value as Record<string, unknown>
+  const { id, kind, filePath, title, encoding, lineEnding } = record
+  if (!isRecoveryKind(kind)) return null
+  if (typeof id !== 'string' || !isRecoveryId(id)) return null
+  if (kind === 'file') {
+    if (!RECOVERY_FILE_ID.test(id)) return null
+    if (typeof filePath !== 'string' || filePath.length === 0) return null
+  } else {
+    if (!RECOVERY_UNTITLED_ID.test(id)) return null
+    if (filePath !== null) return null
+  }
+  if (typeof title !== 'string') return null
+  if (!isEncoding(encoding)) return null
+  if (!isLineEnding(lineEnding)) return null
+  return { id, kind, filePath: filePath as string | null, title, encoding, lineEnding }
+}
+
+export function sameRecoveryMeta(a: RecoveryMeta, b: RecoveryMeta): boolean {
+  return (
+    a.id === b.id &&
+    a.kind === b.kind &&
+    a.filePath === b.filePath &&
+    a.title === b.title &&
+    a.encoding === b.encoding &&
+    a.lineEnding === b.lineEnding
+  )
+}
+
+export function metaOfEntry(entry: RecoveryEntry): RecoveryMeta {
+  return {
+    id: entry.id,
+    kind: entry.kind,
+    filePath: entry.filePath,
+    title: entry.title,
+    encoding: entry.encoding,
+    lineEnding: entry.lineEnding,
+  }
+}
+
 function parseEntry(value: unknown): RecoveryEntry | null {
   if (typeof value !== 'object' || value === null) return null
   const record = value as Record<string, unknown>

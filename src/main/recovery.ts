@@ -1,17 +1,21 @@
 import { app, ipcMain } from 'electron'
-import { readFile, stat, unlink } from 'node:fs/promises'
+import { readFile, readdir, stat, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { IPC, type RecoveryContent, type RecoveryEntry } from '../shared/ipc'
 import { writeFileAtomic } from './lib/atomicWrite'
 import {
   RECOVERY_UNTITLED_ID,
   isRecoveryId,
+  metaOfEntry,
   parseRecoveryIndex,
+  parseRecoveryMeta,
   parseRecoveryWritePayload,
   recoveryIdForFile,
   removeRecoveryEntry,
+  sameRecoveryMeta,
   shouldOfferRecovery,
   upsertRecoveryEntry,
+  type RecoveryMeta,
 } from './lib/recoveryStore'
 
 function recoveryDir(): string {
@@ -26,6 +30,10 @@ function contentPath(id: string): string {
   return join(recoveryDir(), `${id}.md`)
 }
 
+function metaPath(id: string): string {
+  return join(recoveryDir(), `${id}.json`)
+}
+
 let queue: Promise<void> = Promise.resolve()
 
 function enqueue<T>(task: () => Promise<T>): Promise<T> {
@@ -37,32 +45,127 @@ function enqueue<T>(task: () => Promise<T>): Promise<T> {
   return run
 }
 
-async function readIndex(): Promise<RecoveryEntry[]> {
+// 内存中的索引：写入时同步更新，避免每次快照都重新读盘。
+let cachedIndex: RecoveryEntry[] | null = null
+
+// 返回 null 表示索引文件存在但已损坏；文件缺失时返回空数组。
+async function readIndexFile(): Promise<RecoveryEntry[] | null> {
+  let raw: string
   try {
-    const raw = await readFile(indexPath(), 'utf8')
-    return parseRecoveryIndex(JSON.parse(raw) as unknown)
-  } catch {
-    return []
+    raw = await readFile(indexPath(), 'utf8')
+  } catch (error) {
+    return (error as NodeJS.ErrnoException | null)?.code === 'ENOENT' ? [] : null
   }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return null
+  }
+  if (typeof parsed !== 'object' || parsed === null || !Array.isArray((parsed as Record<string, unknown>).entries)) {
+    return null
+  }
+  return parseRecoveryIndex(parsed)
 }
 
 async function writeIndex(entries: RecoveryEntry[]): Promise<void> {
   await writeFileAtomic(indexPath(), JSON.stringify({ version: 1, entries }, null, 2))
+  cachedIndex = entries
 }
 
-async function unlinkContent(id: string): Promise<void> {
+async function unlinkQuiet(filePath: string): Promise<void> {
   try {
-    await unlink(contentPath(id))
+    await unlink(filePath)
   } catch {
     // 文件可能不存在，忽略
   }
 }
 
+async function writeMeta(meta: RecoveryMeta): Promise<void> {
+  await writeFileAtomic(metaPath(meta.id), JSON.stringify(meta, null, 2))
+}
+
+async function scanSidecars(): Promise<Map<string, RecoveryMeta>> {
+  const result = new Map<string, RecoveryMeta>()
+  let names: string[]
+  try {
+    names = await readdir(recoveryDir())
+  } catch {
+    return result
+  }
+  for (const name of names) {
+    if (!name.endsWith('.json') || name === 'index.json') continue
+    const id = name.slice(0, -'.json'.length)
+    if (!isRecoveryId(id)) continue
+    try {
+      const meta = parseRecoveryMeta(JSON.parse(await readFile(metaPath(id), 'utf8')) as unknown)
+      if (meta !== null && meta.id === id) result.set(id, meta)
+    } catch {
+      // 损坏的 sidecar 忽略
+    }
+  }
+  return result
+}
+
+async function contentMtime(id: string): Promise<number | null> {
+  try {
+    return (await stat(contentPath(id))).mtimeMs
+  } catch {
+    return null
+  }
+}
+
+// 读取索引并自愈：索引损坏时从 sidecar 重建，缺少的条目补入，索引条目缺少 sidecar 时补写。
+async function loadIndex(): Promise<RecoveryEntry[]> {
+  if (cachedIndex !== null) return cachedIndex
+  const fromFile = await readIndexFile()
+  const sidecars = await scanSidecars()
+  const entries: RecoveryEntry[] = []
+  const seen = new Set<string>()
+  let changed = fromFile === null
+  for (const entry of fromFile ?? []) {
+    if (seen.has(entry.id)) {
+      changed = true
+      continue
+    }
+    seen.add(entry.id)
+    const meta = sidecars.get(entry.id)
+    if (meta === undefined) {
+      await writeMeta(metaOfEntry(entry)).catch(() => undefined)
+    } else if (!sameRecoveryMeta(meta, entry)) {
+      // sidecar 在索引之前写入，不一致时它至少和索引一样新；保留它并用内容时间修正 updatedAt。
+      const mtime = await contentMtime(entry.id)
+      entries.push({ ...meta, updatedAt: Math.max(entry.updatedAt, mtime ?? 0) })
+      changed = true
+      continue
+    }
+    entries.push(entry)
+  }
+  for (const [id, meta] of sidecars) {
+    if (seen.has(id)) continue
+    const updatedAt = await contentMtime(id)
+    if (updatedAt === null) continue
+    entries.push({ ...meta, updatedAt })
+    changed = true
+  }
+  if (changed) {
+    try {
+      await writeIndex(entries)
+    } catch (error) {
+      console.error('[Hypora] 重建恢复索引失败', error)
+    }
+  }
+  cachedIndex = entries
+  return entries
+}
+
 async function removeById(id: string): Promise<void> {
   await enqueue(async () => {
-    const entries = await readIndex()
+    const entries = await loadIndex()
+    // 先删内容与 sidecar，再更新索引：中途崩溃时残留索引条目会因内容不存在被过滤，不会复活。
+    await unlinkQuiet(contentPath(id))
+    await unlinkQuiet(metaPath(id))
     await writeIndex(removeRecoveryEntry(entries, id))
-    await unlinkContent(id)
   })
 }
 
@@ -82,10 +185,17 @@ export function writeRecovery(payload: unknown): Promise<boolean> {
         lineEnding: parsed.lineEnding,
         updatedAt: Date.now(),
       }
-      const entries = upsertRecoveryEntry(await readIndex(), entry)
-      await writeIndex(entries)
+      const entries = await loadIndex()
+      const previous = entries.find((item) => item.id === id)
+      const meta = metaOfEntry(entry)
+      // sidecar 只在元数据变化时重写，常规快照仍只有内容与索引两次写入。
+      if (previous === undefined || !sameRecoveryMeta(metaOfEntry(previous), meta)) {
+        await writeMeta(meta)
+      }
+      await writeIndex(upsertRecoveryEntry(entries, entry))
       return true
     } catch (error) {
+      cachedIndex = null
       console.error('[Hypora] 写入恢复副本失败', error)
       return false
     }
@@ -111,7 +221,7 @@ export function deleteRecovery(payload: unknown): Promise<void> {
 
 export function listRecoveries(): Promise<RecoveryEntry[]> {
   return enqueue(async () => {
-    const entries = await readIndex()
+    const entries = await loadIndex()
     const kept: RecoveryEntry[] = []
     let changed = false
     for (const entry of entries) {
@@ -123,6 +233,7 @@ export function listRecoveries(): Promise<RecoveryEntry[]> {
       }
       if (!contentExists) {
         changed = true
+        await unlinkQuiet(metaPath(entry.id))
         continue
       }
       if (entry.kind === 'file' && typeof entry.filePath === 'string') {
@@ -134,7 +245,8 @@ export function listRecoveries(): Promise<RecoveryEntry[]> {
         }
         if (!shouldOfferRecovery(entry.updatedAt, diskMtime)) {
           changed = true
-          await unlinkContent(entry.id)
+          await unlinkQuiet(contentPath(entry.id))
+          await unlinkQuiet(metaPath(entry.id))
           continue
         }
       }
@@ -154,7 +266,7 @@ export function listRecoveries(): Promise<RecoveryEntry[]> {
 export function readRecovery(id: unknown): Promise<RecoveryContent | null> {
   if (!isRecoveryId(id)) return Promise.resolve(null)
   return enqueue(async () => {
-    const entries = await readIndex()
+    const entries = await loadIndex()
     const entry = entries.find((item) => item.id === id)
     if (!entry) return null
     try {

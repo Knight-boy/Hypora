@@ -157,3 +157,44 @@ test('恢复副本输入后及时写入、静置不重复写且只更新变化�
   expect(after.get(first.toLowerCase())).toBe(before.get(first.toLowerCase()))
   await app.close()
 })
+
+test('恢复索引损坏后仍能从元数据重建并恢复', async () => {
+  const userData = tmpDir()
+  const file = await copyFixture('basic.md')
+  const app1 = await launchAppWithUserData(userData, file)
+  const page1 = await app1.firstWindow()
+  await expect(page1.locator('#app .ProseMirror table')).toBeVisible()
+  await page1.evaluate(() => window.hypora.updateSettings({ autoSave: false }))
+  await page1.reload()
+  await expect(page1.locator('#app .ProseMirror table')).toBeVisible()
+  await page1.locator('#app .ProseMirror').click()
+  await page1.keyboard.press('Control+End')
+  await page1.keyboard.insertText('索引损坏后仍可恢复')
+  await expect
+    .poll(() => page1.evaluate(() => window.hypora.listRecoveries().then((list) => list.length)), { timeout: 15000 })
+    .toBe(1)
+  const recoveryDir = join(userData, 'recovery')
+  const sidecars = (await fs.readdir(recoveryDir)).filter((name) => /^file-[0-9a-f]{16}\.json$/.test(name))
+  expect(sidecars).toHaveLength(1)
+  app1.process().kill()
+  await app1.close().catch(() => undefined)
+  await fs.writeFile(join(recoveryDir, 'index.json'), '{broken', 'utf8')
+
+  const app2 = await launchAppWithUserData(userData)
+  const page2 = await app2.firstWindow()
+  await expect(page2.locator('.recovery-item')).toHaveCount(1)
+  // 重建后的索引写回磁盘，下次启动不再需要扫描。
+  await expect
+    .poll(async () => {
+      try {
+        const parsed = JSON.parse(await fs.readFile(join(recoveryDir, 'index.json'), 'utf8')) as { entries?: unknown[] }
+        return parsed.entries?.length ?? 0
+      } catch {
+        return -1
+      }
+    })
+    .toBe(1)
+  await page2.locator('.recovery-item button', { hasText: '恢复' }).click()
+  await expect(page2.locator('#app .ProseMirror')).toContainText('索引损坏后仍可恢复')
+  await app2.close()
+})

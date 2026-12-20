@@ -3,9 +3,11 @@ import type { RecoveryEntry } from '../../src/shared/ipc'
 import {
   isRecoveryId,
   parseRecoveryIndex,
+  parseRecoveryMeta,
   parseRecoveryWritePayload,
   recoveryIdForFile,
   removeRecoveryEntry,
+  sameRecoveryMeta,
   shouldOfferRecovery,
   upsertRecoveryEntry,
 } from '../../src/main/lib/recoveryStore'
@@ -78,6 +80,36 @@ test('parseRecoveryIndex 过滤非法条目与损坏数据', () => {
   expect(parseRecoveryIndex(null)).toEqual([])
   expect(parseRecoveryIndex({})).toEqual([])
   expect(parseRecoveryIndex('bad')).toEqual([])
+})
+
+test('parseRecoveryMeta 校验 sidecar 元数据', () => {
+  const meta = {
+    id: 'file-0123456789abcdef',
+    kind: 'file',
+    filePath: 'C:\\a.md',
+    title: 'a.md',
+    encoding: 'utf8',
+    lineEnding: 'lf',
+  }
+  expect(parseRecoveryMeta(meta)).toEqual(meta)
+  expect(parseRecoveryMeta({ ...meta, id: '../evil' })).toBeNull()
+  expect(parseRecoveryMeta({ ...meta, filePath: '' })).toBeNull()
+  expect(parseRecoveryMeta({ ...meta, encoding: 'gbk' })).toBeNull()
+  expect(parseRecoveryMeta({ ...meta, updatedAt: 1 })).toEqual(meta)
+  expect(parseRecoveryMeta(null)).toBeNull()
+})
+
+test('sameRecoveryMeta 忽略 updatedAt', () => {
+  const a = {
+    id: 'file-0123456789abcdef',
+    kind: 'file' as const,
+    filePath: 'C:\\a.md',
+    title: 'a.md',
+    encoding: 'utf8' as const,
+    lineEnding: 'lf' as const,
+  }
+  expect(sameRecoveryMeta(a, { ...a })).toBe(true)
+  expect(sameRecoveryMeta(a, { ...a, title: 'b.md' })).toBe(false)
 })
 
 test('upsert 与 remove 返回新数组', () => {
