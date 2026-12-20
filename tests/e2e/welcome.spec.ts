@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { expect, test } from '@playwright/test'
-import { copyFixture, launchApp, tmpDir } from './helpers'
+import { copyFixture, launchApp, launchAppWithUserData, tmpDir } from './helpers'
 
 test('没有打开文档时显示欢迎页', async () => {
   const app = await launchApp()
@@ -96,21 +96,28 @@ test('欢迎页按钮可以打开文件和新建文档', async () => {
 })
 
 test('设置文件损坏或不存在时回退到默认设置', async () => {
-  const app = await launchApp()
-  const page = await app.firstWindow()
-  const userData = await app.evaluate(({ app }) => app.getPath('userData'))
+  // 设置缓存存在于主进程内：必须用新进程验证“损坏/缺失文件 → 默认设置”，
+  // 同一进程重载会先用内存中的设置修复文件。
+  const userData = tmpDir()
+  const app1 = await launchAppWithUserData(userData)
+  const page1 = await app1.firstWindow()
+  await page1.evaluate(() => window.hypora.updateSettings({ recentDocuments: ['D:\\old.md'] }))
+  await app1.close()
+
   const settingsFile = path.join(userData, 'settings.json')
-  await page.evaluate(() => window.hypora.updateSettings({ recentDocuments: ['D:\\old.md'] }))
   await fs.writeFile(settingsFile, '{not json', 'utf8')
-  await page.reload()
-  await expect(page.locator('.welcome-recent-item')).toHaveCount(0)
-  await expect(page.locator('#app')).toContainText('还没有最近打开的文件')
+  const app2 = await launchAppWithUserData(userData)
+  const page2 = await app2.firstWindow()
+  await expect(page2.locator('.welcome-recent-item')).toHaveCount(0)
+  await expect(page2.locator('#app')).toContainText('还没有最近打开的文件')
+  await app2.close()
+
   await fs.rm(settingsFile, { force: true })
-  await page.reload()
-  await expect(page.locator('.welcome-recent-item')).toHaveCount(0)
-  await expect(page.locator('#app')).toContainText('还没有最近打开的文件')
-  await page.evaluate(() => window.hypora.updateSettings({ recentDocuments: [] }))
-  await app.close()
+  const app3 = await launchAppWithUserData(userData)
+  const page3 = await app3.firstWindow()
+  await expect(page3.locator('.welcome-recent-item')).toHaveCount(0)
+  await expect(page3.locator('#app')).toContainText('还没有最近打开的文件')
+  await app3.close()
 })
 
 test('带文件启动时保留原有的最近文件，并把打开的文件排在最前', async () => {
@@ -146,8 +153,7 @@ test('带文件启动时保留原有的最近文件，并把打开的文件排�
       return []
     }
   }
-  await expect.poll(readRecent, { timeout: 10_000 }).toContain(file)
-  expect(await readRecent()).toEqual([file, old])
+  await expect.poll(readRecent, { timeout: 10_000 }).toEqual([file, old])
   await page.evaluate(() => window.hypora.updateSettings({ recentDocuments: [] }))
   await app.close()
 })

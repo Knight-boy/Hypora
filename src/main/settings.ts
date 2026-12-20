@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { IPC } from '../shared/ipc'
 import { DEFAULT_SETTINGS, mergeSettings, type Settings, type ThemeSetting } from '../shared/settings'
 import { writeFileAtomic } from './lib/atomicWrite'
+import { createSettingsStore } from './lib/settingsStore'
 
 const THEMES: readonly ThemeSetting[] = ['light', 'dark', 'system']
 
@@ -43,37 +44,31 @@ async function writeSettings(settings: Settings): Promise<void> {
   await writeFileAtomic(settingsFilePath(), JSON.stringify(settings, null, 2))
 }
 
-// 串行执行更新，避免连续两次更新互相覆盖对方的写入。
-let updateQueue: Promise<void> = Promise.resolve()
+// 内存缓存 + 防抖合并：连续更新（字号、窗口位置、会话等）只落盘一次最终值。
+const settingsStore = createSettingsStore<Settings>({
+  read: readSettings,
+  write: writeSettings,
+  onChange: (settings) => {
+    syncAutoSaveMenuItem(settings.autoSave)
+    syncSidebarMenuItem(settings.sidebarVisible)
+    syncAppearance(settings)
+  },
+})
 
-export async function loadSettings(): Promise<Settings> {
-  await updateQueue
-  const settings = await readSettings()
-  syncAutoSaveMenuItem(settings.autoSave)
-  syncSidebarMenuItem(settings.sidebarVisible)
-  syncAppearance(settings)
-  return settings
+export function loadSettings(): Promise<Settings> {
+  return settingsStore.load()
 }
 
 export function updateSettingsWith(update: (current: Settings) => Settings): Promise<Settings> {
-  const job = updateQueue.then(async () => {
-    const current = await readSettings()
-    const next = mergeSettings(current, update(current))
-    await writeSettings(next)
-    syncAutoSaveMenuItem(next.autoSave)
-    syncSidebarMenuItem(next.sidebarVisible)
-    syncAppearance(next)
-    return next
-  })
-  updateQueue = job.then(
-    () => undefined,
-    () => undefined,
-  )
-  return job
+  return settingsStore.update((current) => mergeSettings(current, update(current)))
 }
 
 export function updateSettings(patch: unknown): Promise<Settings> {
-  return updateSettingsWith((current) => mergeSettings(current, patch))
+  return settingsStore.update((current) => mergeSettings(current, patch))
+}
+
+export function flushSettings(): Promise<void> {
+  return settingsStore.flush()
 }
 
 export function registerSettingsIpc(): void {

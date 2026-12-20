@@ -8,7 +8,7 @@ import { getPendingAssetsDir, registerImageIpc, registerImageScheme } from './im
 import { hardenWindowNavigation, registerLinkIpc } from './links'
 import { installMenu } from './menu'
 import { registerRecoveryIpc } from './recovery'
-import { registerSettingsIpc } from './settings'
+import { flushSettings, registerSettingsIpc } from './settings'
 import { registerVaultIpc } from './vault'
 import { flushPendingBounds, initialWindowBounds, trackWindowBounds } from './windowBounds'
 
@@ -84,7 +84,11 @@ app.whenReady().then(() => {
 })
 
 app.on('window-all-closed', () => {
-  void flushPendingBounds().finally(() => {
-    app.quit()
-  })
+  // 先等窗口位置那次设置更新完成，再冲刷防抖中的设置写入，最后退出。
+  void flushPendingBounds()
+    .then(() => flushSettings())
+    .catch((error: unknown) => console.error('[Hypora] 退出前保存设置失败', error))
+    .finally(() => {
+      app.quit()
+    })
 })
