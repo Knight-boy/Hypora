@@ -43,3 +43,9 @@ test('findAdjacentIndex 保持相邻位置', () => {
   expect(findAdjacentIndex(matches, 99)).toBe(2)
   expect(findAdjacentIndex([], 0)).toBe(-1)
 })
+
+test('大小写不敏感匹配不因字符小写展开而错位', () => {
+  expect(findMatches(seg('İx'), 'x', false)).toEqual([
+    { segmentIndex: 0, start: 1, end: 2, from: 11, to: 12 },
+  ])
+})

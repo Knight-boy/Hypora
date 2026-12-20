@@ -283,6 +283,14 @@ function App(): React.JSX.Element {
     [editorRef],
   )
 
+  const handleFindStatusChange = useCallback((status: FindStatus): void => {
+    setFindState((previous) => {
+      if (!previous.open) return previous
+      if (previous.status.total === status.total && previous.status.current === status.current) return previous
+      return { ...previous, status: { ...status } }
+    })
+  }, [])
+
   const startSidebarResize = (event: ReactPointerEvent<HTMLDivElement>): void => {
     if (event.button !== 0) return
     event.preventDefault()
@@ -534,6 +542,7 @@ function App(): React.JSX.Element {
                   initialScrollTop={activeTab.scrollTop}
                   onChange={doc.onEditorChange}
                   onOpenLink={doc.openLink}
+                  onFindStatusChange={handleFindStatusChange}
                 />
               </div>
               {findState.open && (

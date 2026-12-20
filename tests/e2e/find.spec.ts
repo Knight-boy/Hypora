@@ -140,6 +140,47 @@ test('切换标签、源码模式与关闭标签清除查找', async () => {
   await app.close()
 })
 
+test('查找打开时编辑文档，高亮与计数同步更新', async () => {
+  const file = await writeNote('live.md', 'foo foo\n')
+  const app = await launchApp(file)
+  const page = await app.firstWindow()
+  const editor = page.locator('#app .ProseMirror')
+  await expect(editor).toContainText('foo foo')
+
+  await page.keyboard.press('Control+F')
+  const search = page.locator('input[aria-label="查找"]')
+  await search.fill('foo')
+  await expect(page.locator('.find-count')).toHaveText('1 / 2')
+  await expect(page.locator('.hypora-find-match')).toHaveCount(2)
+
+  await editor.click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.insertText(' foo')
+  await expect(page.locator('.find-count')).toHaveText('1 / 3')
+  await expect(page.locator('.hypora-find-match')).toHaveCount(3)
+  await app.close()
+})
+
+test('修改查询时当前匹配锚定在之前的匹配位置', async () => {
+  const file = await writeNote('anchor.md', 'alpha alpha alpha alpha\n')
+  const app = await launchApp(file)
+  const page = await app.firstWindow()
+  const editor = page.locator('#app .ProseMirror')
+  await expect(editor).toContainText('alpha alpha alpha alpha')
+
+  await page.keyboard.press('Control+F')
+  const search = page.locator('input[aria-label="查找"]')
+  await search.fill('alpha')
+  await expect(page.locator('.find-count')).toHaveText('1 / 4')
+  await search.press('Enter')
+  await expect(page.locator('.find-count')).toHaveText('2 / 4')
+  await search.press('Enter')
+  await expect(page.locator('.find-count')).toHaveText('3 / 4')
+  await search.fill('alph')
+  await expect(page.locator('.find-count')).toHaveText('3 / 4')
+  await app.close()
+})
+
 test('编辑菜单里有查找与替换', async () => {
   const file = await copyFixture('basic.md')
   const app = await launchApp(file)

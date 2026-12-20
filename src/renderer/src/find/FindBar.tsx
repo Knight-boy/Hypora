@@ -36,6 +36,7 @@ export function FindBar({
   }, [replaceMode])
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return
     if (event.key === 'Escape') {
       event.preventDefault()
       event.stopPropagation()
@@ -43,7 +44,6 @@ export function FindBar({
       return
     }
     if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
-      if (event.nativeEvent.isComposing || event.keyCode === 229) return
       event.preventDefault()
       event.stopPropagation()
       onStep(event.shiftKey ? 'prev' : 'next')

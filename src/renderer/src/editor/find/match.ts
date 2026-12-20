@@ -22,24 +22,28 @@ export function findMatches(
   caseSensitive: boolean,
 ): FindMatch[] {
   if (query.length === 0) return []
-  const needle = caseSensitive ? query : query.toLowerCase()
+  // 字面量正则在原串上匹配，避免 toLowerCase 改变长度（如 İ → i̇）导致位置错位。
+  const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), caseSensitive ? 'g' : 'gi')
   const matches: FindMatch[] = []
   for (let segmentIndex = 0; segmentIndex < segments.length; segmentIndex += 1) {
     const segment = segments[segmentIndex]
-    const haystack = caseSensitive ? segment.text : segment.text.toLowerCase()
-    let offset = 0
-    while (offset <= haystack.length - needle.length) {
-      const found = haystack.indexOf(needle, offset)
-      if (found < 0) break
-      const end = found + needle.length
-      matches.push({
-        segmentIndex,
-        start: found,
-        end,
-        from: segment.startPos + found,
-        to: segment.startPos + end,
-      })
-      offset = Math.max(end, found + 1)
+    pattern.lastIndex = 0
+    let found = pattern.exec(segment.text)
+    while (found !== null) {
+      const start = found.index
+      const end = start + found[0].length
+      if (end === start) {
+        pattern.lastIndex += 1
+      } else {
+        matches.push({
+          segmentIndex,
+          start,
+          end,
+          from: segment.startPos + start,
+          to: segment.startPos + end,
+        })
+      }
+      found = pattern.exec(segment.text)
     }
   }
   return matches

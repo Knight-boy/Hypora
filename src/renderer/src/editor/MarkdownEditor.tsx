@@ -93,6 +93,7 @@ export type MarkdownEditorProps = {
   initialScrollTop?: number // 重新挂载时恢复的滚动位置
   onChange: () => void // 用户的编辑导致内容变化时调用
   onOpenLink: (target: LinkTarget) => void
+  onFindStatusChange?: (status: FindStatus) => void
 }
 
 const placeholderKey = new PluginKey('hypora-placeholder')
@@ -260,7 +261,10 @@ function createTableKeymap() {
 }
 
 export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
-  function MarkdownEditor({ markdown, documentPath, initialScrollTop = 0, onChange, onOpenLink }, ref) {
+  function MarkdownEditor(
+    { markdown, documentPath, initialScrollTop = 0, onChange, onOpenLink, onFindStatusChange },
+    ref,
+  ) {
     const rootRef = useRef<HTMLDivElement>(null)
     const scrollRef = useRef<HTMLDivElement>(null)
     const initialScrollTopRef = useRef(initialScrollTop)
@@ -269,6 +273,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     const frontMatterRef = useRef(initialSplit.frontMatter)
     const onChangeRef = useRef(onChange)
     const onOpenLinkRef = useRef(onOpenLink)
+    const onFindStatusChangeRef = useRef(onFindStatusChange)
     const editorRef = useRef<Editor | null>(null)
     const documentPathRef = useRef(documentPath)
     const imageRefreshersRef = useRef<Set<() => void>>(new Set())
@@ -278,6 +283,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
 
     onChangeRef.current = onChange
     onOpenLinkRef.current = onOpenLink
+    onFindStatusChangeRef.current = onFindStatusChange
     documentPathRef.current = documentPath
 
     useEffect(() => {
@@ -484,7 +490,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         .use(cursor)
         .use(listener)
         .use(createPlaceholderPlugin())
-        .use(createFindPlugin())
+        .use(createFindPlugin((status) => onFindStatusChangeRef.current?.(status)))
         .use(createTableKeymap())
         .use(createImageViewPlugin(mediaContext))
 

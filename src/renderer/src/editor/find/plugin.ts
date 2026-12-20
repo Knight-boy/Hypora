@@ -1,5 +1,5 @@
 import { $prose } from '@milkdown/kit/utils'
-import { Plugin, PluginKey, type EditorState } from '@milkdown/kit/prose/state'
+import { Plugin, PluginKey } from '@milkdown/kit/prose/state'
 import type { Node as ProseNode } from '@milkdown/kit/prose/model'
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view'
 import type { EditorView } from '@milkdown/kit/prose/view'
@@ -30,6 +30,8 @@ const EMPTY_STATE: FindPluginState = {
   matches: [],
   current: -1,
 }
+
+const MAX_FIND_DECORATIONS = 1000
 
 export const findPluginKey = new PluginKey<FindPluginState>('hypora-find')
 
@@ -70,7 +72,7 @@ function recompute(state: FindPluginState, doc: ProseNode, preferredFrom: number
   }
 }
 
-export function createFindPlugin() {
+export function createFindPlugin(onStatusChange?: (status: FindStatus) => void) {
   return $prose(
     () =>
       new Plugin<FindPluginState>({
@@ -87,7 +89,9 @@ export function createFindPlugin() {
                 query: meta.query,
                 caseSensitive: meta.caseSensitive,
               }
-              return recompute(next, newState.doc, newState.selection.from)
+              const previous = prev.current >= 0 ? prev.matches[prev.current] : undefined
+              const preferredFrom = previous ? previous.from : newState.selection.from
+              return recompute(next, newState.doc, preferredFrom)
             }
             if (meta?.type === 'step') {
               if (prev.matches.length === 0) return { ...prev, current: -1 }
@@ -106,29 +110,43 @@ export function createFindPlugin() {
             return prev
           },
         },
+        view() {
+          return {
+            update(view, prevState) {
+              const prev = findPluginKey.getState(prevState)
+              const next = findPluginKey.getState(view.state)
+              const previousTotal = prev?.matches.length ?? 0
+              const previousCurrent = prev?.current ?? -1
+              const nextTotal = next?.matches.length ?? 0
+              const nextCurrent = next?.current ?? -1
+              if (previousTotal !== nextTotal || previousCurrent !== nextCurrent) {
+                onStatusChange?.({ total: nextTotal, current: nextCurrent })
+              }
+            },
+          }
+        },
         props: {
           decorations(state) {
             const pluginState = findPluginKey.getState(state)
             if (!pluginState || !pluginState.active || pluginState.matches.length === 0) return null
-            const decorations = pluginState.matches.map((match, index) =>
-              Decoration.inline(match.from, match.to, {
-                class:
-                  index === pluginState.current
-                    ? 'hypora-find-match hypora-find-current'
-                    : 'hypora-find-match',
-              }),
-            )
+            const decorations: Decoration[] = []
+            for (let index = 0; index < pluginState.matches.length; index += 1) {
+              if (index >= MAX_FIND_DECORATIONS && index !== pluginState.current) continue
+              const match = pluginState.matches[index]
+              decorations.push(
+                Decoration.inline(match.from, match.to, {
+                  class:
+                    index === pluginState.current
+                      ? 'hypora-find-match hypora-find-current'
+                      : 'hypora-find-match',
+                }),
+              )
+            }
             return DecorationSet.create(state.doc, decorations)
           },
         },
       }),
   )
-}
-
-export function getFindStatus(state: EditorState): FindStatus {
-  const pluginState = findPluginKey.getState(state)
-  if (!pluginState) return EMPTY_FIND_STATUS
-  return { total: pluginState.matches.length, current: pluginState.current }
 }
 
 function currentStatus(view: EditorView): FindStatus {
