@@ -1,7 +1,8 @@
 import { app, ipcMain } from 'electron'
-import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
+import { readFile, stat, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { IPC, type RecoveryContent, type RecoveryEntry } from '../shared/ipc'
+import { writeFileAtomic } from './lib/atomicWrite'
 import {
   RECOVERY_UNTITLED_ID,
   isRecoveryId,
@@ -46,8 +47,7 @@ async function readIndex(): Promise<RecoveryEntry[]> {
 }
 
 async function writeIndex(entries: RecoveryEntry[]): Promise<void> {
-  await mkdir(recoveryDir(), { recursive: true })
-  await writeFile(indexPath(), JSON.stringify({ version: 1, entries }, null, 2), 'utf8')
+  await writeFileAtomic(indexPath(), JSON.stringify({ version: 1, entries }, null, 2))
 }
 
 async function unlinkContent(id: string): Promise<void> {
@@ -72,8 +72,7 @@ export function writeRecovery(payload: unknown): Promise<boolean> {
   const id = parsed.kind === 'file' ? recoveryIdForFile(parsed.filePath as string) : (parsed.untitledId as string)
   return enqueue(async () => {
     try {
-      await mkdir(recoveryDir(), { recursive: true })
-      await writeFile(contentPath(id), parsed.markdown, 'utf8')
+      await writeFileAtomic(contentPath(id), parsed.markdown)
       const entry: RecoveryEntry = {
         id,
         kind: parsed.kind,

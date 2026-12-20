@@ -1,8 +1,9 @@
 import { app, ipcMain, Menu, nativeTheme } from 'electron'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { IPC } from '../shared/ipc'
 import { DEFAULT_SETTINGS, mergeSettings, type Settings, type ThemeSetting } from '../shared/settings'
+import { writeFileAtomic } from './lib/atomicWrite'
 
 const THEMES: readonly ThemeSetting[] = ['light', 'dark', 'system']
 
@@ -39,9 +40,7 @@ async function readSettings(): Promise<Settings> {
 }
 
 async function writeSettings(settings: Settings): Promise<void> {
-  const filePath = settingsFilePath()
-  await mkdir(dirname(filePath), { recursive: true })
-  await writeFile(filePath, JSON.stringify(settings, null, 2), 'utf8')
+  await writeFileAtomic(settingsFilePath(), JSON.stringify(settings, null, 2))
 }
 
 // 串行执行更新，避免连续两次更新互相覆盖对方的写入。
