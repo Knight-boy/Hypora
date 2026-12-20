@@ -70,6 +70,8 @@ test('新建文档并首次保存', async () => {
   const page = await app.firstWindow()
   const target = path.join(tmpDir(), '新建.md')
   await app.evaluate(({ dialog }, t) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: t }) }, target)
+  // 等欢迎页渲染完成再发快捷键，避免按键早于渲染进程就绪而丢失。
+  await expect(page.getByRole('button', { name: '新建文档' })).toBeVisible()
   await page.keyboard.press('Control+N')
   await expect(page).toHaveTitle('未命名 - Hypora')
   await page.locator('#app .ProseMirror').click()
