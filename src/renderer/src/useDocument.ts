@@ -15,6 +15,7 @@ import {
 } from '../../shared/settings'
 import type { MarkdownEditorHandle } from './editor/MarkdownEditor'
 import { extractHeadings, type Heading } from './outline/extractHeadings'
+import { loadSessionDocuments } from './session/loadSessionDocuments'
 import {
   activeTabOf,
   anyDirty,
@@ -1204,26 +1205,25 @@ export function useDocument(): UseDocument {
       await ensureSettingsLoaded()
       const session = settingsRef.current.session ?? null
       if (session !== null && Array.isArray(session.files) && session.files.length > 0) {
-        const restored: Array<{ tab: Tab; filePath: string }> = []
-        for (const filePath of session.files) {
-          if (restored.some((item) => samePath(item.filePath, filePath))) continue
-          try {
-            const result = await window.hypora.readDocument(filePath)
-            if (!result.ok) continue
-            const tab = buildTab({
-              filePath,
-              markdown: result.content,
-              savedMarkdown: result.content,
-              diskBaseline: result.content,
-              encoding: result.encoding,
-              lineEnding: result.lineEnding,
-              dirty: false,
-            })
-            restored.push({ tab, filePath })
-          } catch (error) {
-            console.error('[Hypora] 读取会话文件失败', error)
-          }
-        }
+        const restored = (
+          await loadSessionDocuments(session.files, (filePath) =>
+            window.hypora.readDocument(filePath).catch((error: unknown) => {
+              console.error('[Hypora] 读取会话文件失败', error)
+              throw error
+            }),
+          )
+        ).map((document) => ({
+          filePath: document.filePath,
+          tab: buildTab({
+            filePath: document.filePath,
+            markdown: document.content,
+            savedMarkdown: document.content,
+            diskBaseline: document.content,
+            encoding: document.encoding,
+            lineEnding: document.lineEnding,
+            dirty: false,
+          }),
+        }))
         if (restored.length > 0) {
           // 恢复期间用户已经新建或打开了标签，不要抢走当前标签或覆盖其内容。
           if (stateRef.current.kind !== 'empty' || openRequestRef.current !== requestAtStart) return
