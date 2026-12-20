@@ -100,6 +100,28 @@ export type MarkdownEditorProps = {
   onFindStatusChange?: (status: FindStatus) => void
 }
 
+// 与编辑器实例同寿命的运行状态：插件闭包持有一份，组件挂载时只更新字段。
+type EditorRuntime = {
+  documentPathRef: { current: string | null }
+  callbacks: {
+    onChange: () => void
+    onFindStatusChange?: (status: FindStatus) => void
+  }
+  imageRefreshers: Set<() => void>
+  footnoteRefreshers: Set<() => void>
+  codeBlockRefreshers: Set<() => void>
+}
+
+function createEditorRuntime(documentPath: string | null): EditorRuntime {
+  return {
+    documentPathRef: { current: documentPath },
+    callbacks: { onChange: () => undefined },
+    imageRefreshers: new Set(),
+    footnoteRefreshers: new Set(),
+    codeBlockRefreshers: new Set(),
+  }
+}
+
 const placeholderKey = new PluginKey('hypora-placeholder')
 
 function createPlaceholderPlugin() {
@@ -288,23 +310,24 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     const frontMatterRef = useRef(initialSplit.frontMatter)
     const onChangeRef = useRef(onChange)
     const onOpenLinkRef = useRef(onOpenLink)
-    const onFindStatusChangeRef = useRef(onFindStatusChange)
+    const runtimeRef = useRef<EditorRuntime | null>(null)
+    if (runtimeRef.current === null) runtimeRef.current = createEditorRuntime(documentPath)
+    const runtime = runtimeRef.current
     const editorRef = useRef<Editor | null>(null)
     const documentPathRef = useRef(documentPath)
-    const imageRefreshersRef = useRef<Set<() => void>>(new Set())
-    const footnoteRefreshersRef = useRef<Set<() => void>>(new Set())
-    const codeBlockRefreshersRef = useRef<Set<() => void>>(new Set())
     const pendingFindRef = useRef<{ query: string; caseSensitive: boolean } | null>(null)
 
     onChangeRef.current = onChange
     onOpenLinkRef.current = onOpenLink
-    onFindStatusChangeRef.current = onFindStatusChange
     documentPathRef.current = documentPath
+    runtime.callbacks.onChange = onChange
+    runtime.callbacks.onFindStatusChange = onFindStatusChange
+    runtime.documentPathRef.current = documentPath
 
     useEffect(() => {
-      documentPathRef.current = documentPath
-      for (const refresh of imageRefreshersRef.current) refresh()
-    }, [documentPath])
+      runtime.documentPathRef.current = documentPath
+      for (const refresh of runtime.imageRefreshers) refresh()
+    }, [documentPath, runtime])
 
     const insertImageAtCaret = useCallback((relativePath: string, alt = ''): void => {
       const editor = editorRef.current
@@ -469,9 +492,9 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       if (!root) return
       let disposed = false
       const mediaContext = {
-        getDocumentPath: () => documentPathRef.current,
+        getDocumentPath: () => runtime.documentPathRef.current,
         getPendingAssetsDir: () => window.hypora.pendingAssetsDir,
-        refreshers: imageRefreshersRef.current,
+        refreshers: runtime.imageRefreshers,
       }
 
       const editor = Editor.make()
@@ -509,13 +532,13 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         .use(htmlBlockSchema)
         .use(htmlInlineElementSchema)
         .use(createRawHtmlNodeViews(mediaContext))
-        .use(createFootnotePlugins({ refreshers: footnoteRefreshersRef.current }))
-        .use(createCodeBlockPlugins({ refreshers: codeBlockRefreshersRef.current }))
+        .use(createFootnotePlugins({ refreshers: runtime.footnoteRefreshers }))
+        .use(createCodeBlockPlugins({ refreshers: runtime.codeBlockRefreshers }))
         .use(history)
         .use(cursor)
         .use(listener)
         .use(createPlaceholderPlugin())
-        .use(createFindPlugin((status) => onFindStatusChangeRef.current?.(status)))
+        .use(createFindPlugin((status) => runtime.callbacks.onFindStatusChange?.(status)))
         .use(createTableKeymap())
         .use(createImageViewPlugin(mediaContext))
 
@@ -531,7 +554,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
           // listener 插件在初始化时读取监听器，创建完成后再注册回调
           editor.action((ctx) => {
             ctx.get(listenerCtx).markdownUpdated((_ctx, nextMarkdown, prevMarkdown) => {
-              if (nextMarkdown !== prevMarkdown) onChangeRef.current()
+              if (nextMarkdown !== prevMarkdown) runtime.callbacks.onChange()
             })
           })
           const restoredSelection = initialSelectionRef.current
