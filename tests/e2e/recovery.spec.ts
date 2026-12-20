@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { copyFixture, launchAppWithUserData, tmpDir } from './helpers'
@@ -103,4 +103,57 @@ test('未命名文档崩溃后可恢复并首次保存；丢弃后清除恢复�
     .poll(() => page4.evaluate(() => window.hypora.listRecoveries().then((list) => list.length)))
     .toBe(0)
   await app4.close()
+})
+
+test('恢复副本输入后及时写入、静置不重复写且只更新变化的脏标签', async () => {
+  const userData = tmpDir()
+  const first = await copyFixture('basic.md')
+  const second = join(tmpDir(), '第二篇.md')
+  await fs.writeFile(second, '# 第二篇\n\n正文\n', 'utf8')
+  const app = await launchAppWithUserData(userData, first)
+  const page = await app.firstWindow()
+  await page.evaluate(() => window.hypora.updateSettings({ autoSave: false }))
+  await page.reload()
+  await expect(page.locator('#app .ProseMirror')).toBeVisible()
+
+  await page.locator('#app .ProseMirror').click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.insertText('第一处')
+  await app.evaluate(({ dialog }, f) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] })
+  }, second)
+  await page.keyboard.press('Control+O')
+  await expect(page).toHaveTitle('第二篇 - Hypora')
+  await page.locator('#app .ProseMirror').click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.insertText('第二处')
+
+  await expect
+    .poll(() => page.evaluate(() => window.hypora.listRecoveries().then((list) => list.length)), { timeout: 3000 })
+    .toBe(2)
+  const listRecoveries = () => page.evaluate(() => window.hypora.listRecoveries())
+  const byPath = (entries: Array<{ filePath: string | null; updatedAt: number }>) =>
+    new Map(entries.map((entry) => [entry.filePath?.toLowerCase() ?? '', entry.updatedAt]))
+  const before = byPath(await listRecoveries())
+  expect(before.get(first.toLowerCase())).toBeGreaterThan(0)
+  expect(before.get(second.toLowerCase())).toBeGreaterThan(0)
+
+  await page.waitForTimeout(5600)
+  expect(byPath(await listRecoveries())).toEqual(before)
+
+  await page.locator('#app .ProseMirror').click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.insertText('第三处')
+  await expect
+    .poll(
+      async () => {
+        const current = byPath(await listRecoveries())
+        return (current.get(second.toLowerCase()) ?? 0) > (before.get(second.toLowerCase()) ?? Infinity)
+      },
+      { timeout: 3000 },
+    )
+    .toBe(true)
+  const after = byPath(await listRecoveries())
+  expect(after.get(first.toLowerCase())).toBe(before.get(first.toLowerCase()))
+  await app.close()
 })

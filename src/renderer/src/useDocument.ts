@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
-import type { ExportFormat, ExternalChange, MenuAction, RecoveryEntry, VaultListing } from '../../shared/ipc'
+import type {
+  ExportFormat,
+  ExternalChange,
+  MenuAction,
+  RecoveryEntry,
+  RecoveryWritePayload,
+  VaultListing,
+} from '../../shared/ipc'
 import { rewritePendingImageRefs } from '../../shared/images'
 import type { LinkTarget } from '../../shared/links'
 import {
@@ -27,6 +34,7 @@ import {
   type TabsAction,
   type TabsState,
 } from './state/tabsStore'
+import { createRecoveryTracker, type RecoverySnapshot } from './state/recoveryTracker'
 
 export type EditorSession = { key: number; markdown: string }
 
@@ -87,6 +95,7 @@ const EXTERNAL_RELOAD_NOTICE = '文件已在外部修改，已重新载入'
 const NOTICE_DURATION_MS = 3000
 const AUTOSAVE_DELAY_MS = 1000
 const RECOVERY_INTERVAL_MS = 5000
+const RECOVERY_DEBOUNCE_MS = 1000
 
 function baseNameOf(filePath: string): string {
   const lastSeparator = Math.max(filePath.lastIndexOf('\\'), filePath.lastIndexOf('/'))
@@ -143,6 +152,8 @@ export function useDocument(): UseDocument {
   const savingRef = useRef(false)
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const recoveryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const recoveryTrackerRef = useRef(createRecoveryTracker())
   const sessionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const autosaveFnRef = useRef<() => Promise<void>>(() => Promise.resolve())
   const savingWaitersRef = useRef<Array<() => void>>([])
@@ -335,6 +346,7 @@ export function useDocument(): UseDocument {
 
   const clearRecoveryForTab = useCallback(
     (tab: Tab): void => {
+      recoveryTrackerRef.current.forget(tab.id)
       const filePath = tab.filePath
       if (filePath !== null) {
         void window.hypora
@@ -362,7 +374,25 @@ export function useDocument(): UseDocument {
   const writeRecoverySnapshot = useCallback((): void => {
     const current = stateRef.current
     if (current.kind === 'empty') return
+    const tracker = recoveryTrackerRef.current
     const activeId = current.activeId
+    const dirtyIds = new Set<string>()
+    for (const tab of current.tabs) {
+      if (tab.dirty) dirtyIds.add(tab.id)
+    }
+    tracker.retain(dirtyIds)
+    const dispatch = (tabId: string, snapshot: RecoverySnapshot, payload: RecoveryWritePayload): void => {
+      tracker.markAttempt(tabId, snapshot)
+      void window.hypora
+        .writeRecovery(payload)
+        .then((ok) => {
+          if (!ok) tracker.markFailed(tabId, snapshot)
+        })
+        .catch((error: unknown) => {
+          tracker.markFailed(tabId, snapshot)
+          console.error('[Hypora] 写入恢复副本失败', error)
+        })
+    }
     for (const tab of current.tabs) {
       if (!tab.dirty) continue
       const markdown =
@@ -370,16 +400,21 @@ export function useDocument(): UseDocument {
           ? (readCurrentMarkdown() ?? tab.markdown)
           : tab.markdown
       if (tab.filePath !== null) {
-        void window.hypora
-          .writeRecovery({
-            kind: 'file',
-            filePath: tab.filePath,
-            title: baseNameOf(tab.filePath),
-            markdown,
-            encoding: tab.encoding,
-            lineEnding: tab.lineEnding,
-          })
-          .catch((error: unknown) => console.error('[Hypora] 写入恢复副本失败', error))
+        const snapshot: RecoverySnapshot = {
+          target: tab.filePath,
+          encoding: tab.encoding,
+          lineEnding: tab.lineEnding,
+          markdown,
+        }
+        if (!tracker.shouldWrite(tab.id, snapshot)) continue
+        dispatch(tab.id, snapshot, {
+          kind: 'file',
+          filePath: tab.filePath,
+          title: baseNameOf(tab.filePath),
+          markdown,
+          encoding: tab.encoding,
+          lineEnding: tab.lineEnding,
+        })
         continue
       }
       let untitledId = tab.untitledRecoveryId
@@ -387,19 +422,46 @@ export function useDocument(): UseDocument {
         untitledId = `untitled-${crypto.randomUUID()}`
         apply({ type: 'setUntitledRecoveryId', id: tab.id, untitledRecoveryId: untitledId })
       }
-      void window.hypora
-        .writeRecovery({
-          kind: 'untitled',
-          filePath: null,
-          untitledId,
-          title: '未命名',
-          markdown,
-          encoding: tab.encoding,
-          lineEnding: tab.lineEnding,
-        })
-        .catch((error: unknown) => console.error('[Hypora] 写入恢复副本失败', error))
+      const snapshot: RecoverySnapshot = {
+        target: untitledId,
+        encoding: tab.encoding,
+        lineEnding: tab.lineEnding,
+        markdown,
+      }
+      if (!tracker.shouldWrite(tab.id, snapshot)) continue
+      dispatch(tab.id, snapshot, {
+        kind: 'untitled',
+        filePath: null,
+        untitledId,
+        title: '未命名',
+        markdown,
+        encoding: tab.encoding,
+        lineEnding: tab.lineEnding,
+      })
     }
   }, [apply, readCurrentMarkdown])
+
+  const scheduleRecoverySnapshot = useCallback((): void => {
+    if (recoveryTimerRef.current !== null) clearTimeout(recoveryTimerRef.current)
+    recoveryTimerRef.current = setTimeout(() => {
+      recoveryTimerRef.current = null
+      writeRecoverySnapshot()
+    }, RECOVERY_DEBOUNCE_MS)
+  }, [writeRecoverySnapshot])
+
+  const forgetRecoveryForEntry = useCallback((entry: RecoveryEntry): void => {
+    const current = stateRef.current
+    if (current.kind === 'empty') return
+    for (const tab of current.tabs) {
+      if (entry.kind === 'file') {
+        if (tab.filePath !== null && entry.filePath !== null && samePath(tab.filePath, entry.filePath)) {
+          recoveryTrackerRef.current.forget(tab.id)
+        }
+      } else if (tab.untitledRecoveryId === entry.id) {
+        recoveryTrackerRef.current.forget(tab.id)
+      }
+    }
+  }, [])
 
   // 自动保存只作用于当前已落盘标签，未命名文档仍需走保存对话框。
   const scheduleAutosave = useCallback((): void => {
@@ -527,6 +589,7 @@ export function useDocument(): UseDocument {
         if (clearedUntitledId !== null) {
           apply({ type: 'setUntitledRecoveryId', id: targetId, untitledRecoveryId: null })
         }
+        recoveryTrackerRef.current.forget(targetId)
         void window.hypora
           .deleteRecovery({ kind: 'file', filePath })
           .catch((error: unknown) => console.error('[Hypora] 清理恢复副本失败', error))
@@ -652,7 +715,8 @@ export function useDocument(): UseDocument {
     if (active === null) return
     if (!active.dirty) apply({ type: 'edit' })
     scheduleAutosave()
-  }, [apply, scheduleAutosave])
+    scheduleRecoverySnapshot()
+  }, [apply, scheduleAutosave, scheduleRecoverySnapshot])
 
   // 防抖后的变更通知：保存成功后迟到的通知不应把刚保存的文档重新标记为未保存。
   const onEditorChange = useCallback((): void => {
@@ -663,7 +727,8 @@ export function useDocument(): UseDocument {
     if (markdown === active.savedMarkdown) return
     if (!active.dirty) apply({ type: 'edit' })
     scheduleAutosave()
-  }, [apply, scheduleAutosave])
+    scheduleRecoverySnapshot()
+  }, [apply, scheduleAutosave, scheduleRecoverySnapshot])
 
   const onSourceChange = useCallback(
     (markdown: string): void => {
@@ -674,8 +739,9 @@ export function useDocument(): UseDocument {
       if (markdown === active.savedMarkdown) return
       if (!active.dirty) apply({ type: 'edit' })
       scheduleAutosave()
+      scheduleRecoverySnapshot()
     },
-    [apply, scheduleAutosave],
+    [apply, scheduleAutosave, scheduleRecoverySnapshot],
   )
 
   const toggleSourceMode = useCallback((): void => {
@@ -1257,6 +1323,7 @@ export function useDocument(): UseDocument {
   const applyDiskVersion = useCallback(
     (tabId: string, change: Extract<ExternalChange, { kind: 'content' }>): void => {
       clearAutosaveTimer()
+      recoveryTrackerRef.current.forget(tabId)
       void window.hypora
         .deleteRecovery({ kind: 'file', filePath: change.filePath })
         .catch((error: unknown) => console.error('[Hypora] 清理恢复副本失败', error))
@@ -1299,11 +1366,12 @@ export function useDocument(): UseDocument {
   }, [apply])
 
   const discardRecovery = useCallback(async (entry: RecoveryEntry): Promise<void> => {
+    forgetRecoveryForEntry(entry)
     await window.hypora.discardRecovery(entry.id).catch((error: unknown) => {
       console.error('[Hypora] 丢弃恢复副本失败', error)
     })
     setRecoveries((list) => list.filter((item) => item.id !== entry.id))
-  }, [])
+  }, [forgetRecoveryForEntry])
 
   const restoreRecovery = useCallback(
     async (entry: RecoveryEntry): Promise<void> => {
@@ -1338,6 +1406,7 @@ export function useDocument(): UseDocument {
         }
         const tab = tabOf(existing.id)
         if (tab === null || activeTabOf(stateRef.current)?.id !== tab.id) return
+        recoveryTrackerRef.current.forget(tab.id)
         const key = nextEditorKeyRef.current
         nextEditorKeyRef.current += 1
         apply({
@@ -1658,6 +1727,7 @@ export function useDocument(): UseDocument {
     return () => {
       if (noticeTimerRef.current !== null) clearTimeout(noticeTimerRef.current)
       if (autosaveTimerRef.current !== null) clearTimeout(autosaveTimerRef.current)
+      if (recoveryTimerRef.current !== null) clearTimeout(recoveryTimerRef.current)
       if (sessionTimerRef.current !== null) clearTimeout(sessionTimerRef.current)
     }
   }, [])
