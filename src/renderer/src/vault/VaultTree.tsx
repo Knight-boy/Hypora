@@ -8,7 +8,7 @@ import type { VaultEntry } from '../../../shared/ipc'
 import { ancestorDirsOf, foldDirKey } from '../../../shared/vaultExpansion'
 import { normalizeNoteName, validateEntryName } from '../../../shared/vaultOperations'
 import { useMenuPosition } from '../menu/useMenuPosition'
-import { flattenVisibleEntries, navigateVault } from './vaultNavigation'
+import { flattenVisibleEntries, filterVaultTree, navigateVault } from './vaultNavigation'
 import './vault.css'
 
 export type VaultTreeProps = {
@@ -60,6 +60,7 @@ type VaultNodeProps = {
   onMoveEntry: (entryPath: string, targetDir: string, isDirectory: boolean) => void
   focusedPath: string | null
   onFocusEntry: (entryPath: string) => void
+  forceExpanded: boolean
   edit: EditController
 }
 
@@ -138,6 +139,7 @@ function VaultNode({
   onMoveEntry,
   focusedPath,
   onFocusEntry,
+  forceExpanded,
   edit,
 }: VaultNodeProps): React.JSX.Element {
   const indent = 12 + depth * 16
@@ -160,7 +162,7 @@ function VaultNode({
   }
   if (entry.type === 'dir') {
     const dirKey = relativeDirOf(entry.path, folderPath)
-    const isExpanded = expanded.has(foldKey(dirKey))
+    const isExpanded = forceExpanded || expanded.has(foldKey(dirKey))
     const renaming = editing?.mode === 'rename' && editing.targetPath === entry.path
     const creating = editing?.mode === 'create' && editing.dirPath === entry.path
     const showChildren = isExpanded && (creating || (entry.children !== undefined && entry.children.length > 0))
@@ -229,6 +231,7 @@ function VaultNode({
                 onMoveEntry={onMoveEntry}
                 focusedPath={focusedPath}
                 onFocusEntry={onFocusEntry}
+                forceExpanded={forceExpanded}
                 edit={edit}
               />
             ))}
@@ -313,13 +316,16 @@ export function VaultTree({
   const [editError, setEditError] = useState<string | null>(null)
   const [rootDragOver, setRootDragOver] = useState(false)
   const [focusedPath, setFocusedPath] = useState<string | null>(null)
+  const [filter, setFilter] = useState('')
   const treeRef = useRef<HTMLUListElement>(null)
   // 同一个当前文件只自动展开一次：文件树刷新（如外部变化）不能把用户手动折叠的目录重新展开。
   const autoExpandedKeyRef = useRef<string | null>(null)
 
+  const filtering = filter.trim().length > 0
+  const visibleTree = filtering ? filterVaultTree(tree, filter) : tree
   const isExpandedForRender = (dirPath: string): boolean =>
-    expanded.has(foldKey(relativeDirOf(dirPath, folderPath)))
-  const flatEntries = flattenVisibleEntries(tree, isExpandedForRender)
+    filtering || expanded.has(foldKey(relativeDirOf(dirPath, folderPath)))
+  const flatEntries = flattenVisibleEntries(visibleTree, isExpandedForRender)
   const effectiveFocusedPath = flatEntries.some((entry) => entry.path === focusedPath)
     ? focusedPath
     : (flatEntries[0]?.path ?? null)
@@ -508,6 +514,26 @@ export function VaultTree({
 
   return (
     <>
+      <div className="vault-filter">
+        <input
+          className="vault-filter-input"
+          aria-label="筛选文件"
+          placeholder="筛选文件…"
+          value={filter}
+          onChange={(event) => setFilter(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return
+            if (event.key === 'Escape') {
+              event.preventDefault()
+              setFilter('')
+            } else if (event.key === 'Enter') {
+              event.preventDefault()
+              const first = flatEntries[0]
+              if (first !== undefined) focusEntry(first.path)
+            }
+          }}
+        />
+      </div>
       <ul
         ref={treeRef}
         role="tree"
@@ -559,7 +585,7 @@ export function VaultTree({
             </span>
           </li>
         )}
-        {tree.map((entry) => (
+        {visibleTree.map((entry) => (
           <VaultNode
             key={entry.path}
             entry={entry}
@@ -574,6 +600,7 @@ export function VaultTree({
             onMoveEntry={onMoveEntry}
             focusedPath={effectiveFocusedPath}
             onFocusEntry={setFocusedPath}
+            forceExpanded={filtering}
             edit={edit}
           />
         ))}

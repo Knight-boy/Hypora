@@ -17,6 +17,27 @@
   list-style: none;
 }
 
+.vault-filter {
+  padding: 0 8px 6px;
+}
+
+.vault-filter-input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--hypora-border);
+  border-radius: 4px;
+  outline: none;
+  background: var(--hypora-bg);
+  color: var(--hypora-fg);
+  font: inherit;
+  font-size: 12px;
+}
+
+.vault-filter-input:focus {
+  border-color: var(--hypora-accent);
+}
+
 .vault-item {
   display: flex;
   align-items: center;

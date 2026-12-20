@@ -36,3 +36,36 @@ test('方向键在文件树中移动焦点并展开/折叠目录', async () => {
   await expect(dirNode).toHaveAttribute('aria-expanded', 'false')
   await app.close()
 })
+
+test('筛选文件只显示匹配项与祖先目录，Esc 恢复', async () => {
+  const dir = await copyFixtureDir('vault')
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await openVault(app, page, dir)
+
+  const dirNode = page.locator('.vault-dir', { hasText: '子目录' })
+  await expect(dirNode).toHaveAttribute('aria-expanded', 'false')
+  const filter = page.locator('.vault-filter-input')
+  await filter.fill('笔记二')
+  await expect(page.locator('.vault-file', { hasText: '笔记二.md' })).toBeVisible()
+  await expect(page.locator('.vault-file', { hasText: '笔记一.md' })).toHaveCount(0)
+  await expect(dirNode).toBeVisible()
+
+  await filter.press('Escape')
+  await expect(filter).toHaveValue('')
+  await expect(page.locator('.vault-file', { hasText: '笔记一.md' })).toBeVisible()
+  // 过滤期间的强制展开不会写回用户的展开状态。
+  await expect(dirNode).toHaveAttribute('aria-expanded', 'false')
+  await app.close()
+})
+
+test('筛选无匹配时显示空树', async () => {
+  const dir = await copyFixtureDir('vault')
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await openVault(app, page, dir)
+
+  await page.locator('.vault-filter-input').fill('不存在的内容')
+  await expect(page.locator('.vault-item')).toHaveCount(0)
+  await app.close()
+})
