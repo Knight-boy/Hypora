@@ -198,3 +198,33 @@ test('恢复索引损坏后仍能从元数据重建并恢复', async () => {
   await expect(page2.locator('#app .ProseMirror')).toContainText('索引损坏后仍可恢复')
   await app2.close()
 })
+
+test('另存为后旧路径的恢复副本被清理，不再提示', async () => {
+  const userData = tmpDir()
+  const file = await copyFixture('basic.md')
+  const app = await launchAppWithUserData(userData, file)
+  const page = await app.firstWindow()
+  await expect(page.locator('#app .ProseMirror table')).toBeVisible()
+  await page.evaluate(() => window.hypora.updateSettings({ autoSave: false }))
+  await page.reload()
+  await expect(page.locator('#app .ProseMirror table')).toBeVisible()
+  await page.locator('#app .ProseMirror').click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.insertText('另存为前的内容')
+  await expect
+    .poll(() => page.evaluate(() => window.hypora.listRecoveries().then((list) => list.length)), { timeout: 15000 })
+    .toBe(1)
+  await fs.unlink(file)
+  await expect(page.getByText('文件已被删除')).toBeVisible()
+  const target = join(tmpDir(), '另存的恢复.md')
+  await app.evaluate(({ dialog }, t) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: t })
+  }, target)
+  await page.getByRole('button', { name: '另存为' }).click()
+  await expect(page).toHaveTitle('另存的恢复 - Hypora')
+  expect(await fs.readFile(target, 'utf8')).toContain('另存为前的内容')
+  await expect
+    .poll(() => page.evaluate(() => window.hypora.listRecoveries().then((list) => list.length)))
+    .toBe(0)
+  await app.close()
+})

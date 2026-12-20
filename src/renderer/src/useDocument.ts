@@ -654,6 +654,10 @@ export function useDocument(): UseDocument {
           void window.hypora.unwatchDocument(latest.filePath).catch((error: unknown) => {
             console.error('[Hypora] 停止文件监听失败', error)
           })
+          // 另存为后旧路径不再对应任何标签，清掉它的恢复副本，避免下次启动提示恢复并写回旧文件。
+          void window.hypora
+            .deleteRecovery({ kind: 'file', filePath: latest.filePath })
+            .catch((error: unknown) => console.error('[Hypora] 清理旧路径恢复副本失败', error))
         }
         setNotice(null)
         recordRecentDocument(filePath)
@@ -674,8 +678,12 @@ export function useDocument(): UseDocument {
         setRecoveries((list) =>
           list.filter(
             (item) =>
-              !(item.kind === 'file' && item.filePath !== null && samePath(item.filePath, filePath)) &&
-              item.id !== clearedUntitledId,
+              !(
+                item.kind === 'file' &&
+                item.filePath !== null &&
+                (samePath(item.filePath, filePath) ||
+                  (latest.filePath !== null && samePath(item.filePath, latest.filePath)))
+              ) && item.id !== clearedUntitledId,
           ),
         )
         const activeAfter = activeTabOf(stateRef.current)
