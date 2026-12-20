@@ -312,6 +312,17 @@ test('move 重排标签，固定标签始终在前', () => {
   expect(tabsReducer(pinned, { type: 'setPinned', id: 'b', pinned: true })).toBe(pinned)
 })
 
+test('取消固定后回到未固定组的最前', () => {
+  let state = opened(makeTab({ id: 'a' }), makeTab({ id: 'b' }), makeTab({ id: 'c' }))
+  state = tabsReducer(state, { type: 'setPinned', id: 'b', pinned: true })
+  state = tabsReducer(state, { type: 'setPinned', id: 'c', pinned: true })
+  if (state.kind !== 'tabs') throw new Error('expected tabs')
+  expect(state.tabs.map((t) => t.id)).toEqual(['b', 'c', 'a'])
+  const unpinned = tabsReducer(state, { type: 'setPinned', id: 'b', pinned: false })
+  if (unpinned.kind !== 'tabs') throw new Error('expected tabs')
+  expect(unpinned.tabs.map((t) => t.id)).toEqual(['c', 'b', 'a'])
+})
+
 test('sessionFromState 记录固定标签的文件路径', () => {
   const state = opened(
     makeTab({ id: 'a', filePath: 'D:\\a.md', pinned: true }),

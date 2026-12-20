@@ -7,6 +7,8 @@ import './tabs.css'
 const TAB_NEW_WIDTH = 32
 const TAB_OVERFLOW_WIDTH = 52
 const OVERFLOW_MENU_WIDTH = 220
+// 专用 MIME：拖到正文时 ProseMirror 不会把标签 id 当作文本插入。
+const TAB_DRAG_TYPE = 'application/x-hypora-tab'
 
 export type TabBarProps = {
   tabs: Tab[]
@@ -216,7 +218,7 @@ export function TabBar({
               draggable
               onDragStart={(event) => {
                 setDragId(tab.id)
-                event.dataTransfer.setData('text/plain', tab.id)
+                event.dataTransfer.setData(TAB_DRAG_TYPE, tab.id)
                 event.dataTransfer.effectAllowed = 'move'
               }}
               onDragOver={(event) => {
