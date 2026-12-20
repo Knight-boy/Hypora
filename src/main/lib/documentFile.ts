@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { open, readFile, rename, unlink } from 'node:fs/promises'
+import { open, readFile, unlink } from 'node:fs/promises'
 import type {
   LineEnding,
   ReadDocumentResult,
@@ -7,6 +7,7 @@ import type {
   WriteDocumentResult,
 } from '../../shared/ipc'
 import { decodeDocument, detectLineEnding, encodeDocument } from './encoding'
+import { renameWithRetry } from './renameWithRetry'
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
@@ -77,7 +78,7 @@ export async function writeDocumentFile(
     } finally {
       await handle.close()
     }
-    await rename(tempPath, filePath)
+    await renameWithRetry(tempPath, filePath)
     return { ok: true, content }
   } catch (err) {
     try {

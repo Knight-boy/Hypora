@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, open, rename, unlink } from 'node:fs/promises'
+import { mkdir, open, unlink } from 'node:fs/promises'
 import { dirname } from 'node:path'
+import { renameWithRetry } from './renameWithRetry'
 
 export async function writeFileAtomic(filePath: string, content: string): Promise<void> {
   await mkdir(dirname(filePath), { recursive: true })
@@ -13,7 +14,7 @@ export async function writeFileAtomic(filePath: string, content: string): Promis
     await handle.sync()
     await handle.close()
     handle = null
-    await rename(tempPath, filePath)
+    await renameWithRetry(tempPath, filePath)
   } catch (error) {
     if (handle !== null) await handle.close().catch(() => undefined)
     await unlink(tempPath).catch(() => undefined)
