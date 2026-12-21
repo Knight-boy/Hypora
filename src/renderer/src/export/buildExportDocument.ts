@@ -1,6 +1,8 @@
 import { imageDisplayFor } from '../editor/imageDisplay'
 import { renderMermaid } from '../editor/mermaidLoader'
 import { splitFrontMatter } from '../frontMatter'
+import type { DocxModel } from '../../../shared/docx'
+import { htmlToDocxModel } from './docxModel'
 import { renderExportBody, type ExportAssets } from './markdownToHtml'
 import { buildStandaloneHtml } from './standaloneHtml'
 
@@ -20,7 +22,7 @@ function blobToDataUrl(blob: Blob): Promise<string> {
   })
 }
 
-export async function buildExportDocument(options: BuildExportOptions): Promise<string> {
+async function buildExportBody(options: BuildExportOptions): Promise<string> {
   const body = splitFrontMatter(options.markdown).body
   const assets: ExportAssets = {
     resolveImage: async (src) => {
@@ -36,6 +38,14 @@ export async function buildExportDocument(options: BuildExportOptions): Promise<
     },
     renderMermaid: (source, id) => renderMermaid(source, id),
   }
-  const bodyHtml = await renderExportBody(body, assets)
+  return renderExportBody(body, assets)
+}
+
+export async function buildExportDocument(options: BuildExportOptions): Promise<string> {
+  const bodyHtml = await buildExportBody(options)
   return buildStandaloneHtml({ title: options.title, bodyHtml })
+}
+
+export async function buildDocxModel(options: BuildExportOptions): Promise<DocxModel> {
+  return htmlToDocxModel(await buildExportBody(options))
 }

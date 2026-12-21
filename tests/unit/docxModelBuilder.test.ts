@@ -1,0 +1,199 @@
+// @vitest-environment jsdom
+import { expect, test } from 'vitest'
+import { htmlToDocxModel } from '../../src/renderer/src/export/docxModel'
+import { buildDocxModel } from '../../src/renderer/src/export/buildExportDocument'
+import { renderExportBody, type ExportAssets } from '../../src/renderer/src/export/markdownToHtml'
+import type { DocxBlock, DocxInline } from '../../src/shared/docx'
+
+const TINY_PNG =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+const SVG_DATA_URL = `data:image/svg+xml;base64,${btoa('<svg xmlns="http://www.w3.org/2000/svg"></svg>')}`
+
+const stubAssets: ExportAssets = {
+  resolveImage: async (src) => (src === 'assets/a.png' ? TINY_PNG : null),
+  renderMermaid: async () => ({ ok: true, svg: '<svg id="m"></svg>' }),
+}
+
+const svgAssets: ExportAssets = {
+  resolveImage: async (src) => {
+    if (src === 'assets/a.png') return TINY_PNG
+    if (src === 'assets/v.svg') return SVG_DATA_URL
+    return null
+  },
+  renderMermaid: async () => ({ ok: true, svg: '<svg id="m"></svg>' }),
+}
+
+function textOf(inlines: DocxInline[]): string {
+  return inlines.map((inline) => (inline.type === 'text' ? inline.text : '')).join('')
+}
+
+test('标题、段落格式、引用、列表/任务项、表格与对齐', async () => {
+  const html = await renderExportBody(
+    '# 标题\n\n正文**粗**~~删~~`c`[链](https://example.com)==亮==<u>下</u>H<sub>2</sub>O\n\n> 引用\n\n- 项\n- [x] 完成\n\n| 名称 | 数量 |\n| --- | ---: |\n| 苹果 | 3 |\n\n---\n',
+    stubAssets,
+  )
+  const model = htmlToDocxModel(html)
+  expect(model.blocks.map((block) => block.type)).toEqual([
+    'heading',
+    'paragraph',
+    'paragraph',
+    'list',
+    'table',
+    'hr',
+  ])
+  const heading = model.blocks[0] as Extract<DocxBlock, { type: 'heading' }>
+  expect(heading.level).toBe(1)
+  expect(textOf(heading.inlines)).toBe('标题')
+  const p = model.blocks[1] as Extract<DocxBlock, { type: 'paragraph' }>
+  expect(p.inlines.find((i) => i.type === 'text' && i.text.includes('粗'))).toMatchObject({
+    bold: true,
+  })
+  expect(p.inlines.find((i) => i.type === 'text' && i.text.includes('删'))).toMatchObject({
+    strike: true,
+  })
+  expect(p.inlines.find((i) => i.type === 'text' && i.text.includes('c'))).toMatchObject({
+    code: true,
+  })
+  expect(p.inlines.find((i) => i.type === 'text' && i.text.includes('链'))).toMatchObject({
+    link: 'https://example.com',
+  })
+  expect(p.inlines.find((i) => i.type === 'text' && i.text.includes('亮'))).toMatchObject({
+    highlight: true,
+  })
+  expect(p.inlines.find((i) => i.type === 'text' && i.text.includes('下'))).toMatchObject({
+    underline: true,
+  })
+  expect(textOf(p.inlines)).toBe('正文粗删c链亮下H2O')
+  expect(p.inlines.some((i) => i.type === 'text' && i.sub === true && i.text.includes('2'))).toBe(
+    true,
+  )
+  const quote = model.blocks[2] as Extract<DocxBlock, { type: 'paragraph' }>
+  expect(quote.style).toBe('quote')
+  expect(textOf(quote.inlines)).toBe('引用')
+  const list = model.blocks[3] as Extract<DocxBlock, { type: 'list' }>
+  expect(list.ordered).toBe(false)
+  expect(list.items[0].checked).toBeUndefined()
+  expect(textOf(list.items[0].inlines)).toBe('项')
+  expect(list.items.some((item) => item.checked === true && textOf(item.inlines) === '完成')).toBe(
+    true,
+  )
+  const table = model.blocks[4] as Extract<DocxBlock, { type: 'table' }>
+  expect(table.rows[0].header).toBe(true)
+  expect(table.align?.[1]).toBe('right')
+  expect(table.rows[1].cells[0].map((i) => (i.type === 'text' ? i.text : ''))).toEqual(['苹果'])
+  expect(table.rows[1].cells[1].some((i) => i.type === 'text' && i.text === '3')).toBe(true)
+})
+
+test('公式、Mermaid、图片与 SVG 映射为块级/行内快照或图片', async () => {
+  const html = await renderExportBody(
+    '行内 $a^2$ 文\n\n$$\nE\n$$\n\n```mermaid\ngraph TD\n A-->B\n```\n\n![点](assets/a.png)\n\n![矢量](assets/v.svg)\n',
+    svgAssets,
+  )
+  const model = htmlToDocxModel(html)
+  expect(model.blocks.map((block) => block.type)).toEqual([
+    'paragraph',
+    'snapshot',
+    'snapshot',
+    'image',
+    'snapshot',
+  ])
+  const paragraph = model.blocks[0] as Extract<DocxBlock, { type: 'paragraph' }>
+  const inlineSnap = paragraph.inlines.find((i) => i.type === 'snapshot')
+  expect(inlineSnap).toMatchObject({ type: 'snapshot', kind: 'math', alt: '公式' })
+  expect((inlineSnap as { html: string }).html).toContain('id="docx-snapshot"')
+  expect((inlineSnap as { html: string }).html).toContain('<style>')
+  expect((inlineSnap as { html: string }).html.startsWith('<!doctype html>')).toBe(true)
+  expect(textOf(paragraph.inlines)).toContain('行内 ')
+  expect(textOf(paragraph.inlines)).toContain(' 文')
+  const mathBlock = model.blocks[1] as Extract<DocxBlock, { type: 'snapshot' }>
+  expect(mathBlock).toMatchObject({ kind: 'mathBlock', alt: '公式' })
+  expect(mathBlock.html).toContain('id="docx-snapshot"')
+  const mermaid = model.blocks[2] as Extract<DocxBlock, { type: 'snapshot' }>
+  expect(mermaid).toMatchObject({ kind: 'mermaid', alt: 'Mermaid 图表' })
+  const image = model.blocks[3] as Extract<DocxBlock, { type: 'image' }>
+  expect(image.dataUrl).toBe(TINY_PNG)
+  const raster = model.blocks[4] as Extract<DocxBlock, { type: 'snapshot' }>
+  expect(raster).toMatchObject({ kind: 'raster', alt: '矢量' })
+  expect(raster.html).toContain('image/svg+xml')
+})
+
+test('表格单元格、标题、列表项中的行内公式与图片保留在原文字流中', async () => {
+  const html = await renderExportBody(
+    '# 标题 $x$\n\n- 项 ![点](assets/a.png)\n\n| 公式 |\n| --- |\n| $y$ |\n',
+    svgAssets,
+  )
+  const model = htmlToDocxModel(html)
+  const heading = model.blocks[0] as Extract<DocxBlock, { type: 'heading' }>
+  expect(heading.inlines[heading.inlines.length - 1]).toMatchObject({
+    type: 'snapshot',
+    kind: 'math',
+  })
+  expect(textOf(heading.inlines)).toBe('标题 ')
+  const list = model.blocks[1] as Extract<DocxBlock, { type: 'list' }>
+  expect(textOf(list.items[0].inlines)).toBe('项 ')
+  expect(list.items[0].inlines.some((i) => i.type === 'image')).toBe(true)
+  const table = model.blocks[2] as Extract<DocxBlock, { type: 'table' }>
+  const cell = table.rows[1].cells[0]
+  expect(textOf(cell)).toBe('')
+  expect(cell.some((i) => i.type === 'snapshot' && i.kind === 'math')).toBe(true)
+})
+
+test('脚注成段且跳过回链，占位图片保留文字', async () => {
+  const html = await renderExportBody(
+    '正文[^a]。\n\n[^a]: 脚注甲\n\n![缺](assets/missing.png)\n',
+    stubAssets,
+  )
+  const model = htmlToDocxModel(html)
+  const footnote = model.blocks.find(
+    (block) => block.type === 'paragraph' && block.style === 'footnote',
+  ) as Extract<DocxBlock, { type: 'paragraph' }> | undefined
+  expect(footnote).toBeDefined()
+  expect(textOf(footnote!.inlines)).toContain('脚注甲')
+  expect(textOf(footnote!.inlines)).toContain('[1] ')
+  expect(textOf(footnote!.inlines)).not.toContain('↩')
+  const placeholder = model.blocks.find(
+    (block) => block.type === 'paragraph' && textOf(block.inlines).includes('missing.png'),
+  )
+  expect(placeholder).toBeDefined()
+})
+
+test('代码块颜色区间、details 摘要加粗与有序列表起点', async () => {
+  const html = await renderExportBody(
+    '```js\nconst x = 1\n```\n\n<details>\n<summary>点击展开</summary>\n\n折叠内容\n\n</details>\n\n3. 甲\n4. 乙\n',
+    stubAssets,
+  )
+  const model = htmlToDocxModel(html)
+  const code = model.blocks[0] as Extract<DocxBlock, { type: 'code' }>
+  expect(code.text).toContain('const x = 1')
+  const keyword = code.colors?.find((entry) => code.text.slice(entry.start, entry.end) === 'const')
+  expect(keyword?.color.toLowerCase()).toBe('#cf222e')
+  const number = code.colors?.find((entry) => code.text.slice(entry.start, entry.end) === '1')
+  expect(number?.color.toLowerCase()).toBe('#8250df')
+  const summary = model.blocks.find(
+    (block) => block.type === 'paragraph' && textOf(block.inlines) === '点击展开',
+  ) as Extract<DocxBlock, { type: 'paragraph' }>
+  expect(summary.inlines.every((i) => i.type === 'text' && i.bold === true)).toBe(true)
+  expect(
+    model.blocks.some(
+      (block) => block.type === 'paragraph' && textOf(block.inlines).includes('折叠内容'),
+    ),
+  ).toBe(true)
+  const ordered = model.blocks.find((block) => block.type === 'list') as Extract<
+    DocxBlock,
+    { type: 'list' }
+  >
+  expect(ordered.ordered).toBe(true)
+  expect(ordered.start).toBe(3)
+  expect(ordered.items.map((item) => textOf(item.inlines))).toEqual(['甲', '乙'])
+})
+
+test('buildDocxModel 复用 Markdown 到导出正文管线', async () => {
+  const model = await buildDocxModel({
+    markdown: '# 标题\n\n正文**粗**',
+    title: '标题',
+    documentPath: null,
+    pendingAssetsDir: null,
+  })
+  expect(model.blocks.map((block) => block.type)).toEqual(['heading', 'paragraph'])
+  expect(model.blocks[1].type === 'paragraph' && textOf(model.blocks[1].inlines)).toBe('正文粗')
+})
