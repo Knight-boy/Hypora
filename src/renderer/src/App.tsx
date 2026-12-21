@@ -629,8 +629,8 @@ function App(): React.JSX.Element {
       {doc.versionDialog !== null && (
         <VersionDialog
           filePath={doc.versionDialog.filePath}
-          onRestore={(content) => {
-            void doc.restoreVersion(content)
+          onRestore={(version) => {
+            void doc.restoreVersion(version)
           }}
           onClose={doc.closeVersionDialog}
         />

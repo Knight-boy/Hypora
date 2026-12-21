@@ -3,9 +3,11 @@ import type { RefObject } from 'react'
 import type {
   ExportFormat,
   ExternalChange,
+  LineEnding,
   MenuAction,
   RecoveryEntry,
   RecoveryWritePayload,
+  TextEncoding,
   VaultListing,
   VaultMutationResult,
 } from '../../shared/ipc'
@@ -83,7 +85,7 @@ export type UseDocument = {
   versionDialog: { tabId: string; filePath: string } | null
   openVersionHistory: (tabId: string) => void
   closeVersionDialog: () => void
-  restoreVersion: (content: string) => Promise<void>
+  restoreVersion: (version: { content: string; encoding: TextEncoding; lineEnding: LineEnding }) => Promise<void>
   externalChange: ExternalChange | null
   openPath: (filePath: string) => void
   openLink: (target: LinkTarget) => void
@@ -1532,31 +1534,38 @@ export function useDocument(): UseDocument {
   }, [])
 
   const restoreVersion = useCallback(
-    async (content: string): Promise<void> => {
+    async (version: {
+      content: string
+      encoding: TextEncoding
+      lineEnding: LineEnding
+    }): Promise<void> => {
       const target = versionDialog
       if (target === null) return
       if (activeTabOf(stateRef.current)?.id !== target.tabId) await switchToTab(target.tabId)
       const tab = tabOf(target.tabId)
       if (tab === null || activeTabOf(stateRef.current)?.id !== tab.id) return
+      if (tab.dirty && !window.confirm('当前修改尚未保存，恢复历史版本会覆盖它，继续吗？')) return
+      // 恢复不应立刻被自动保存写盘。
+      clearAutosaveTimer()
       const key = nextEditorKeyRef.current
       nextEditorKeyRef.current += 1
       recoveryTrackerRef.current.forget(tab.id)
       apply({
         type: 'replaceContent',
         id: tab.id,
-        markdown: content,
-        encoding: tab.encoding,
-        lineEnding: tab.lineEnding,
+        markdown: version.content,
+        encoding: version.encoding,
+        lineEnding: version.lineEnding,
         dirty: true,
         editorKey: key,
         savedMarkdown: tab.savedMarkdown,
         diskBaseline: tab.diskBaseline,
       })
-      mountTab(content, key, null, true)
+      mountTab(version.content, key, null, true)
       setVersionDialog(null)
-      showNotice('已载入历史版本，保存后才会写入磁盘')
+      showNotice('已载入历史版本，尚未写入磁盘')
     },
-    [apply, mountTab, showNotice, switchToTab, tabOf, versionDialog],
+    [apply, clearAutosaveTimer, mountTab, showNotice, switchToTab, tabOf, versionDialog],
   )
 
   const closeDocument = useCallback((): void => {

@@ -405,18 +405,20 @@ export function TabBar({
               在文件夹中显示
             </button>
           )}
-          <button
-            type="button"
-            role="menuitem"
-            className="tab-menu-item"
-            onClick={() => {
-              const tabId = menu.tabId
-              setMenu(null)
-              onVersionHistory(tabId)
-            }}
-          >
-            历史版本…
-          </button>
+          {menu.filePath !== null && (
+            <button
+              type="button"
+              role="menuitem"
+              className="tab-menu-item"
+              onClick={() => {
+                const tabId = menu.tabId
+                setMenu(null)
+                onVersionHistory(tabId)
+              }}
+            >
+              历史版本…
+            </button>
+          )}
           <button
             type="button"
             role="menuitem"

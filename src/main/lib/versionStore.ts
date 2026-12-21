@@ -22,6 +22,12 @@ export function parseVersionTimestamp(name: string): number | null {
   return match === null ? null : Number(match[1])
 }
 
+// 每个版本旁放一份元数据（编码、换行符）：`<id>.json`。
+export function versionMetaName(name: string): string | null {
+  if (!VERSION_FILE.test(name)) return null
+  return `${name.slice(0, -'.md'.length)}.json`
+}
+
 // 按时间倒序保留最新 keep 份，返回应删除的文件名。
 export function selectExpiredVersions(names: string[], keep: number): string[] {
   const versions = names

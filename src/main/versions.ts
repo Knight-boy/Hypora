@@ -5,16 +5,20 @@ import { join } from 'node:path'
 import {
   IPC,
   type DocumentSnapshot,
+  type LineEnding,
+  type TextEncoding,
   type VersionEntry,
   type VersionListResult,
   type VersionReadResult,
   type VersionRevealResult,
 } from '../shared/ipc'
 import { writeFileAtomic } from './lib/atomicWrite'
-import { parseVersionTimestamp, selectExpiredVersions, versionDirName } from './lib/versionStore'
+import { parseVersionTimestamp, selectExpiredVersions, versionDirName, versionMetaName } from './lib/versionStore'
 
 const MAX_VERSIONS_PER_FILE = 20
 const VERSION_ID = /^\d{13}-[A-Za-z0-9]+\.md$/
+
+type VersionMeta = { encoding: TextEncoding; lineEnding: LineEnding }
 
 function versionsRoot(): string {
   return join(app.getPath('userData'), 'versions')
@@ -22,6 +26,20 @@ function versionsRoot(): string {
 
 function versionDir(filePath: string): string {
   return join(versionsRoot(), versionDirName(filePath))
+}
+
+async function readVersionMeta(dir: string, id: string): Promise<VersionMeta> {
+  const metaName = versionMetaName(id)
+  if (metaName === null) return { encoding: 'utf8', lineEnding: 'lf' }
+  try {
+    const parsed = JSON.parse(await readFile(join(dir, metaName), 'utf8')) as Record<string, unknown>
+    return {
+      encoding: parsed.encoding === 'utf8-bom' ? 'utf8-bom' : 'utf8',
+      lineEnding: parsed.lineEnding === 'crlf' ? 'crlf' : 'lf',
+    }
+  } catch {
+    return { encoding: 'utf8', lineEnding: 'lf' }
+  }
 }
 
 async function writeMetaIfMissing(dir: string, filePath: string): Promise<void> {
@@ -47,16 +65,34 @@ export async function backupVersion(filePath: string, previous: DocumentSnapshot
     .sort((a, b) => (parseVersionTimestamp(b) ?? 0) - (parseVersionTimestamp(a) ?? 0))[0]
   if (latest !== undefined) {
     try {
-      if ((await readFile(join(dir, latest), 'utf8')) === previous.content) return
+      const latestMeta = await readVersionMeta(dir, latest)
+      const latestContent = await readFile(join(dir, latest), 'utf8')
+      if (
+        latestContent === previous.content &&
+        latestMeta.encoding === previous.encoding &&
+        latestMeta.lineEnding === previous.lineEnding
+      ) {
+        return
+      }
     } catch {
       // 读不到最近一份时继续写入新版本
     }
   }
 
-  await writeFileAtomic(join(dir, `${Date.now()}-${randomUUID().slice(0, 8)}.md`), previous.content)
+  const id = `${Date.now()}-${randomUUID().slice(0, 8)}.md`
+  await writeFileAtomic(join(dir, id), previous.content)
+  const metaName = versionMetaName(id)
+  if (metaName !== null) {
+    await writeFileAtomic(
+      join(dir, metaName),
+      JSON.stringify({ encoding: previous.encoding, lineEnding: previous.lineEnding }, null, 2),
+    )
+  }
   const after = await readdir(dir)
   for (const expired of selectExpiredVersions(after, MAX_VERSIONS_PER_FILE)) {
     await unlink(join(dir, expired)).catch(() => undefined)
+    const expiredMeta = versionMetaName(expired)
+    if (expiredMeta !== null) await unlink(join(dir, expiredMeta)).catch(() => undefined)
   }
 }
 
@@ -93,8 +129,10 @@ export function readVersion(filePath: unknown, id: unknown): Promise<VersionRead
   }
   return (async (): Promise<VersionReadResult> => {
     try {
-      const content = await readFile(join(versionDir(filePath), id), 'utf8')
-      return { ok: true, content, savedAt: parseVersionTimestamp(id) ?? 0 }
+      const dir = versionDir(filePath)
+      const content = await readFile(join(dir, id), 'utf8')
+      const meta = await readVersionMeta(dir, id)
+      return { ok: true, content, savedAt: parseVersionTimestamp(id) ?? 0, ...meta }
     } catch {
       return { ok: false, message: '版本文件不存在' }
     }

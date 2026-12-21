@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
-import type { VersionEntry } from '../../../shared/ipc'
+import type { LineEnding, TextEncoding, VersionEntry } from '../../../shared/ipc'
 import './versions.css'
 
 export type VersionDialogProps = {
   filePath: string
-  onRestore: (content: string) => void
+  onRestore: (version: { content: string; encoding: TextEncoding; lineEnding: LineEnding }) => void
   onClose: () => void
 }
 
@@ -20,7 +20,12 @@ function formatSize(bytes: number): string {
 export function VersionDialog({ filePath, onRestore, onClose }: VersionDialogProps): React.JSX.Element {
   const [entries, setEntries] = useState<VersionEntry[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [preview, setPreview] = useState<string | null>(null)
+  const [preview, setPreview] = useState<{
+    id: string
+    content: string
+    encoding: TextEncoding
+    lineEnding: LineEnding
+  } | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -64,7 +69,12 @@ export function VersionDialog({ filePath, onRestore, onClose }: VersionDialogPro
           return
         }
         setError(null)
-        setPreview(result.content)
+        setPreview({
+          id: selectedId,
+          content: result.content,
+          encoding: result.encoding,
+          lineEnding: result.lineEnding,
+        })
       })
       .catch((caught: unknown) => {
         if (disposed) return
@@ -120,16 +130,18 @@ export function VersionDialog({ filePath, onRestore, onClose }: VersionDialogPro
               </li>
             ))}
           </ul>
-          <pre className="version-preview">{preview ?? ''}</pre>
+          <pre className="version-preview">{preview?.content ?? ''}</pre>
         </div>
         {error !== null && <div className="version-error">{error}</div>}
         <div className="version-actions">
           <button
             type="button"
             className="version-action"
-            disabled={preview === null}
+            disabled={preview === null || preview.id !== selectedId}
             onClick={() => {
-              if (preview !== null) onRestore(preview)
+              if (preview !== null && preview.id === selectedId) {
+                onRestore({ content: preview.content, encoding: preview.encoding, lineEnding: preview.lineEnding })
+              }
             }}
           >
             恢复

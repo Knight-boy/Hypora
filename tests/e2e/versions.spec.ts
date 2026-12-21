@@ -51,6 +51,54 @@ test('保存两次后可从历史版本恢复上一版内容', async () => {
   await app.close()
 })
 
+test('恢复历史版本前会确认，拒绝则保留未保存修改', async () => {
+  const file = await copyFixture('basic.md')
+  const app = await launchApp(file)
+  const page = await app.firstWindow()
+  await expect(page).toHaveTitle('basic - Hypora')
+  await page.evaluate(() => window.hypora.updateSettings({ autoSave: false }))
+  await page.reload()
+  const editor = page.locator('#app .ProseMirror')
+  await expect(editor).toBeVisible()
+
+  await editor.click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.insertText('第一版')
+  await page.keyboard.press('Control+S')
+  await expect(page).toHaveTitle('basic - Hypora')
+  await editor.click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.insertText('第二版')
+  await page.keyboard.press('Control+S')
+  await expect(page).toHaveTitle('basic - Hypora')
+  await editor.click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.insertText('未保存修改')
+  await expect(page).toHaveTitle('basic * - Hypora')
+
+  await page.locator('.tab', { hasText: 'basic' }).click({ button: 'right' })
+  await page.locator('.tab-menu').getByRole('menuitem', { name: '历史版本' }).click()
+  const dialog = page.getByRole('dialog', { name: '历史版本' })
+  await expect(dialog.locator('.version-preview')).toContainText('第一版')
+
+  await page.evaluate(() => {
+    window.confirm = () => false
+  })
+  await dialog.getByRole('button', { name: '恢复' }).click()
+  await expect(dialog).toBeVisible()
+  await expect(editor).toContainText('未保存修改')
+
+  await page.evaluate(() => {
+    window.confirm = () => true
+  })
+  await dialog.getByRole('button', { name: '恢复' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(editor).toContainText('第一版')
+  await expect(editor).not.toContainText('第二版')
+  await expect(editor).not.toContainText('未保存修改')
+  await app.close()
+})
+
 test('新文件首次保存没有历史版本', async () => {
   const app = await launchApp()
   const page = await app.firstWindow()
