@@ -200,6 +200,44 @@ test('表格内 Enter 后光标位于新行第一格，Ctrl+Enter 后输入落�
   await app.close()
 })
 
+test('表格工具条：插入/删除行列、整列对齐与删除表格', async () => {
+  const app = await launchApp(await copyFixture('table.md'))
+  const page = await app.firstWindow()
+  const table = page.locator('#app .ProseMirror table')
+  await table.locator('td').first().click()
+  const toolbar = page.locator('.hypora-table-toolbar')
+  await expect(toolbar).toBeVisible()
+
+  await toolbar.locator('button[data-action="add-row-after"]').click()
+  await expect(table.locator('tr')).toHaveCount(4)
+  await toolbar.locator('button[data-action="add-column-after"]').click()
+  await expect(table.locator('tr').first().locator('th, td')).toHaveCount(3)
+
+  await toolbar.locator('button[data-action="align-center"]').click()
+  await expect
+    .poll(async () => page.evaluate(() => (window as any).__editor.getMarkdown() as string))
+    .toContain(':-:')
+
+  await toolbar.locator('button[data-action="delete-row"]').click()
+  await expect(table.locator('tr')).toHaveCount(3)
+  await toolbar.locator('button[data-action="delete-table"]').click()
+  await expect(page.locator('#app .ProseMirror table')).toHaveCount(0)
+  await expect(toolbar).toBeHidden()
+  await app.close()
+})
+
+test('光标离开表格时工具条隐藏', async () => {
+  const app = await launchApp(await copyFixture('basic.md'))
+  const page = await app.firstWindow()
+  const toolbar = page.locator('.hypora-table-toolbar')
+  await expect(toolbar).toBeHidden()
+  await page.locator('#app .ProseMirror table td').first().click()
+  await expect(toolbar).toBeVisible()
+  await page.locator('#app .ProseMirror p').first().click()
+  await expect(toolbar).toBeHidden()
+  await app.close()
+})
+
 test('粘贴 Markdown 文本时按格式渲染，不把 ** 等标记转义为普通文本', async () => {
   const app = await launchApp()
   const page = await app.firstWindow()

@@ -61,6 +61,7 @@ import {
   htmlInlineElementSchema,
   remarkRawHtmlPlugin,
 } from './plugins/rawHtml'
+import { tableToolbarPlugin } from './plugins/tableToolbar'
 import '@milkdown/kit/prose/view/style/prosemirror.css'
 import '@milkdown/kit/prose/tables/style/tables.css'
 import '@milkdown/kit/prose/gapcursor/style/gapcursor.css'
@@ -321,6 +322,7 @@ function buildEditor(root: HTMLDivElement, runtime: EditorRuntime, initialBody: 
     .use(createPlaceholderPlugin())
     .use(createFindPlugin((status) => runtime.callbacks.onFindStatusChange?.(status)))
     .use(createTableKeymap())
+    .use(tableToolbarPlugin)
     .use(createImageViewPlugin(mediaContext))
 }
 
