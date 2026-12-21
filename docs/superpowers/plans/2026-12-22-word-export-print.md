@@ -1,6 +1,6 @@
 # Word 导出与打印实施计划
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** 新增内置 `.docx` 导出（零新依赖）与系统打印（`Ctrl+Shift+P`），内容与现有 HTML/PDF 导出一致。
 
@@ -62,7 +62,7 @@
   - 上限常量（不导出）：blocks ≤ 20000、全部内联/行/单元格节点总数 ≤ 200000、文本总字符 ≤ 2,000,000、snapshot ≤ 500 且单个 `html` ≤ 1,000,000 字符、图片 dataUrl ≤ 30,000,000 字符、code colors ≤ 10000、链接 ≤ 2048 字符。
   - `image.dataUrl` 必须以 `data:image/(png|jpeg|gif);base64,` 开头；`snapshot.html` 不得匹配 `/<script\b/i`、`/\son[a-z]+\s*=/i`、`/javascript:/i`；`link` 只允许 `http://`、`https://`、`mailto:`（不区分大小写）；`color` 匹配 `/^#[0-9a-fA-F]{6}$/`；`heading.level` 为 1–6 整数；枚举字段必须合法；`style`/`align`/`colors` 校验通过。
 
-- [ ] **Step 1: 写失败的单测**
+- [x] **Step 1: 写失败的单测**
 
 `tests/unit/docxShared.test.ts`：
 
@@ -129,10 +129,10 @@ test('拒绝超限模型与文本', () => {
 })
 ```
 
-- [ ] **Step 2: 运行确认失败**：`npx vitest run tests/unit/docxShared.test.ts tests/unit/docxValidation.test.ts`（模块不存在 / 导入失败）。
-- [ ] **Step 3: 实现**：`src/shared/docx.ts` 定义类型与 `collectSnapshots`（递归遍历 blocks/inlines/items/rows/cells）；`src/main/lib/docxValidation.ts` 做逐字段类型/枚举/上限校验，返回原对象（类型断言）或 `null`。不引入新文件依赖。
-- [ ] **Step 4: 运行确认通过**：`npx vitest run tests/unit/docxShared.test.ts tests/unit/docxValidation.test.ts`。
-- [ ] **Step 5: 提交** `feat: add docx document model and validation`
+- [x] **Step 2: 运行确认失败**：`npx vitest run tests/unit/docxShared.test.ts tests/unit/docxValidation.test.ts`（模块不存在 / 导入失败）。
+- [x] **Step 3: 实现**：`src/shared/docx.ts` 定义类型与 `collectSnapshots`（递归遍历 blocks/inlines/items/rows/cells）；`src/main/lib/docxValidation.ts` 做逐字段类型/枚举/上限校验，返回原对象（类型断言）或 `null`。不引入新文件依赖。
+- [x] **Step 4: 运行确认通过**：`npx vitest run tests/unit/docxShared.test.ts tests/unit/docxValidation.test.ts`。
+- [x] **Step 5: 提交** `feat: add docx document model and validation`
 
 ---
 
@@ -150,7 +150,7 @@ test('拒绝超限模型与文本', () => {
 - Produces（`tests/helpers/zipReader.ts`，仅测试用）:
   - `readZip(buffer: Buffer): Map<string, Buffer>`：按本地文件头顺序读取，支持 method 0（stored）与 8（deflate），校验 CRC 可省略。
 
-- [ ] **Step 1: 写失败的单测**
+- [x] **Step 1: 写失败的单测**
 
 `tests/unit/zip.test.ts`：
 
@@ -177,10 +177,10 @@ test('createZip 打包多个文件并能被读回', () => {
 
 `tests/helpers/zipReader.ts`：解析本地文件头（签名 `0x04034b50`、flags、method、压缩/未压缩长度、文件名长度、extra 长度），`method === 8` 用 `node:zlib` 的 `inflateRawSync`；直到遇到中央目录签名 `0x02014b50` 停止。
 
-- [ ] **Step 2: 运行确认失败**：`npx vitest run tests/unit/zip.test.ts`。
-- [ ] **Step 3: 实现**：`createZip` 用 `node:zlib` 的 `deflateRawSync` 与自实现 CRC32；写本地文件头（flags `0x0800` UTF-8、version 20）、中央目录、EOCD；固定修改时间（如 2026-01-01 的 DOS 日期）避免测试抖动。
-- [ ] **Step 4: 运行确认通过**，并 `npm run build` 确认类型检查。
-- [ ] **Step 5: 提交** `feat: add zip writer for docx packages`
+- [x] **Step 2: 运行确认失败**：`npx vitest run tests/unit/zip.test.ts`。
+- [x] **Step 3: 实现**：`createZip` 用 `node:zlib` 的 `deflateRawSync` 与自实现 CRC32；写本地文件头（flags `0x0800` UTF-8、version 20）、中央目录、EOCD；固定修改时间（如 2026-01-01 的 DOS 日期）避免测试抖动。
+- [x] **Step 4: 运行确认通过**，并 `npm run build` 确认类型检查。
+- [x] **Step 5: 提交** `feat: add zip writer for docx packages`
 
 ---
 
@@ -197,7 +197,7 @@ test('createZip 打包多个文件并能被读回', () => {
   - `parseImageSize(data: Uint8Array, mime: ImageMime): { width: number; height: number } | null`
   - `decodeImageDataUrl(dataUrl: string): DecodedImage | null`：只接受 `data:image/(png|jpeg|gif);base64,<base64>`，base64 解码后校验尺寸解析成功。
 
-- [ ] **Step 1: 写失败的单测**
+- [x] **Step 1: 写失败的单测**
 
 `tests/unit/imageSize.test.ts`：
 
@@ -233,10 +233,10 @@ test('decodeImageDataUrl 只接受 png/jpeg/gif 的 base64 data URL', () => {
 })
 ```
 
-- [ ] **Step 2: 运行确认失败**：`npx vitest run tests/unit/imageSize.test.ts`。
-- [ ] **Step 3: 实现**：PNG 校验 8 字节签名与 `IHDR`，宽高在偏移 16/20 大端；GIF 偏移 6/8 小端；JPEG 从偏移 2 遍历标记，读取 SOF0/1/2（`0xC0`–`0xC2`）段内的高度/宽度；JPEG 跳过填充字节 `0xFF`；尺寸为 0 返回 `null`。
-- [ ] **Step 4: 运行确认通过**。
-- [ ] **Step 5: 提交** `feat: parse docx image dimensions`
+- [x] **Step 2: 运行确认失败**：`npx vitest run tests/unit/imageSize.test.ts`。
+- [x] **Step 3: 实现**：PNG 校验 8 字节签名与 `IHDR`，宽高在偏移 16/20 大端；GIF 偏移 6/8 小端；JPEG 从偏移 2 遍历标记，读取 SOF0/1/2（`0xC0`–`0xC2`）段内的高度/宽度；JPEG 跳过填充字节 `0xFF`；尺寸为 0 返回 `null`。
+- [x] **Step 4: 运行确认通过**。
+- [x] **Step 5: 提交** `feat: parse docx image dimensions`
 
 ---
 
@@ -260,7 +260,7 @@ test('decodeImageDataUrl 只接受 png/jpeg/gif 的 base64 data URL', () => {
   - 代码块：单个 `CodeBlock` 段落，`colors` 按 `[start, end)` 切分为带 `w:color` 的 run；新行写 `<w:br/>`。
   - 块级 `snapshot`/`image` 居中；行内 `image`/`snapshot` 作为 run 内 `w:drawing` 保留在标题/列表项/表格单元格文字流中。`hr` 用带底边框的空段落。
 
-- [ ] **Step 1: 写失败的单测**
+- [x] **Step 1: 写失败的单测**
 
 `tests/unit/docxWriter.test.ts`（`// @vitest-environment jsdom`）：用 `createZip`+`readZip` 解包并用 `new DOMParser().parseFromString(xml, 'application/xml')` 断言无 `parsererror`。
 
@@ -299,10 +299,10 @@ test('图片与快照写入媒体并限制宽度；行内图片保留在表格/�
 })
 ```
 
-- [ ] **Step 2: 运行确认失败**：`npx vitest run tests/unit/docxWriter.test.ts`。
-- [ ] **Step 3: 实现** `src/main/lib/docxWriter.ts`（纯函数，无 Electron 依赖）：按 model 顺序生成媒体表/关系表/编号表并拼 XML；快照从 `assets.snapshotPngs.get(node)` 取 PNG（缺失则抛错），用 `parseImageSize(png, 'png')` 校验尺寸。
-- [ ] **Step 4: 运行确认通过**：`npx vitest run tests/unit/docxWriter.test.ts`。
-- [ ] **Step 5: 提交** `feat: generate docx package entries`
+- [x] **Step 2: 运行确认失败**：`npx vitest run tests/unit/docxWriter.test.ts`。
+- [x] **Step 3: 实现** `src/main/lib/docxWriter.ts`（纯函数，无 Electron 依赖）：按 model 顺序生成媒体表/关系表/编号表并拼 XML；快照从 `assets.snapshotPngs.get(node)` 取 PNG（缺失则抛错），用 `parseImageSize(png, 'png')` 校验尺寸。
+- [x] **Step 4: 运行确认通过**：`npx vitest run tests/unit/docxWriter.test.ts`。
+- [x] **Step 5: 提交** `feat: generate docx package entries`
 
 ---
 
@@ -325,7 +325,7 @@ test('图片与快照写入媒体并限制宽度；行内图片保留在表格/�
     - 公式：块级 `math[display=block]`/`.math-block`→块级 `snapshot(kind:'mathBlock', alt:'公式')`；行内 `math`/`.math-inline`→行内 `snapshot(kind:'math', alt:'公式')`；`.mermaid-diagram`→块级 `snapshot(kind:'mermaid', alt:'Mermaid 图表')`；`.mermaid-error`→普通文字段落；`.image-placeholder`→普通文字。
     - 快照 `html` 为完整独立静态 HTML：`<!doctype html><html><head><meta charset="utf-8"><style>${EXPORT_CSS}</style><style>html,body{margin:0;background:#fff}.markdown-body{max-width:none;margin:0;padding:0}#docx-snapshot{display:inline-block;padding:8px;background:#fff}</style></head><body><article class="markdown-body"><div id="docx-snapshot">${元素 outerHTML}</div></article></body></html>`。
 
-- [ ] **Step 1: 写失败的单测**
+- [x] **Step 1: 写失败的单测**
 
 `tests/unit/docxModelBuilder.test.ts`（`// @vitest-environment jsdom`），用现有 `renderExportBody` 与 stub assets（同 `exportHtml.test.ts`）驱动真实管线：
 
@@ -365,10 +365,10 @@ test('脚注成段且跳过回链，占位图片保留文字', async () => {
 })
 ```
 
-- [ ] **Step 2: 运行确认失败**：`npx vitest run tests/unit/docxModelBuilder.test.ts`。
-- [ ] **Step 3: 实现**：`docxModel.ts`（DOMParser 遍历、样式合并、快照 HTML 生成）与 `buildExportDocument.ts`（抽出正文构建函数，新增 `buildDocxModel`）。
-- [ ] **Step 4: 运行确认通过**，并 `npx vitest run tests/unit/exportHtml.test.ts` 确认现有导出不变。
-- [ ] **Step 5: 提交** `feat: convert export html to docx model`
+- [x] **Step 2: 运行确认失败**：`npx vitest run tests/unit/docxModelBuilder.test.ts`。
+- [x] **Step 3: 实现**：`docxModel.ts`（DOMParser 遍历、样式合并、快照 HTML 生成）与 `buildExportDocument.ts`（抽出正文构建函数，新增 `buildDocxModel`）。
+- [x] **Step 4: 运行确认通过**，并 `npx vitest run tests/unit/exportHtml.test.ts` 确认现有导出不变。
+- [x] **Step 5: 提交** `feat: convert export html to docx model`
 
 ---
 
@@ -386,7 +386,7 @@ test('脚注成段且跳过回链，占位图片保留文字', async () => {
     `#docx-snapshot { transform: scale(${DOCX_SNAPSHOT_SCALE}); transform-origin: top left; }`
     再 `executeJavaScript('(() => { const r = document.getElementById("docx-snapshot")?.getBoundingClientRect(); return r ? { width: Math.ceil(r.width), height: Math.ceil(r.height) } : null })()')`；宽高必须 > 0；`win.setContentSize(width, height)`；等待两帧（`executeJavaScript('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))')`）；`const image = await win.webContents.capturePage({ x: 0, y: 0, width, height })`；`image.isEmpty()` 或 `toPNG()` 为空/`parseImageSize(png, 'png')` 为 null → 抛错。超时（`Promise.race` + 定时器）抛 `快照渲染超时`。无论成功失败：`finally` 销毁窗口、删除临时目录、清定时器，并吞掉清理错误。
 
-- [ ] **Step 1: 写失败的单测**
+- [x] **Step 1: 写失败的单测**
 
 `tests/unit/snapshot.test.ts`：`vi.mock('electron', ...)` 提供 `app.getPath('temp')` 指向 `fs.mkdtemp` 的临时目录，以及可配置的 `FakeBrowserWindow`（`loadFile`、`webContents.insertCSS/executeJavaScript/capturePage`、`setContentSize`、`destroy`、`isDestroyed`）。PNG 用 33 字节假头（同 Task 3）。
 
@@ -408,10 +408,10 @@ test('空图 / 无效尺寸 / 超时都拒绝并销毁窗口', async () => {
 })
 ```
 
-- [ ] **Step 2: 运行确认失败**：`npx vitest run tests/unit/snapshot.test.ts`。
-- [ ] **Step 3: 实现** `src/main/lib/snapshot.ts`。
-- [ ] **Step 4: 运行确认通过**。
-- [ ] **Step 5: 提交** `feat: rasterize docx snapshots in hidden window`
+- [x] **Step 2: 运行确认失败**：`npx vitest run tests/unit/snapshot.test.ts`。
+- [x] **Step 3: 实现** `src/main/lib/snapshot.ts`。
+- [x] **Step 4: 运行确认通过**。
+- [x] **Step 5: 提交** `feat: rasterize docx snapshots in hidden window`
 
 ---
 
@@ -438,7 +438,7 @@ test('空图 / 无效尺寸 / 超时都拒绝并销毁窗口', async () => {
   - `export.ts` 注册 `IPC.exportDocx`：先 `parseDocxExportRequest`（非法直接 `{ ok:false, message:'无效的导出请求' }`，不弹对话框）→ `dialog.showSaveDialog`（标题 `导出为 Word`、默认文件名补 `.docx`、过滤 `Word 文档`/`docx`）→ 取消返回 `{ canceled: true }` → `collectSnapshots` 逐个 `rasterizeSnapshot` 填 `Map<DocxSnapshotNode, Buffer>` → `buildDocxEntries` → `createZip` → `writeFileAtomic(filePath, zip)` → `{ ok:true, filePath }`；任何异常 `{ ok:false, message }` 且不写目标文件。
   - `useDocument` 新增 `exportWord(): Promise<void>`（与 `exportDocument` 同样的取当前 markdown/标题/目录逻辑，`defaultName = `${title}.docx``；动态 import `buildDocxModel`；成功提示 `已导出：${filePath}`，失败提示 `导出失败：${message}`，取消静默，异常记录日志并提示 `导出失败`）；`runMenuAction` 处理 `'exportWord'`；如 `exportDocument` 在 `UseDocument` 类型/返回值中暴露，则同样加入 `exportWord`。
 
-- [ ] **Step 1: 写失败的单测与 e2e**
+- [x] **Step 1: 写失败的单测与 e2e**
 
 `tests/unit/atomicWrite.test.ts` 增加：写 `new Uint8Array([0, 255, 1, 2, 128])` 后读回字节一致（现有对字符串的测试保持通过）。
 
@@ -492,10 +492,10 @@ test('导出 Word：生成有效 docx，含样式文本、图片与公式/Mermai
 - 现有 HTML/PDF 导出与“欢迎页无文档触发不崩溃”回归：欢迎页点击 `export-word` 后标题可见、无残留窗口（可并入现有 `export.spec.ts` 的欢迎页用例，把 `export-word` 一起点）。
 - 取消保存后再次导出应成功（可省略，保持必需 2 个用例即可）。
 
-- [ ] **Step 2: 运行确认失败**：`npx vitest run tests/unit/atomicWrite.test.ts` 失败；`npm run build` 后 `npx playwright test tests/e2e/word-export.spec.ts` 失败（菜单项/文件未生成）。
-- [ ] **Step 3: 实现**：按 Interfaces 修改 7 个文件：`atomicWrite.ts`、`export.ts`、`shared/ipc.ts`、`preload/index.ts`、`env.d.ts`、`menu.ts`、`useDocument.ts`。`export.ts` 中 `withExportExtension` 接受 `'docx'`；导出对话框 `defaultPath` 用 `request.directory ? join(request.directory, fileName) : fileName`。
-- [ ] **Step 4: 验证**：`npm run build`、`npx vitest run tests/unit/atomicWrite.test.ts tests/unit/docxValidation.test.ts tests/unit/docxWriter.test.ts`、`npx playwright test tests/e2e/word-export.spec.ts tests/e2e/export.spec.ts` 全部通过。
-- [ ] **Step 5: 提交** `feat: export documents as word`
+- [x] **Step 2: 运行确认失败**：`npx vitest run tests/unit/atomicWrite.test.ts` 失败；`npm run build` 后 `npx playwright test tests/e2e/word-export.spec.ts` 失败（菜单项/文件未生成）。
+- [x] **Step 3: 实现**：按 Interfaces 修改 7 个文件：`atomicWrite.ts`、`export.ts`、`shared/ipc.ts`、`preload/index.ts`、`env.d.ts`、`menu.ts`、`useDocument.ts`。`export.ts` 中 `withExportExtension` 接受 `'docx'`；导出对话框 `defaultPath` 用 `request.directory ? join(request.directory, fileName) : fileName`。
+- [x] **Step 4: 验证**：`npm run build`、`npx vitest run tests/unit/atomicWrite.test.ts tests/unit/docxValidation.test.ts tests/unit/docxWriter.test.ts`、`npx playwright test tests/e2e/word-export.spec.ts tests/e2e/export.spec.ts` 全部通过。
+- [x] **Step 5: 提交** `feat: export documents as word`
 
 ---
 
@@ -520,7 +520,7 @@ test('导出 Word：生成有效 docx，含样式文本、图片与公式/Mermai
   - `export.ts` 抽出共享工具 `withHtmlWindow<T>(html, options: { javascript: boolean }, run: (win: BrowserWindow) => Promise<T>): Promise<T>`：临时目录写 `export.html`、创建隐藏窗口（`show:false`、900×1200、contextIsolation/nodeIntegration false、sandbox true、javascript 按参数）、`await win.loadFile`、执行 `run`、`finally` 销毁窗口并清理临时目录；错误向上抛。`printPdf` 改用它且保持现有结果与行为。`IPC.printDocument` 校验 `typeof html === 'string' && html.length > 0 && html.length <= 50_000_000`，否则 `{ ok:false, message:'无效的打印请求' }`；执行 `withHtmlWindow(html, { javascript: false }, win => new Promise(resolve => win.webContents.print({ silent: false, printBackground: true }, (success, reason) => success ? resolve({ ok:true }) : reason === 'cancelled' || reason === 'canceled' ? resolve({ canceled:true }) : resolve({ ok:false, message: reason || '未知错误' }))))`；抛错/加载失败返回 `{ ok:false, message }`。
   - `useDocument` 新增 `printDocument(): Promise<void>`：与 `exportDocument` 同样的取内容/标题逻辑，动态 import `buildExportDocument` 生成 HTML 后调用 `window.hypora.printDocument(html)`；`canceled` 静默；`ok` 不提示；失败/异常提示 `打印失败：${message}` 或 `打印失败`；`runMenuAction` 处理 `'printDocument'`。
 
-- [ ] **Step 1: 写失败的 e2e**
+- [x] **Step 1: 写失败的 e2e**
 
 `tests/e2e/print.spec.ts`：用 `copyFixtureDir('export')` 的 `note.md` 启动。在每个用例里拦截打印（在测试主进程里）：
 
@@ -547,10 +547,10 @@ async function patchPrint(app: ElectronApplication, mode: 'ok' | 'cancel' | 'fai
 3. **取消不报错、失败有提示**：`patchPrint(app,'cancel')` 点菜单打印 → 调用 1 次、无 `.status-notice`；再 `patchPrint(app,'fail')` 点菜单打印 → 调用 1 次、`.status-notice` 含 `打印失败`；窗口数轮询为 1。
 4. **欢迎页无文档触发不崩溃**：`launchApp()`，点菜单 `print-document`，等 300ms，欢迎页标题可见、打印调用 0、窗口数 1。
 
-- [ ] **Step 2: 运行确认失败**：`npm run build` 后 `npx playwright test tests/e2e/print.spec.ts` 失败。
-- [ ] **Step 3: 实现** 上述 6 个文件改动。
-- [ ] **Step 4: 验证**：`npm run build`；`npx playwright test tests/e2e/print.spec.ts tests/e2e/export.spec.ts`；已有 PDF/HTML 导出测试保持通过。
-- [ ] **Step 5: 提交** `feat: print documents with system dialog`
+- [x] **Step 2: 运行确认失败**：`npm run build` 后 `npx playwright test tests/e2e/print.spec.ts` 失败。
+- [x] **Step 3: 实现** 上述 6 个文件改动。
+- [x] **Step 4: 验证**：`npm run build`；`npx playwright test tests/e2e/print.spec.ts tests/e2e/export.spec.ts`；已有 PDF/HTML 导出测试保持通过。
+- [x] **Step 5: 提交** `feat: print documents with system dialog`
 
 ---
 
@@ -561,12 +561,12 @@ async function patchPrint(app: ElectronApplication, mode: 'ok' | 'cancel' | 'fai
 - Modify: `docs/superpowers/plans/2026-12-22-word-export-print.md`（勾选复选框）
 - Create（本机、gitignore）: `.superpowers/sdd/2026-12-22-word-export-print/progress.md`、`.superpowers/sdd/2026-12-22-word-export-print/packaged-smoke.mjs`
 
-- [ ] **Step 1: 更新 README**
+- [x] **Step 1: 更新 README**
   - “导出与界面”增加：导出 Word（真正的 `.docx`，保留标题/列表/任务项/表格/代码高亮/引用/链接/图片；公式与 Mermaid 以渲染后的图片嵌入；零新增依赖）与打印（`Ctrl+Shift+P` 或“文件 → 打印…”，复用 PDF 导出版式，打开系统打印对话框）。
   - 快捷键表增加 `Ctrl+Shift+P` 打印当前文档（保留 `Ctrl+P` 快速打开）。
   - 已知限制更新：“导出支持 HTML、PDF 与 Word（`.docx`）；Word 中的公式与 Mermaid 是图片，不是可编辑公式/图表；暂不支持 Word/LaTeX/ePub 导出与导入。”
-- [ ] **Step 2: 全量验证**：`npm run build`、`npm test`（记录单测数）、`npx playwright test`（记录 e2e 数）。
-- [ ] **Step 3: 打包**（镜像环境变量）：`$env:ELECTRON_MIRROR='https://npmmirror.com/mirrors/electron/'; $env:ELECTRON_BUILDER_BINARIES_MIRROR='https://npmmirror.com/mirrors/electron-builder-binaries/'; npm run dist`，记录 `dist\Hypora-Setup-0.1.0.exe` 大小与 SHA256。
-- [ ] **Step 4: 打包版冒烟**：编写并运行 `.superpowers/sdd/2026-12-22-word-export-print/packaged-smoke.mjs`：用 `dist/win-unpacked/Hypora.exe` + 临时 `--user-data-dir` 启动并打开临时 `note.md`（含标题、粗体、表格、公式、Mermaid、图片）；拦截 `dialog.showSaveDialog` 导出到临时 `.docx`，通过 `Menu.getApplicationMenu()?.getMenuItemById('export-word')?.click()` 触发，轮询文件存在，检查 `PK` 签名、包含 `word/document.xml` 且含标题文本与 `word/media/snapshot` 条目；再拦截 `webContents` 原型的 `print`，点击 `print-document`，确认调用 1 次且窗口数仍为 1；清理临时目录。
-- [ ] **Step 5: 更新 ledger 并提交文档**：ledger 记录各任务提交与测试结果、 rulings；勾选本计划所有复选框；`git add README.md docs/superpowers/plans/2026-12-22-word-export-print.md docs/superpowers/specs/2026-12-22-word-export-print-design.md && git commit -m "docs: document word export and printing"`。
-- [ ] **Step 6: 派全新上下文审查 subagent**：复查 `59a58ff..HEAD` 的 diff，要求按 Review Focus 逐项检查并列出 Critical/Important/Minor；处理发现的问题（新修复另起 `fix:` 提交，重跑受影响测试；若改了产品代码，重跑全量单测/e2e、重打包冒烟并更新大小/SHA256），再推送 `origin/main`（网络不稳时重试）。
+- [x] **Step 2: 全量验证**：`npm run build`、`npm test`（记录单测数）、`npx playwright test`（记录 e2e 数）。
+- [x] **Step 3: 打包**（镜像环境变量）：`$env:ELECTRON_MIRROR='https://npmmirror.com/mirrors/electron/'; $env:ELECTRON_BUILDER_BINARIES_MIRROR='https://npmmirror.com/mirrors/electron-builder-binaries/'; npm run dist`，记录 `dist\Hypora-Setup-0.1.0.exe` 大小与 SHA256。
+- [x] **Step 4: 打包版冒烟**：编写并运行 `.superpowers/sdd/2026-12-22-word-export-print/packaged-smoke.mjs`：用 `dist/win-unpacked/Hypora.exe` + 临时 `--user-data-dir` 启动并打开临时 `note.md`（含标题、粗体、表格、公式、Mermaid、图片）；拦截 `dialog.showSaveDialog` 导出到临时 `.docx`，通过 `Menu.getApplicationMenu()?.getMenuItemById('export-word')?.click()` 触发，轮询文件存在，检查 `PK` 签名、包含 `word/document.xml` 且含标题文本与 `word/media/snapshot` 条目；再拦截 `webContents` 原型的 `print`，点击 `print-document`，确认调用 1 次且窗口数仍为 1；清理临时目录。
+- [x] **Step 5: 更新 ledger 并提交文档**：ledger 记录各任务提交与测试结果、 rulings；勾选本计划所有复选框；`git add README.md docs/superpowers/plans/2026-12-22-word-export-print.md docs/superpowers/specs/2026-12-22-word-export-print-design.md && git commit -m "docs: document word export and printing"`。
+- [x] **Step 6: 派全新上下文审查 subagent**：复查 `59a58ff..HEAD` 的 diff，要求按 Review Focus 逐项检查并列出 Critical/Important/Minor；处理发现的问题（新修复另起 `fix:` 提交，重跑受影响测试；若改了产品代码，重跑全量单测/e2e、重打包冒烟并更新大小/SHA256），再推送 `origin/main`（网络不稳时重试）。
