@@ -68,3 +68,75 @@ test('拒绝超限模型与文本', () => {
     parseDocxExportRequest({ model: { blocks: [paragraph('x'.repeat(2_000_001))] }, defaultName: 'a' }),
   ).toBeNull()
 })
+
+test('拒绝不安全列表起点与同时设置上下标的文本', () => {
+  const listWithStart = (start: number) => ({
+    model: { blocks: [{ type: 'list', ordered: true, start, items: [] }] },
+    defaultName: 'a',
+  })
+  expect(parseDocxExportRequest(listWithStart(1e21))).toBeNull()
+  expect(parseDocxExportRequest(listWithStart(2_147_483_648))).toBeNull()
+  expect(parseDocxExportRequest(listWithStart(2_147_483_647))).not.toBeNull()
+  const both = {
+    model: {
+      blocks: [{ type: 'paragraph', inlines: [{ type: 'text', text: 'x', sup: true, sub: true }] }],
+    },
+    defaultName: 'a',
+  }
+  expect(parseDocxExportRequest(both)).toBeNull()
+})
+
+test('统计表格行/单元格/列表项/对齐项并限制媒体总量', () => {
+  const rows = Array.from({ length: 100001 }, () => ({ header: false, cells: [[]] }))
+  expect(
+    parseDocxExportRequest({ model: { blocks: [{ type: 'table', rows }] }, defaultName: 'a' }),
+  ).toBeNull()
+  const items = Array.from({ length: 200000 }, () => ({ inlines: [] }))
+  expect(
+    parseDocxExportRequest({ model: { blocks: [{ type: 'list', ordered: false, items }] }, defaultName: 'a' }),
+  ).toBeNull()
+  const tinyImage = 'data:image/png;base64,AAAA'
+  const imageBlocks = Array.from({ length: 2001 }, () => ({
+    type: 'paragraph',
+    inlines: [{ type: 'image', dataUrl: tinyImage }],
+  }))
+  expect(parseDocxExportRequest({ model: { blocks: imageBlocks }, defaultName: 'a' })).toBeNull()
+  const hugeSnapshotHtml = `<div>${'x'.repeat(999_988)}</div>`
+  const snapshotBlocks = Array.from({ length: 21 }, () => ({
+    type: 'snapshot',
+    kind: 'math',
+    html: hugeSnapshotHtml,
+    alt: '公式',
+  }))
+  expect(
+    parseDocxExportRequest({ model: { blocks: snapshotBlocks }, defaultName: 'a' }),
+  ).toBeNull()
+})
+
+test('快照安全检查拒绝绕过写法、危险标签与远程资源，但放行普通文本', () => {
+  const snapshot = (html: string) => ({
+    model: { blocks: [{ type: 'snapshot', kind: 'math', html, alt: '公式' }] },
+    defaultName: 'a',
+  })
+  for (const html of [
+    '<svg/onload=alert(1)></svg>',
+    '<img/src=x/onerror=alert(1)>',
+    '<iframe srcdoc="&lt;script&gt;alert(1)&lt;/script&gt;"></iframe>',
+    '<img src="https://evil.example/a.png">',
+    '<div style="background:url(https://evil.example/a.png)"></div>',
+    '<style>@import url(https://evil.example/a.css);</style>',
+    '<a href="javascript:alert(1)">x</a>',
+    '<div style="background:url(//evil.example/a.png)"></div>',
+    '<meta http-equiv="refresh" content="0;url=https://evil.example">',
+    '<script/x>alert(1)</script>',
+  ]) {
+    expect(parseDocxExportRequest(snapshot(html)), html).toBeNull()
+  }
+  expect(
+    parseDocxExportRequest(
+      snapshot(
+        '<!doctype html><html><head><meta charset="utf-8"><style>#docx-snapshot{color:red}</style></head><body><div id="docx-snapshot"><span>javascript: alert(1)</span><span>onload=1</span><svg viewBox="0 0 10 10"><use href="#a"/><image href="data:image/png;base64,AAAA"/></svg></div></body></html>',
+      ),
+    ),
+  ).not.toBeNull()
+})

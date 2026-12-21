@@ -3,6 +3,7 @@ import { expect, test } from 'vitest'
 import { htmlToDocxModel } from '../../src/renderer/src/export/docxModel'
 import { buildDocxModel } from '../../src/renderer/src/export/buildExportDocument'
 import { renderExportBody, type ExportAssets } from '../../src/renderer/src/export/markdownToHtml'
+import { parseDocxExportRequest } from '../../src/main/lib/docxValidation'
 import type { DocxBlock, DocxInline } from '../../src/shared/docx'
 
 const TINY_PNG =
@@ -196,4 +197,41 @@ test('buildDocxModel 复用 Markdown 到导出正文管线', async () => {
   })
   expect(model.blocks.map((block) => block.type)).toEqual(['heading', 'paragraph'])
   expect(model.blocks[1].type === 'paragraph' && textOf(model.blocks[1].inlines)).toBe('正文粗')
+})
+
+test('嵌套列表保留内层编号与起点', () => {
+  const model = htmlToDocxModel(
+    '<ul><li>外<ol start="3"><li>内甲</li><li>内乙</li></ol></li><li>外二</li></ul>',
+  )
+  const list = model.blocks[0] as Extract<DocxBlock, { type: 'list' }>
+  expect(list.ordered).toBe(false)
+  const nested = list.items.filter((item) => item.level === 1)
+  expect(nested.map((item) => [item.ordered, item.start])).toEqual([
+    [true, 3],
+    [true, 3],
+  ])
+  expect(list.items.filter((item) => (item.level ?? 0) === 0).map((item) => textOf(item.inlines))).toEqual([
+    '外',
+    '外二',
+  ])
+})
+
+test('嵌套表格只取直属行，div 中的块级图片保持块级', () => {
+  const tableModel = htmlToDocxModel(
+    '<table><tbody><tr><td>甲</td></tr><tr><td><table><tr><td>内</td></tr></table></td></tr></tbody></table>',
+  )
+  const table = tableModel.blocks[0] as Extract<DocxBlock, { type: 'table' }>
+  expect(table.rows.length).toBe(2)
+  const imageModel = htmlToDocxModel(`<div><img src="${TINY_PNG}" alt="图"></div>`)
+  expect(imageModel.blocks[0]).toMatchObject({ type: 'image', alt: '图' })
+})
+
+test('真实公式/Mermaid 快照 HTML 能通过导出请求的安全校验', async () => {
+  const html = await renderExportBody(
+    '行内 $a^2$\n\n$$\nE=mc^2\n$$\n\n```mermaid\ngraph TD\n A-->B\n```\n',
+    stubAssets,
+  )
+  const model = htmlToDocxModel(html)
+  expect(model.blocks.some((block) => block.type === 'snapshot')).toBe(true)
+  expect(parseDocxExportRequest({ model, defaultName: 't.docx' })).not.toBeNull()
 })

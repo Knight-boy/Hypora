@@ -16,6 +16,23 @@ async function patchSave(app: ElectronApplication, filePath: string): Promise<vo
   }, filePath)
 }
 
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+
+function expectValidPng(png: Buffer): void {
+  expect(png.subarray(0, 8)).toEqual(PNG_SIGNATURE)
+  let offset = 8
+  const types: string[] = []
+  while (offset + 12 <= png.length) {
+    const length = png.readUInt32BE(offset)
+    types.push(png.toString('latin1', offset + 4, offset + 8))
+    offset += 12 + length
+  }
+  expect(offset).toBe(png.length)
+  expect(types[0]).toBe('IHDR')
+  expect(types).toContain('IDAT')
+  expect(types[types.length - 1]).toBe('IEND')
+}
+
 test('导出 Word：生成有效 docx，含样式文本、图片与公式/Mermaid 快照', async () => {
   const dir = await copyFixtureDir('export')
   const notePath = join(dir, 'note.md')
@@ -44,13 +61,11 @@ test('导出 Word：生成有效 docx，含样式文本、图片与公式/Mermai
   expect(media.some((name) => name.startsWith('word/media/image'))).toBe(true)
   const snapshots = media.filter((name) => name.startsWith('word/media/snapshot'))
   expect(snapshots.length).toBeGreaterThanOrEqual(3)
+  for (const name of media) expectValidPng(zip.get(name)!)
   for (const name of snapshots) {
     const png = zip.get(name)!
-    expect(png.subarray(0, 4).toString('latin1')).toBe('\x89PNG')
-    const width = png.readUInt32BE(16)
-    const height = png.readUInt32BE(20)
-    expect(width).toBeGreaterThan(1)
-    expect(height).toBeGreaterThan(1)
+    expect(png.readUInt32BE(16)).toBeGreaterThan(1)
+    expect(png.readUInt32BE(20)).toBeGreaterThan(1)
   }
   await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1)
   await app.close()

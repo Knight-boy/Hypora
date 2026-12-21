@@ -3,6 +3,7 @@ import { expect, test } from 'vitest'
 import { buildDocxEntries } from '../../src/main/lib/docxWriter'
 import type { DocxModel, DocxSnapshotData, DocxSnapshotBlock } from '../../src/shared/docx'
 import type { ZipEntry } from '../../src/main/lib/zip'
+import { makePng } from '../helpers/png'
 
 function entriesMap(entries: ZipEntry[]): Map<string, Buffer> {
   return new Map(entries.map((entry) => [entry.name, Buffer.from(entry.data)]))
@@ -12,18 +13,6 @@ function parseXml(xml: string): Document {
   const doc = new DOMParser().parseFromString(xml, 'application/xml')
   expect(doc.getElementsByTagName('parsererror').length).toBe(0)
   return doc
-}
-
-function fakePng(width: number, height: number): Buffer {
-  const b = Buffer.alloc(33)
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0)
-  b.writeUInt32BE(13, 8)
-  b.write('IHDR', 12, 'ascii')
-  b.writeUInt32BE(width, 16)
-  b.writeUInt32BE(height, 20)
-  b[24] = 8
-  b[25] = 6
-  return b
 }
 
 const TINY_PNG_BASE64 =
@@ -163,8 +152,8 @@ test('表格、列表、任务项、引用、代码与脚注', () => {
 })
 
 test('图片与快照写入媒体并限制宽度；行内图片保留在表格/列表/标题中', () => {
-  const inlineImagePng = `data:image/png;base64,${fakePng(10, 10).toString('base64')}`
-  const widePng = `data:image/png;base64,${fakePng(1000, 100).toString('base64')}`
+  const inlineImagePng = `data:image/png;base64,${makePng(10, 10).toString('base64')}`
+  const widePng = `data:image/png;base64,${makePng(1000, 100).toString('base64')}`
   const snapParagraph: DocxSnapshotData = {
     type: 'snapshot',
     kind: 'math',
@@ -196,11 +185,11 @@ test('图片与快照写入媒体并限制宽度；行内图片保留在表格/�
     alt: 'Mermaid 图表',
   }
   const snapshotPngs = new Map<DocxSnapshotData | DocxSnapshotBlock, Buffer>([
-    [snapParagraph, fakePng(200, 100)],
-    [snapHeading, fakePng(20, 20)],
-    [snapList, fakePng(30, 20)],
-    [snapTableCell, fakePng(40, 20)],
-    [snapBlock, fakePng(60, 30)],
+    [snapParagraph, makePng(200, 100)],
+    [snapHeading, makePng(20, 20)],
+    [snapList, makePng(30, 20)],
+    [snapTableCell, makePng(40, 20)],
+    [snapBlock, makePng(60, 30)],
   ])
   const model: DocxModel = {
     blocks: [
@@ -252,7 +241,7 @@ test('图片与快照写入媒体并限制宽度；行内图片保留在表格/�
   const xml = files.get('word/document.xml')!.toString('utf8')
   const doc = parseXml(xml)
   expect(xml).toContain('<wp:extent cx="952500" cy="476250"/>')
-  expect(xml).toContain('<wp:extent cx="5943600" cy="594360"/>')
+  expect(xml).toContain('<wp:extent cx="5731510" cy="573151"/>')
   const contentTypes = files.get('[Content_Types].xml')!.toString('utf8')
   expect(contentTypes).toContain('image/png')
   expect(contentTypes).toContain('image/jpeg')
@@ -306,4 +295,59 @@ test('缺失快照或无效图片 data URL 抛错', () => {
     blocks: [{ type: 'image', dataUrl: 'data:image/png;base64,AAAA' }],
   }
   expect(() => buildDocxEntries(badImage, { snapshotPngs: new Map() })).toThrow()
+})
+
+test('run 属性顺序符合 schema，上下标只输出一个，非法 XML 字符被移除', () => {
+  const model: DocxModel = {
+    blocks: [
+      {
+        type: 'paragraph',
+        inlines: [
+          {
+            type: 'text',
+            text: '高下链',
+            highlight: true,
+            underline: true,
+            link: 'https://example.com',
+          },
+          { type: 'text', text: '上下', sup: true, sub: true },
+          { type: 'text', text: '控制\uFFFE\uFFFF' },
+        ],
+      },
+    ],
+  }
+  const files = entriesMap(buildDocxEntries(model, { snapshotPngs: new Map() }))
+  assertAllXmlValid(files)
+  const xml = files.get('word/document.xml')!.toString('utf8')
+  const doc = parseXml(xml)
+  const rPr = doc.getElementsByTagName('w:rPr')[0]
+  const children = Array.from(rPr.children).map((child) => child.tagName)
+  expect(children.indexOf('w:highlight')).toBeLessThan(children.indexOf('w:u'))
+  expect(children.indexOf('w:u')).toBeLessThan(children.indexOf('w:shd'))
+  expect(xml.match(/<w:vertAlign/g)).toHaveLength(1)
+  expect(xml).not.toContain('\uFFFE')
+  expect(xml).not.toContain('\uFFFF')
+})
+
+test('长图限制高度、页面版心可容纳最大宽度，并保持 XML 合法', () => {
+  const tallPng = `data:image/png;base64,${makePng(100, 2000).toString('base64')}`
+  const model: DocxModel = {
+    blocks: [
+      { type: 'image', dataUrl: tallPng, alt: '长图' },
+      {
+        type: 'list',
+        ordered: true,
+        start: 5,
+        items: [{ inlines: [{ type: 'text', text: '项' }] }],
+      },
+    ],
+  }
+  const files = entriesMap(buildDocxEntries(model, { snapshotPngs: new Map() }))
+  assertAllXmlValid(files)
+  const xml = files.get('word/document.xml')!.toString('utf8')
+  expect(xml).toContain('<wp:extent cx="425000" cy="8500000"/>')
+  expect(xml).toContain('w:left="1440"')
+  expect(xml).toContain('w:right="1440"')
+  const numbering = files.get('word/numbering.xml')!.toString('utf8')
+  expect(numbering).toContain('w:startOverride w:val="5"')
 })

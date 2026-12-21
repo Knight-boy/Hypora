@@ -18,7 +18,9 @@ export type DocxBuildAssets = { snapshotPngs: Map<DocxSnapshotNode, Buffer> }
 
 type Relationship = { id: string; type: string; target: string; external?: boolean }
 
-type NumberingEntry = { numId: number; ordered: boolean; start?: number }
+type LevelFormat = { ordered: boolean; start?: number }
+
+type NumberingEntry = { numId: number; levels: LevelFormat[] }
 
 type BuildContext = {
   media: ZipEntry[]
@@ -47,11 +49,40 @@ const NS_PKG_REL = 'http://schemas.openxmlformats.org/package/2006/relationships
 const XML_HEADER = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
 
 const EMU_PER_PX = 9525
-const MAX_WIDTH_EMU = 5943600
+// A4 宽 11906 twips，左右页边距各 1440 twips，版心 9026 twips ≈ 6.27in。
+const MAX_WIDTH_EMU = 9026 * 635
+const MAX_HEIGHT_EMU = 8500000
+const MAX_MEDIA_ENTRIES = 60000
+const MAX_LIST_START = 2_147_483_647
+
+function validListStart(value: number | undefined): value is number {
+  return (
+    value !== undefined && Number.isSafeInteger(value) && value >= 1 && value <= MAX_LIST_START
+  )
+}
+
+function stripInvalidXmlChars(value: string): string {
+  let out = ''
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index)
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(index + 1)
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        out += value[index] + value[index + 1]
+        index += 1
+      }
+      continue
+    }
+    if (code >= 0xdc00 && code <= 0xdfff) continue
+    if (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d) continue
+    if (code === 0xfffe || code === 0xffff) continue
+    out += value[index]
+  }
+  return out
+}
 
 export function escapeXml(value: string): string {
-  return value
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')
+  return stripInvalidXmlChars(value)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -75,6 +106,7 @@ function hyperlinkRel(ctx: BuildContext, url: string): string {
 }
 
 function addImageMedia(ctx: BuildContext, ext: string, data: Buffer): { rId: string; name: string } {
+  if (ctx.media.length >= MAX_MEDIA_ENTRIES) throw new Error('图片数量过多')
   ctx.imageCount += 1
   const name = `image${ctx.imageCount}.${ext}`
   ctx.media.push({ name: `word/media/${name}`, data })
@@ -82,6 +114,7 @@ function addImageMedia(ctx: BuildContext, ext: string, data: Buffer): { rId: str
 }
 
 function addSnapshotMedia(ctx: BuildContext, png: Buffer): { rId: string; name: string } {
+  if (ctx.media.length >= MAX_MEDIA_ENTRIES) throw new Error('图片数量过多')
   ctx.snapshotCount += 1
   const name = `snapshot${ctx.snapshotCount}.png`
   ctx.media.push({ name: `word/media/${name}`, data: png })
@@ -89,11 +122,14 @@ function addSnapshotMedia(ctx: BuildContext, png: Buffer): { rId: string; name: 
 }
 
 function displaySize(widthPx: number, heightPx: number): { cx: number; cy: number } {
-  let cx = Math.round(widthPx * EMU_PER_PX)
-  let cy = Math.round(heightPx * EMU_PER_PX)
-  if (cx > MAX_WIDTH_EMU) {
-    cy = Math.round((cy * MAX_WIDTH_EMU) / cx)
-    cx = MAX_WIDTH_EMU
+  const width = Math.max(1, Math.round(widthPx))
+  const height = Math.max(1, Math.round(heightPx))
+  let cx = width * EMU_PER_PX
+  let cy = height * EMU_PER_PX
+  const scale = Math.min(1, MAX_WIDTH_EMU / cx, MAX_HEIGHT_EMU / cy)
+  if (scale < 1) {
+    cx = Math.max(1, Math.round(cx * scale))
+    cy = Math.max(1, Math.round(cy * scale))
   }
   return { cx, cy }
 }
@@ -147,6 +183,7 @@ function textElements(text: string): string {
 }
 
 function runProps(run: DocxTextRun, options: { bold?: boolean }): string {
+  // 顺序遵循 CT_RPr schema：rFonts, b, i, strike, color, sz/szCs, highlight, u, shd, vertAlign。
   const props: string[] = []
   const isCode = run.code === true
   if (isCode) {
@@ -160,16 +197,15 @@ function runProps(run: DocxTextRun, options: { bold?: boolean }): string {
   const color = run.link ? '0969DA' : run.color ? run.color.replace('#', '').toUpperCase() : undefined
   if (color) props.push(`<w:color w:val="${color}"/>`)
   if (isCode) props.push('<w:sz w:val="20"/><w:szCs w:val="20"/>')
-  if (run.highlight) {
-    props.push('<w:highlight w:val="yellow"/>')
-    props.push('<w:shd w:val="clear" w:color="auto" w:fill="FFF3A3"/>')
-  }
+  if (run.highlight) props.push('<w:highlight w:val="yellow"/>')
   if (run.underline || run.link) props.push('<w:u w:val="single"/>')
-  if (isCode && !run.highlight) {
+  if (run.highlight) {
+    props.push('<w:shd w:val="clear" w:color="auto" w:fill="FFF3A3"/>')
+  } else if (isCode) {
     props.push('<w:shd w:val="clear" w:color="auto" w:fill="F6F8FA"/>')
   }
   if (run.sup) props.push('<w:vertAlign w:val="superscript"/>')
-  if (run.sub) props.push('<w:vertAlign w:val="subscript"/>')
+  else if (run.sub) props.push('<w:vertAlign w:val="subscript"/>')
   return props.length > 0 ? `<w:rPr>${props.join('')}</w:rPr>` : ''
 }
 
@@ -238,7 +274,14 @@ function renderCodeBlock(block: Extract<DocxBlock, { type: 'code' }>): string {
 
 function renderList(ctx: BuildContext, block: Extract<DocxBlock, { type: 'list' }>): string[] {
   const numId = ctx.numbering.length + 1
-  ctx.numbering.push({ numId, ordered: block.ordered, start: block.start })
+  const levels: LevelFormat[] = Array.from({ length: 9 }, () => ({ ordered: block.ordered }))
+  if (validListStart(block.start)) levels[0].start = block.start
+  for (const item of block.items) {
+    const level = Math.min(8, Math.max(0, item.level ?? 0))
+    if (item.ordered !== undefined) levels[level].ordered = item.ordered
+    if (validListStart(item.start)) levels[level].start = item.start
+  }
+  ctx.numbering.push({ numId, levels })
   return block.items.map((item) => {
     const level = item.level ?? 0
     const numPr = `<w:numPr><w:ilvl w:val="${level}"/><w:numId w:val="${numId}"/></w:numPr>`
@@ -377,13 +420,12 @@ function buildStylesXml(): string {
   )
 }
 
-function levelsXml(format: 'bullet' | 'decimal'): string {
-  return Array.from({ length: 9 }, (_, level) => {
+function levelsXml(levels: LevelFormat[]): string {
+  return levels.map((entry, level) => {
     const indent = 720 + level * 360
-    const formatTag =
-      format === 'bullet'
-        ? `<w:numFmt w:val="bullet"/><w:lvlText w:val="•"/>`
-        : `<w:numFmt w:val="decimal"/><w:lvlText w:val="%${level + 1}."/>`
+    const formatTag = entry.ordered
+      ? `<w:numFmt w:val="decimal"/><w:lvlText w:val="%${level + 1}."/>`
+      : `<w:numFmt w:val="bullet"/><w:lvlText w:val="•"/>`
     return (
       `<w:lvl w:ilvl="${level}"><w:start w:val="1"/>${formatTag}<w:lvlJc w:val="left"/>` +
       `<w:pPr><w:ind w:left="${indent}" w:hanging="360"/></w:pPr>` +
@@ -393,25 +435,36 @@ function levelsXml(format: 'bullet' | 'decimal'): string {
 }
 
 function buildNumberingXml(ctx: BuildContext): string {
-  const abstract = (id: number, format: 'bullet' | 'decimal'): string =>
-    `<w:abstractNum w:abstractNumId="${id}">` +
-    `<w:multiLevelType w:val="hybridMultilevel"/>${levelsXml(format)}</w:abstractNum>`
-  const nums = ctx.numbering
-    .map((entry) => {
-      const abstractId = entry.ordered ? 1 : 0
-      const override =
-        entry.ordered && entry.start !== undefined && entry.start !== 1
-          ? `<w:lvlOverride w:ilvl="0"><w:startOverride w:val="${entry.start}"/></w:lvlOverride>`
-          : ''
-      return `<w:num w:numId="${entry.numId}"><w:abstractNumId w:val="${abstractId}"/>${override}</w:num>`
-    })
-    .join('')
+  const abstracts: string[] = []
+  const abstractIds = new Map<string, number>()
+  const nums: string[] = []
+  for (const entry of ctx.numbering) {
+    const signature = entry.levels.map((level) => (level.ordered ? '1' : '0')).join('')
+    let abstractId = abstractIds.get(signature)
+    if (abstractId === undefined) {
+      abstractId = abstracts.length
+      abstractIds.set(signature, abstractId)
+      abstracts.push(
+        `<w:abstractNum w:abstractNumId="${abstractId}">` +
+          `<w:multiLevelType w:val="hybridMultilevel"/>${levelsXml(entry.levels)}</w:abstractNum>`,
+      )
+    }
+    const overrides = entry.levels
+      .map((level, index) =>
+        level.ordered && level.start !== undefined && level.start !== 1
+          ? `<w:lvlOverride w:ilvl="${index}"><w:startOverride w:val="${level.start}"/></w:lvlOverride>`
+          : '',
+      )
+      .join('')
+    nums.push(
+      `<w:num w:numId="${entry.numId}"><w:abstractNumId w:val="${abstractId}"/>${overrides}</w:num>`,
+    )
+  }
   return (
     XML_HEADER +
     `<w:numbering xmlns:w="${NS_W}">` +
-    abstract(0, 'bullet') +
-    abstract(1, 'decimal') +
-    nums +
+    abstracts.join('') +
+    nums.join('') +
     `</w:numbering>`
   )
 }

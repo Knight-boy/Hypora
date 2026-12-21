@@ -28,7 +28,13 @@ export type DocxInline = DocxTextRun | DocxImageData | DocxSnapshotData
 export type DocxAlign = 'left' | 'center' | 'right'
 export type DocxParagraphStyle = 'normal' | 'quote' | 'footnote'
 
-export type DocxListItem = { inlines: DocxInline[]; checked?: boolean; level?: number }
+export type DocxListItem = {
+  inlines: DocxInline[]
+  checked?: boolean
+  level?: number
+  ordered?: boolean
+  start?: number
+}
 
 export type DocxTableRow = { header: boolean; cells: DocxInline[][] }
 

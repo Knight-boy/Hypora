@@ -28,7 +28,10 @@ const DOS_DATE = ((2026 - 1980) << 9) | (1 << 5) | 1
 const UTF8_FLAG = 0x0800
 const VERSION = 20
 
+const MAX_ENTRIES = 65535
+
 export function createZip(entries: ZipEntry[]): Buffer {
+  if (entries.length > MAX_ENTRIES) throw new Error('ZIP 条目过多')
   const localParts: Buffer[] = []
   const centralParts: Buffer[] = []
   let offset = 0

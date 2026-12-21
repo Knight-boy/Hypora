@@ -7,6 +7,7 @@ import type {
   DocxSnapshotKind,
   DocxTableRow,
 } from '../../shared/docx'
+import { isSafeSnapshotHtml } from './snapshotHtml'
 
 export type DocxExportRequest = { model: DocxModel; defaultName: string; directory?: string }
 
@@ -15,11 +16,15 @@ const MAX_NODES = 200000
 const MAX_TEXT_CHARS = 2_000_000
 const MAX_SNAPSHOTS = 500
 const MAX_SNAPSHOT_HTML_CHARS = 1_000_000
+const MAX_SNAPSHOT_HTML_TOTAL_CHARS = 4_000_000
+const MAX_IMAGES = 2000
 const MAX_IMAGE_DATA_URL_CHARS = 30_000_000
+const MAX_IMAGE_TOTAL_CHARS = 60_000_000
 const MAX_LINKS_CHARS = 2048
 const MAX_COLORS = 10000
 const MAX_NAME_CHARS = 512
 const MAX_DIRECTORY_CHARS = 4096
+const MAX_LIST_START = 2_147_483_647
 
 const SNAPSHOT_KINDS = new Set<DocxSnapshotKind>(['math', 'mathBlock', 'mermaid', 'raster'])
 const ALIGNS = new Set<DocxAlign>(['left', 'center', 'right'])
@@ -27,9 +32,6 @@ const PARAGRAPH_STYLES = new Set<DocxParagraphStyle>(['normal', 'quote', 'footno
 const IMAGE_DATA_URL = /^data:image\/(png|jpeg|gif);base64,[A-Za-z0-9+/]+=*$/
 const LINK_URL = /^(https?:\/\/|mailto:)/i
 const COLOR = /^#[0-9a-fA-F]{6}$/
-const SNAPSHOT_SCRIPT = /<script\b/i
-const SNAPSHOT_EVENT = /\son[a-z]+\s*=/i
-const SNAPSHOT_JS_URL = /javascript:/i
 const BOOLEAN_RUN_FIELDS = [
   'bold',
   'italic',
@@ -41,7 +43,15 @@ const BOOLEAN_RUN_FIELDS = [
   'sub',
 ] as const
 
-type Counters = { nodes: number; textChars: number; snapshots: number; colors: number }
+type Counters = {
+  nodes: number
+  textChars: number
+  snapshots: number
+  snapshotHtmlChars: number
+  images: number
+  imageChars: number
+  colors: number
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -66,23 +76,24 @@ function validSnapshotBase(record: Record<string, unknown>, counters: Counters):
   ) {
     return false
   }
+  // 先计入总量再扫描，保证校验工作受配额约束。
+  counters.snapshots += 1
+  counters.snapshotHtmlChars += record.html.length
   if (
-    SNAPSHOT_SCRIPT.test(record.html) ||
-    SNAPSHOT_EVENT.test(record.html) ||
-    SNAPSHOT_JS_URL.test(record.html)
+    counters.snapshots > MAX_SNAPSHOTS ||
+    counters.snapshotHtmlChars > MAX_SNAPSHOT_HTML_TOTAL_CHARS
   ) {
     return false
   }
-  counters.snapshots += 1
-  return counters.snapshots <= MAX_SNAPSHOTS
+  return isSafeSnapshotHtml(record.html)
 }
 
-function validImageDataUrl(value: unknown): value is string {
-  return (
-    typeof value === 'string' &&
-    value.length <= MAX_IMAGE_DATA_URL_CHARS &&
-    IMAGE_DATA_URL.test(value)
-  )
+function validImageDataUrl(value: unknown, counters: Counters): value is string {
+  if (typeof value !== 'string' || value.length > MAX_IMAGE_DATA_URL_CHARS) return false
+  counters.images += 1
+  counters.imageChars += value.length
+  if (counters.images > MAX_IMAGES || counters.imageChars > MAX_IMAGE_TOTAL_CHARS) return false
+  return IMAGE_DATA_URL.test(value)
 }
 
 function validTextRun(record: Record<string, unknown>, counters: Counters): boolean {
@@ -92,6 +103,7 @@ function validTextRun(record: Record<string, unknown>, counters: Counters): bool
   for (const key of BOOLEAN_RUN_FIELDS) {
     if (!isOptionalBoolean(record, key)) return false
   }
+  if (record.sup === true && record.sub === true) return false
   if (record.link !== undefined) {
     if (
       typeof record.link !== 'string' ||
@@ -112,7 +124,7 @@ function validInline(value: unknown, counters: Counters): boolean {
   if (value.type === 'text') return validTextRun(value, counters)
   if (value.type === 'image') {
     if (value.alt !== undefined && typeof value.alt !== 'string') return false
-    return validImageDataUrl(value.dataUrl)
+    return validImageDataUrl(value.dataUrl, counters)
   }
   if (value.type === 'snapshot') return validSnapshotBase(value, counters)
   return false
@@ -128,7 +140,11 @@ function validInlines(value: unknown, counters: Counters): value is DocxInline[]
 
 function validTableRow(value: unknown, counters: Counters): value is DocxTableRow {
   if (!isRecord(value) || typeof value.header !== 'boolean' || !Array.isArray(value.cells)) return false
+  counters.nodes += 1
+  if (counters.nodes > MAX_NODES) return false
   for (const cell of value.cells) {
+    counters.nodes += 1
+    if (counters.nodes > MAX_NODES) return false
     if (!validInlines(cell, counters)) return false
   }
   return true
@@ -187,14 +203,29 @@ function validBlock(value: unknown, counters: Counters): value is DocxBlock {
       if (typeof value.ordered !== 'boolean' || !Array.isArray(value.items)) return false
       if (
         value.start !== undefined &&
-        (typeof value.start !== 'number' || !Number.isInteger(value.start) || value.start < 1)
+        (typeof value.start !== 'number' ||
+          !Number.isSafeInteger(value.start) ||
+          value.start < 1 ||
+          value.start > MAX_LIST_START)
       ) {
         return false
       }
       for (const item of value.items) {
+        counters.nodes += 1
+        if (counters.nodes > MAX_NODES) return false
         if (!isRecord(item)) return false
         if (!validInlines(item.inlines, counters)) return false
         if (!isOptionalBoolean(item, 'checked')) return false
+        if (item.ordered !== undefined && typeof item.ordered !== 'boolean') return false
+        if (
+          item.start !== undefined &&
+          (typeof item.start !== 'number' ||
+            !Number.isSafeInteger(item.start) ||
+            item.start < 1 ||
+            item.start > MAX_LIST_START)
+        ) {
+          return false
+        }
         if (
           item.level !== undefined &&
           (typeof item.level !== 'number' ||
@@ -210,6 +241,8 @@ function validBlock(value: unknown, counters: Counters): value is DocxBlock {
     case 'table': {
       if (value.align !== undefined) {
         if (!Array.isArray(value.align)) return false
+        counters.nodes += value.align.length
+        if (counters.nodes > MAX_NODES) return false
         for (const align of value.align) {
           if (align !== null && (typeof align !== 'string' || !ALIGNS.has(align as DocxAlign))) {
             return false
@@ -224,7 +257,7 @@ function validBlock(value: unknown, counters: Counters): value is DocxBlock {
     }
     case 'image': {
       if (value.alt !== undefined && typeof value.alt !== 'string') return false
-      return validImageDataUrl(value.dataUrl)
+      return validImageDataUrl(value.dataUrl, counters)
     }
     case 'snapshot':
       return validSnapshotBase(value, counters)
@@ -249,7 +282,15 @@ export function parseDocxExportRequest(value: unknown): DocxExportRequest | null
   }
   if (!isRecord(model) || !Array.isArray(model.blocks)) return null
   if (model.blocks.length > MAX_BLOCKS) return null
-  const counters: Counters = { nodes: 0, textChars: 0, snapshots: 0, colors: 0 }
+  const counters: Counters = {
+    nodes: 0,
+    textChars: 0,
+    snapshots: 0,
+    snapshotHtmlChars: 0,
+    images: 0,
+    imageChars: 0,
+    colors: 0,
+  }
   for (const block of model.blocks) {
     if (!validBlock(block, counters)) return null
   }

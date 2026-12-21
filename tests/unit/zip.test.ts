@@ -2,6 +2,14 @@ import { expect, test } from 'vitest'
 import { createZip } from '../../src/main/lib/zip'
 import { readZip } from '../helpers/zipReader'
 
+test('createZip 拒绝超过 ZIP 条目数上限的输入', () => {
+  const entries = Array.from({ length: 65536 }, (_, index) => ({
+    name: `f${index}`,
+    data: new Uint8Array(),
+  }))
+  expect(() => createZip(entries)).toThrow('ZIP 条目过多')
+})
+
 test('createZip 打包多个文件并能被读回', () => {
   const big = '重复内容'.repeat(5000)
   const zip = createZip([

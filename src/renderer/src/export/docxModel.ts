@@ -153,6 +153,17 @@ function isBlockElement(el: Element): boolean {
   if (tag === 'section' && isFootnoteSection(el)) return true
   if (el.classList.contains('footnotes')) return true
   if (tag === 'math' && el.getAttribute('display') === 'block') return true
+  if (tag === 'div' || tag === 'section') {
+    if (Array.from(el.children).some((child) => isBlockElement(child))) return true
+    const significant = significantChildren(el)
+    if (
+      significant.length === 1 &&
+      significant[0].nodeType === 1 &&
+      (significant[0] as Element).tagName.toLowerCase() === 'img'
+    ) {
+      return true
+    }
+  }
   return false
 }
 
@@ -265,10 +276,14 @@ function blockImageFromImg(el: Element): DocxImageBlock | DocxSnapshotData | nul
   return null
 }
 
-function convertParagraph(el: Element, blocks: DocxBlock[], options: ConvertOptions): void {
-  const significant = Array.from(el.childNodes).filter(
+function significantChildren(el: Element): Node[] {
+  return Array.from(el.childNodes).filter(
     (node) => node.nodeType === 1 || (node.nodeType === 3 && (node.nodeValue ?? '').trim() !== ''),
   )
+}
+
+function convertParagraph(el: Element, blocks: DocxBlock[], options: ConvertOptions): void {
+  const significant = significantChildren(el)
   if (significant.length === 1 && significant[0].nodeType === 1) {
     const child = significant[0] as Element
     if (child.tagName.toLowerCase() === 'img') {
@@ -296,13 +311,22 @@ function directInputCheckbox(li: Element): Element | null {
   return null
 }
 
+const MAX_LIST_START = 2_147_483_647
+
+function listStart(listEl: Element): number | undefined {
+  if (listEl.tagName.toLowerCase() !== 'ol') return undefined
+  const attr = listEl.getAttribute('start')
+  if (attr === null) return undefined
+  const parsed = Number.parseInt(attr, 10)
+  return Number.isFinite(parsed) && parsed >= 1 && parsed <= MAX_LIST_START ? parsed : undefined
+}
+
 function convertList(el: Element, blocks: DocxBlock[]): void {
-  const tag = el.tagName.toLowerCase()
-  const ordered = tag === 'ol'
-  const startAttr = el.getAttribute('start')
-  const parsedStart = startAttr === null ? NaN : Number.parseInt(startAttr, 10)
+  const ordered = el.tagName.toLowerCase() === 'ol'
   const items: DocxListItem[] = []
   const walkList = (listEl: Element, level: number): void => {
+    const listOrdered = listEl.tagName.toLowerCase() === 'ol'
+    const start = listStart(listEl)
     for (const li of Array.from(listEl.children)) {
       if (li.tagName.toLowerCase() !== 'li') continue
       const checkbox = directInputCheckbox(li)
@@ -324,7 +348,11 @@ function convertList(el: Element, blocks: DocxBlock[]): void {
       trimInlines(inlines)
       const item: DocxListItem = { inlines }
       if (checkbox) item.checked = checkbox.hasAttribute('checked')
-      if (level > 0) item.level = level
+      if (level > 0) {
+        item.level = level
+        item.ordered = listOrdered
+        if (start !== undefined) item.start = start
+      }
       items.push(item)
       for (const child of Array.from(li.children)) {
         const childTag = child.tagName.toLowerCase()
@@ -334,7 +362,8 @@ function convertList(el: Element, blocks: DocxBlock[]): void {
   }
   walkList(el, 0)
   const list: Extract<DocxBlock, { type: 'list' }> = { type: 'list', ordered, items }
-  if (ordered && Number.isFinite(parsedStart) && parsedStart >= 1) list.start = parsedStart
+  const start = listStart(el)
+  if (start !== undefined) list.start = start
   blocks.push(list)
 }
 
@@ -346,8 +375,22 @@ function tableAlign(cell: Element): DocxAlign | null {
   return (match?.[1] as DocxAlign | undefined) ?? null
 }
 
+function directTableRows(table: Element): Element[] {
+  const rows: Element[] = []
+  for (const child of Array.from(table.children)) {
+    const tag = child.tagName.toLowerCase()
+    if (tag === 'tr') rows.push(child)
+    else if (tag === 'thead' || tag === 'tbody' || tag === 'tfoot') {
+      for (const row of Array.from(child.children)) {
+        if (row.tagName.toLowerCase() === 'tr') rows.push(row)
+      }
+    }
+  }
+  return rows
+}
+
 function convertTable(el: Element, blocks: DocxBlock[]): void {
-  const rowsEl = Array.from(el.querySelectorAll('tr'))
+  const rowsEl = directTableRows(el)
   const rows: DocxTableRow[] = []
   const aligns: (DocxAlign | null)[] = []
   let maxColumns = 0
@@ -516,6 +559,18 @@ function convertBlockElement(el: Element, blocks: DocxBlock[], options: ConvertO
     if (hasBlockChild) {
       convertNodes(Array.from(el.childNodes), blocks, options)
       return
+    }
+    const significant = significantChildren(el)
+    if (
+      significant.length === 1 &&
+      significant[0].nodeType === 1 &&
+      (significant[0] as Element).tagName.toLowerCase() === 'img'
+    ) {
+      const block = blockImageFromImg(significant[0] as Element)
+      if (block) {
+        blocks.push(block)
+        return
+      }
     }
   }
   const inlines = collectInline(el, options.inlineStyle ?? {})
