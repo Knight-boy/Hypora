@@ -67,7 +67,7 @@ Markdown
 纯类型 + 纯函数，主进程与渲染进程共用、可在 Vitest 直接测：
 
 - `DocxRun`：`{ type: 'text'; text: string; bold?; italic?; underline?; strike?; code?; highlight?; sup?; sub?; link?: string; color?: string }`。
-- `DocxInline`：`DocxRun | { type: 'image'; dataUrl; alt? } | { type: 'snapshot'; kind: 'math' | 'mathBlock' | 'mermaid' | 'svg'; html: string; alt: string }`。行内公式、行内图片、标题/列表项/表格单元格里的图片都以行内元素保留在原有文字流中，不拆成块、不丢失位置。
+- `DocxInline`：`DocxRun | { type: 'image'; dataUrl; alt? } | { type: 'snapshot'; kind: 'math' | 'mathBlock' | 'mermaid' | 'raster'; html: string; alt: string }`。行内公式、行内图片、标题/列表项/表格单元格里的图片都以行内元素保留在原有文字流中，不拆成块、不丢失位置。
 - `DocxBlock`：
   - `paragraph`（`style?: 'normal' | 'quote' | 'footnote'`、`inlines: DocxInline[]`）
   - `heading`（`level: 1..6`、`inlines: DocxInline[]`）
@@ -75,8 +75,9 @@ Markdown
   - `list`（`ordered`、`start?`、`items: { inlines: DocxInline[]; checked?: boolean; level?: number }[]`；嵌套列表展开为 `level` 缩进）
   - `table`（`align`、`rows: { header, cells: DocxInline[][] }[]`）
   - `image`（`dataUrl`、`alt?`；独立成块的图片，居中并按比例缩放）
-  - `snapshot`（独立成块的公式 / Mermaid / SVG 图片，居中）
+  - `snapshot`（独立成块的公式 / Mermaid / 其他需栅格化的图片，居中）
   - `hr`
+- `DOCX_SNAPSHOT_SCALE = 2`：快照按 2 倍像素栅格化，写入 Word 时按 1/2 像素换算显示尺寸，保证打印清晰又不过大。
 - 不允许任意 HTML 进入模型；渲染进程与主进程都不执行文档里的脚本。
 
 ### 渲染进程
@@ -84,7 +85,7 @@ Markdown
 - `src/renderer/src/export/docxModel.ts`：`htmlToDocxModel(html: string, css: string): DocxModel`
   - 用 `DOMParser` 遍历 `renderExportBody` 产出的 HTML。
   - 标题/段落/强调/链接/代码/引用/列表/任务项/表格/高亮/上下标/脚注区域分别映射。
-  - `<img>`：`data:image/png|jpeg|gif|webp` 直接作为 `image`；`data:image/svg+xml` 作为 `snapshot`。块级元素下的图片成为块级 `image`/`snapshot`，段落、标题、列表项、表格单元格等行内上下文中的图片成为 `DocxInline` 保留在原文字流中。
+  - `<img>`：`data:image/png|jpeg|gif` 直接作为 `image`；`data:image/svg+xml`、`webp` 等其他图片作为 `snapshot`（`kind: 'raster'`）。块级元素下的图片成为块级 `image`/`snapshot`，段落、标题、列表项、表格单元格等行内上下文中的图片成为 `DocxInline` 保留在原文字流中。
   - `<math>`、`.math-block`、`.mermaid-diagram`：块级的作为块级 `snapshot`，行内公式（`<math>` 在段落内）作为行内 `DocxInline`；`html` 为对应元素内联样式后的独立片段，附带导出 CSS，供主进程栅格化；`alt` 为公式/图表类型描述。
   - `.image-placeholder`、`.mermaid-error`：作为普通文字段落保留。
   - 原始 HTML 的 `u/sub/sup/kbd/mark/br/details/summary` 映射为等价 Word 字符格式或文字。
@@ -105,10 +106,11 @@ Markdown
   - 内联图片：`w:drawing` + `wp:inline`，按图片像素比换算 EMU；宽超过版心（约 6.5 英寸）按比例缩小。
   - 超链接：外部链接生成关系项 `w:hyperlink r:id`；文档内锚点（如脚注引用）作为普通文字。
   - 代码高亮：把既有 `hljs-*` 类按导出 CSS 的配色映射为文字颜色。
-- `src/main/lib/snapshot.ts`：`rasterizeSnapshots(snapshots, width): Promise<Buffer[]>`
-  - 复用 PDF 导出的隐藏窗口模式（`show: false`、`sandbox: true`、禁用脚本/JS？快照只需 HTML/CSS，不执行页面脚本）。
-  - 单个快照片段按 2 倍缩放放进固定宽度的页面，加载完成后取元素矩形并 `capturePage` 得到 PNG。
+- `src/main/lib/snapshot.ts`：`rasterizeSnapshot(snapshot: DocxSnapshot, options?: { timeoutMs?: number }): Promise<Buffer>`
+  - 复用 PDF 导出的隐藏窗口模式（`show: false`、`sandbox: true`）；快照是已净化的静态 HTML（主进程校验拒绝脚本与事件属性），测量尺寸时使用 `executeJavaScript`，不加载任何远程资源。
+  - 按 2 倍缩放（`DOCX_SNAPSHOT_SCALE`）渲染，加载完成后取 `#docx-snapshot` 元素矩形并 `capturePage` 得到 PNG；空图或尺寸为 0 视为失败。
   - 超时保护（如 10 秒）；任何失败都销毁窗口并让导出失败、在界面提示，不写目标文件。
+- `export.ts` 按 `collectSnapshots(model)` 的顺序逐个调用 `rasterizeSnapshot`，把结果放入 `Map<DocxSnapshot, Buffer>` 交给 `buildDocxEntries`；同一批里每个快照按出现顺序消耗对应 PNG。
 - `src/main/export.ts`
   - 新增 `IPC.exportDocx`：校验 `DocxModel` 结构（字段类型、数量上限、`data:` 图片前缀、snapshot HTML 不含 `<script`/事件属性），弹保存对话框（Word 文档过滤），栅格化 → 组装 → 写目标文件（先构建完整 Buffer 再写）。
   - 新增 `IPC.printDocument`：校验 HTML 字符串；在隐藏窗口加载后调用 `webContents.print({ silent: false, printBackground: true })`；回调 `true` 视为成功，`failureReason === 'cancelled'` 视为取消，其余报错；`finally` 销毁窗口并清理临时目录。
