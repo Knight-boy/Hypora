@@ -38,6 +38,7 @@ export type MenuAction =
   | 'toggleSidebar'
   | 'exportHtml'
   | 'exportPdf'
+  | 'exportWord'
   | 'quickOpen'
   | 'searchVault'
 
@@ -117,6 +118,7 @@ export const IPC = {
   getSettings: 'settings:get',
   updateSettings: 'settings:update',
   exportDocument: 'export:document',
+  exportDocx: 'export:docx',
   writeRecovery: 'recovery:write',
   deleteRecovery: 'recovery:delete',
   listRecoveries: 'recovery:list',

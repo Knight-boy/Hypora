@@ -54,6 +54,11 @@ export function installMenu(win: BrowserWindow): void {
           id: 'export-pdf',
           click: () => sendMenuAction(win, 'exportPdf'),
         },
+        {
+          label: '导出为 Word…',
+          id: 'export-word',
+          click: () => sendMenuAction(win, 'exportWord'),
+        },
         { type: 'separator' },
         {
           label: '自动保存',

@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 
 import type { Settings } from '../../shared/settings'
+import type { DocxModel } from '../../shared/docx'
 import type {
   ExportFormat,
   ExportResult,
@@ -67,6 +68,7 @@ declare global {
         defaultName: string,
         directory?: string,
       ): Promise<ExportResult>
+      exportDocx(model: DocxModel, defaultName: string, directory?: string): Promise<ExportResult>
       writeRecovery(payload: RecoveryWritePayload): Promise<boolean>
       deleteRecovery(payload: RecoveryDeletePayload): Promise<void>
       listRecoveries(): Promise<RecoveryEntry[]>

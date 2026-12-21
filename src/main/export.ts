@@ -1,7 +1,13 @@
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { collectSnapshots, type DocxSnapshotNode } from '../shared/docx'
 import { IPC, type ExportFormat, type ExportResult } from '../shared/ipc'
+import { writeFileAtomic } from './lib/atomicWrite'
+import { parseDocxExportRequest } from './lib/docxValidation'
+import { buildDocxEntries, type DocxBuildAssets } from './lib/docxWriter'
+import { rasterizeSnapshot } from './lib/snapshot'
+import { createZip } from './lib/zip'
 
 export type ExportRequest = {
   format: ExportFormat
@@ -25,7 +31,7 @@ export function parseExportRequest(value: unknown): ExportRequest | null {
   return { format, html, defaultName, directory }
 }
 
-function withExportExtension(name: string, format: ExportFormat): string {
+function withExportExtension(name: string, format: ExportFormat | 'docx'): string {
   const ext = `.${format}`
   return name.toLowerCase().endsWith(ext) ? name : `${name}${ext}`
 }
@@ -94,5 +100,42 @@ export function registerExportIpc(): void {
       }
     }
     return printPdf(request.html, filePath)
+  })
+
+  ipcMain.handle(IPC.exportDocx, async (event, payload: unknown): Promise<ExportResult> => {
+    const request = parseDocxExportRequest(payload)
+    if (request === null) return { ok: false, message: '无效的导出请求' }
+
+    const fileName = withExportExtension(request.defaultName, 'docx')
+    const parent =
+      BrowserWindow.getFocusedWindow() ?? BrowserWindow.fromWebContents(event.sender) ?? undefined
+    const options = {
+      title: '导出为 Word',
+      defaultPath: request.directory ? join(request.directory, fileName) : fileName,
+      filters: [
+        { name: 'Word 文档', extensions: ['docx'] },
+        { name: '所有文件', extensions: ['*'] },
+      ],
+    }
+    const dialogResult = parent
+      ? await dialog.showSaveDialog(parent, options)
+      : await dialog.showSaveDialog(options)
+    const filePath = dialogResult.filePath
+    if (dialogResult.canceled || !filePath) return { canceled: true }
+
+    try {
+      const snapshots = collectSnapshots(request.model)
+      const snapshotPngs = new Map<DocxSnapshotNode, Buffer>()
+      for (const snapshot of snapshots) {
+        snapshotPngs.set(snapshot, await rasterizeSnapshot(snapshot))
+      }
+      const assets: DocxBuildAssets = { snapshotPngs }
+      const entries = buildDocxEntries(request.model, assets)
+      const zip = createZip(entries)
+      await writeFileAtomic(filePath, zip)
+      return { ok: true, filePath }
+    } catch (error) {
+      return { ok: false, message: errorMessage(error) }
+    }
   })
 }

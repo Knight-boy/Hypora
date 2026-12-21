@@ -60,6 +60,14 @@ test('重命名失败时抛出错误并清理临时文件', async () => {
   expect(await readdir(dir)).toEqual(['target'])
 })
 
+test('写入任意二进制字节', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'hypora-atomic-'))
+  const target = join(dir, 'doc.bin')
+  const bytes = new Uint8Array([0, 255, 1, 2, 128])
+  await writeFileAtomic(target, bytes)
+  expect([...await readFile(target)]).toEqual([...bytes])
+})
+
 test('写入后先 sync 临时文件再 rename', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'hypora-atomic-'))
   const target = join(dir, 'durable.json')

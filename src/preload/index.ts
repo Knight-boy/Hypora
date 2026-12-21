@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { IpcRendererEvent } from 'electron'
+import type { DocxModel } from '../shared/docx'
 import { IPC } from '../shared/ipc'
 import type { Settings } from '../shared/settings'
 import type {
@@ -200,6 +201,11 @@ contextBridge.exposeInMainWorld('hypora', {
     directory?: string,
   ): Promise<ExportResult> =>
     ipcRenderer.invoke(IPC.exportDocument, { format, html, defaultName, directory }),
+  exportDocx: (
+    model: DocxModel,
+    defaultName: string,
+    directory?: string,
+  ): Promise<ExportResult> => ipcRenderer.invoke(IPC.exportDocx, { model, defaultName, directory }),
   writeRecovery: (payload: RecoveryWritePayload): Promise<boolean> =>
     ipcRenderer.invoke(IPC.writeRecovery, payload),
   deleteRecovery: (payload: RecoveryDeletePayload): Promise<void> =>

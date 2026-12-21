@@ -1959,6 +1959,33 @@ export function useDocument(): UseDocument {
     [readCurrentMarkdown, showNotice],
   )
 
+  const exportWord = useCallback(async (): Promise<void> => {
+    const active = activeTabOf(stateRef.current)
+    if (active === null) return
+    const markdown = readCurrentMarkdown() ?? active.markdown
+    const filePath = active.filePath
+    const name = filePath ? (filePath.split(/[\\/]/).pop() ?? '') : ''
+    const title = filePath ? name.replace(/\.md$/i, '') : '未命名'
+    const defaultName = `${title}.docx`
+    const directory = filePath && /[\\/]/.test(filePath) ? filePath.replace(/[\\/][^\\/]*$/, '') : undefined
+    try {
+      const { buildDocxModel } = await import('./export/buildExportDocument')
+      const model = await buildDocxModel({
+        markdown,
+        title,
+        documentPath: filePath,
+        pendingAssetsDir: window.hypora.pendingAssetsDir,
+      })
+      const result = await window.hypora.exportDocx(model, defaultName, directory)
+      if ('canceled' in result) return
+      if (result.ok) showNotice(`已导出：${result.filePath}`)
+      else showNotice(`导出失败：${result.message}`)
+    } catch (error) {
+      console.error('[Hypora] 导出失败', error)
+      showNotice('导出失败')
+    }
+  }, [readCurrentMarkdown, showNotice])
+
   const closeTableDialog = useCallback((): void => {
     setTableDialogOpen(false)
   }, [])
@@ -2003,6 +2030,7 @@ export function useDocument(): UseDocument {
       else if (action === 'toggleSidebar') toggleSidebar()
       else if (action === 'exportHtml') void exportDocument('html')
       else if (action === 'exportPdf') void exportDocument('pdf')
+      else if (action === 'exportWord') void exportWord()
       else if (action === 'quickOpen') setNavigationDialog('quick-open')
       else if (action === 'searchVault') setNavigationDialog('search')
     },
@@ -2012,6 +2040,7 @@ export function useDocument(): UseDocument {
       closeDocument,
       createNew,
       exportDocument,
+      exportWord,
       nextTab,
       openDialog,
       openFolder,

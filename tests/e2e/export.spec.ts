@@ -82,6 +82,7 @@ test('欢迎页没有打开文档时触发导出菜单不崩溃', async () => {
   await app.evaluate(({ Menu }) => {
     Menu.getApplicationMenu()?.getMenuItemById('export-html')?.click()
     Menu.getApplicationMenu()?.getMenuItemById('export-pdf')?.click()
+    Menu.getApplicationMenu()?.getMenuItemById('export-word')?.click()
   })
   await page.waitForTimeout(300)
   await expect(page.getByRole('heading', { name: 'Hypora' })).toBeVisible()
