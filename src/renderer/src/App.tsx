@@ -10,6 +10,7 @@ import { Outline } from './outline/Outline'
 import { QuickOpenDialog } from './quickopen/QuickOpenDialog'
 import { quickOpenItems } from './quickopen/quickOpen'
 import { VaultSearchDialog } from './search/VaultSearchDialog'
+import { VersionDialog } from './versions/VersionDialog'
 import { SourceEditor, type SourceEditorHandle } from './source/SourceEditor'
 import { TabBar } from './tabs/TabBar'
 import './sidebar.css'
@@ -473,6 +474,7 @@ function App(): React.JSX.Element {
           onClose={doc.closeTab}
           onNew={doc.createNew}
           onReveal={doc.revealFile}
+          onVersionHistory={doc.openVersionHistory}
           onMove={doc.moveTab}
           onTogglePin={doc.togglePinTab}
           onCloseOthers={doc.closeOtherTabs}
@@ -622,6 +624,15 @@ function App(): React.JSX.Element {
             doc.closeNavigationDialog()
           }}
           onClose={doc.closeNavigationDialog}
+        />
+      )}
+      {doc.versionDialog !== null && (
+        <VersionDialog
+          filePath={doc.versionDialog.filePath}
+          onRestore={(content) => {
+            void doc.restoreVersion(content)
+          }}
+          onClose={doc.closeVersionDialog}
         />
       )}
       {doc.tableDialogOpen && (

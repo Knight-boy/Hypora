@@ -17,6 +17,7 @@ export type TabBarProps = {
   onClose: (id: string) => void
   onNew: () => void
   onReveal: (filePath: string) => void
+  onVersionHistory: (id: string) => void
   onMove: (id: string, toIndex: number) => void
   onTogglePin: (id: string) => void
   onCloseOthers: (id: string) => void
@@ -77,6 +78,7 @@ export function TabBar({
   onClose,
   onNew,
   onReveal,
+  onVersionHistory,
   onMove,
   onTogglePin,
   onCloseOthers,
@@ -403,6 +405,18 @@ export function TabBar({
               在文件夹中显示
             </button>
           )}
+          <button
+            type="button"
+            role="menuitem"
+            className="tab-menu-item"
+            onClick={() => {
+              const tabId = menu.tabId
+              setMenu(null)
+              onVersionHistory(tabId)
+            }}
+          >
+            历史版本…
+          </button>
           <button
             type="button"
             role="menuitem"

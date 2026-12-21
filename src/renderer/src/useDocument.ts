@@ -80,6 +80,10 @@ export type UseDocument = {
   findRequest: { replace: boolean; seq: number } | null
   navigationDialog: 'quick-open' | 'search' | null
   closeNavigationDialog: () => void
+  versionDialog: { tabId: string; filePath: string } | null
+  openVersionHistory: (tabId: string) => void
+  closeVersionDialog: () => void
+  restoreVersion: (content: string) => Promise<void>
   externalChange: ExternalChange | null
   openPath: (filePath: string) => void
   openLink: (target: LinkTarget) => void
@@ -161,6 +165,7 @@ export function useDocument(): UseDocument {
   const [tableDialogOpen, setTableDialogOpen] = useState(false)
   const [findRequest, setFindRequest] = useState<{ replace: boolean; seq: number } | null>(null)
   const [navigationDialog, setNavigationDialog] = useState<'quick-open' | 'search' | null>(null)
+  const [versionDialog, setVersionDialog] = useState<{ tabId: string; filePath: string } | null>(null)
   const [sourceMode, setSourceMode] = useState(false)
   const [sidebarVisible, setSidebarVisible] = useState(DEFAULT_SETTINGS.sidebarVisible)
   const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SETTINGS.sidebarWidth)
@@ -1513,6 +1518,47 @@ export function useDocument(): UseDocument {
     [closeTab, refreshVault, showNotice, vaultPathBlocked],
   )
 
+  const openVersionHistory = useCallback(
+    (tabId: string): void => {
+      const tab = tabOf(tabId)
+      if (tab === null || tab.filePath === null) return
+      setVersionDialog({ tabId, filePath: tab.filePath })
+    },
+    [tabOf],
+  )
+
+  const closeVersionDialog = useCallback((): void => {
+    setVersionDialog(null)
+  }, [])
+
+  const restoreVersion = useCallback(
+    async (content: string): Promise<void> => {
+      const target = versionDialog
+      if (target === null) return
+      if (activeTabOf(stateRef.current)?.id !== target.tabId) await switchToTab(target.tabId)
+      const tab = tabOf(target.tabId)
+      if (tab === null || activeTabOf(stateRef.current)?.id !== tab.id) return
+      const key = nextEditorKeyRef.current
+      nextEditorKeyRef.current += 1
+      recoveryTrackerRef.current.forget(tab.id)
+      apply({
+        type: 'replaceContent',
+        id: tab.id,
+        markdown: content,
+        encoding: tab.encoding,
+        lineEnding: tab.lineEnding,
+        dirty: true,
+        editorKey: key,
+        savedMarkdown: tab.savedMarkdown,
+        diskBaseline: tab.diskBaseline,
+      })
+      mountTab(content, key, null, true)
+      setVersionDialog(null)
+      showNotice('已载入历史版本，保存后才会写入磁盘')
+    },
+    [apply, mountTab, showNotice, switchToTab, tabOf, versionDialog],
+  )
+
   const closeDocument = useCallback((): void => {
     const active = activeTabOf(stateRef.current)
     if (active !== null) closeTab(active.id)
@@ -2132,6 +2178,10 @@ export function useDocument(): UseDocument {
     findRequest,
     navigationDialog,
     closeNavigationDialog,
+    versionDialog,
+    openVersionHistory,
+    closeVersionDialog,
+    restoreVersion,
     externalChange: activeTab?.externalChange ?? null,
     openPath,
     openLink,
