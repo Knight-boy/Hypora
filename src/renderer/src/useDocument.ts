@@ -1986,6 +1986,30 @@ export function useDocument(): UseDocument {
     }
   }, [readCurrentMarkdown, showNotice])
 
+  const printDocument = useCallback(async (): Promise<void> => {
+    const active = activeTabOf(stateRef.current)
+    if (active === null) return
+    const markdown = readCurrentMarkdown() ?? active.markdown
+    const filePath = active.filePath
+    const name = filePath ? (filePath.split(/[\\/]/).pop() ?? '') : ''
+    const title = filePath ? name.replace(/\.md$/i, '') : '未命名'
+    try {
+      const { buildExportDocument } = await import('./export/buildExportDocument')
+      const html = await buildExportDocument({
+        markdown,
+        title,
+        documentPath: filePath,
+        pendingAssetsDir: window.hypora.pendingAssetsDir,
+      })
+      const result = await window.hypora.printDocument(html)
+      if ('canceled' in result || result.ok) return
+      showNotice(`打印失败：${result.message}`)
+    } catch (error) {
+      console.error('[Hypora] 打印失败', error)
+      showNotice('打印失败')
+    }
+  }, [readCurrentMarkdown, showNotice])
+
   const closeTableDialog = useCallback((): void => {
     setTableDialogOpen(false)
   }, [])
@@ -2031,6 +2055,7 @@ export function useDocument(): UseDocument {
       else if (action === 'exportHtml') void exportDocument('html')
       else if (action === 'exportPdf') void exportDocument('pdf')
       else if (action === 'exportWord') void exportWord()
+      else if (action === 'printDocument') void printDocument()
       else if (action === 'quickOpen') setNavigationDialog('quick-open')
       else if (action === 'searchVault') setNavigationDialog('search')
     },
@@ -2045,6 +2070,7 @@ export function useDocument(): UseDocument {
       openDialog,
       openFolder,
       prevTab,
+      printDocument,
       requestFind,
       save,
       toggleAutoSave,

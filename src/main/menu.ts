@@ -59,6 +59,12 @@ export function installMenu(win: BrowserWindow): void {
           id: 'export-word',
           click: () => sendMenuAction(win, 'exportWord'),
         },
+        {
+          label: '打印…',
+          id: 'print-document',
+          accelerator: 'CommandOrControl+Shift+P',
+          click: () => sendMenuAction(win, 'printDocument'),
+        },
         { type: 'separator' },
         {
           label: '自动保存',

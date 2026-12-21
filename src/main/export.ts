@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { collectSnapshots, type DocxSnapshotNode } from '../shared/docx'
-import { IPC, type ExportFormat, type ExportResult } from '../shared/ipc'
+import { IPC, type ExportFormat, type ExportResult, type PrintResult } from '../shared/ipc'
 import { writeFileAtomic } from './lib/atomicWrite'
 import { parseDocxExportRequest } from './lib/docxValidation'
 import { buildDocxEntries, type DocxBuildAssets } from './lib/docxWriter'
@@ -36,13 +36,17 @@ function withExportExtension(name: string, format: ExportFormat | 'docx'): strin
   return name.toLowerCase().endsWith(ext) ? name : `${name}${ext}`
 }
 
-async function printPdf(html: string, filePath: string): Promise<ExportResult> {
+async function withHtmlWindow<T>(
+  html: string,
+  options: { javascript: boolean },
+  run: (win: BrowserWindow) => Promise<T>,
+): Promise<T> {
   const tempDir = await mkdtemp(join(app.getPath('temp'), 'hypora-export-'))
   const tempFile = join(tempDir, 'export.html')
   let win: BrowserWindow | null = null
   try {
     await writeFile(tempFile, html, 'utf8')
-    win = new BrowserWindow({
+    const browserWindow = new BrowserWindow({
       show: false,
       width: 900,
       height: 1200,
@@ -50,15 +54,12 @@ async function printPdf(html: string, filePath: string): Promise<ExportResult> {
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
-        javascript: false,
+        javascript: options.javascript,
       },
     })
-    await win.loadFile(tempFile)
-    const pdf = await win.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true })
-    await writeFile(filePath, pdf)
-    return { ok: true, filePath }
-  } catch (error) {
-    return { ok: false, message: errorMessage(error) }
+    win = browserWindow
+    await browserWindow.loadFile(tempFile)
+    return await run(browserWindow)
   } finally {
     if (win && !win.isDestroyed()) win.destroy()
     try {
@@ -67,6 +68,36 @@ async function printPdf(html: string, filePath: string): Promise<ExportResult> {
       // 忽略临时目录清理失败
     }
   }
+}
+
+async function printPdf(html: string, filePath: string): Promise<ExportResult> {
+  try {
+    return await withHtmlWindow(html, { javascript: false }, async (win) => {
+      const pdf = await win.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true })
+      await writeFile(filePath, pdf)
+      return { ok: true, filePath }
+    })
+  } catch (error) {
+    return { ok: false, message: errorMessage(error) }
+  }
+}
+
+function printDocumentHtml(html: string): Promise<PrintResult> {
+  return withHtmlWindow(html, { javascript: false }, (win) => {
+    return new Promise<PrintResult>((resolve) => {
+      win.webContents.print(
+        { silent: false, printBackground: true },
+        (success, failureReason) => {
+          if (success) resolve({ ok: true })
+          else if (failureReason === 'cancelled' || failureReason === 'canceled') {
+            resolve({ canceled: true })
+          } else {
+            resolve({ ok: false, message: failureReason || '未知错误' })
+          }
+        },
+      )
+    })
+  })
 }
 
 export function registerExportIpc(): void {
@@ -134,6 +165,17 @@ export function registerExportIpc(): void {
       const zip = createZip(entries)
       await writeFileAtomic(filePath, zip)
       return { ok: true, filePath }
+    } catch (error) {
+      return { ok: false, message: errorMessage(error) }
+    }
+  })
+
+  ipcMain.handle(IPC.printDocument, async (_event, payload: unknown): Promise<PrintResult> => {
+    if (typeof payload !== 'string' || payload.length === 0 || payload.length > 50_000_000) {
+      return { ok: false, message: '无效的打印请求' }
+    }
+    try {
+      return await printDocumentHtml(payload)
     } catch (error) {
       return { ok: false, message: errorMessage(error) }
     }

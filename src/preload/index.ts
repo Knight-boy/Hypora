@@ -13,6 +13,7 @@ import type {
   PickDocumentResult,
   PickFolderResult,
   PickSavePathResult,
+  PrintResult,
   ReadDocumentResult,
   RecoveryContent,
   RecoveryDeletePayload,
@@ -76,6 +77,7 @@ function menuActionForKey(event: PreloadKeyboardEvent): MenuAction | null {
     if (key === 'l') return 'toggleSidebar'
     if (key === 'tab') return 'prevTab'
     if (key === 'f') return 'searchVault'
+    if (key === 'p') return 'printDocument'
     return null
   }
   if (key === 'n') return 'new'
@@ -206,6 +208,7 @@ contextBridge.exposeInMainWorld('hypora', {
     defaultName: string,
     directory?: string,
   ): Promise<ExportResult> => ipcRenderer.invoke(IPC.exportDocx, { model, defaultName, directory }),
+  printDocument: (html: string): Promise<PrintResult> => ipcRenderer.invoke(IPC.printDocument, html),
   writeRecovery: (payload: RecoveryWritePayload): Promise<boolean> =>
     ipcRenderer.invoke(IPC.writeRecovery, payload),
   deleteRecovery: (payload: RecoveryDeletePayload): Promise<void> =>

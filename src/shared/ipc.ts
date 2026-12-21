@@ -39,6 +39,7 @@ export type MenuAction =
   | 'exportHtml'
   | 'exportPdf'
   | 'exportWord'
+  | 'printDocument'
   | 'quickOpen'
   | 'searchVault'
 
@@ -47,6 +48,7 @@ export type ExportResult =
   | { canceled: true }
   | { ok: true; filePath: string }
   | { ok: false; message: string }
+export type PrintResult = { canceled: true } | { ok: true } | { ok: false; message: string }
 
 export type RecoveryKind = 'file' | 'untitled'
 export type RecoveryEntry = {
@@ -119,6 +121,7 @@ export const IPC = {
   updateSettings: 'settings:update',
   exportDocument: 'export:document',
   exportDocx: 'export:docx',
+  printDocument: 'export:print',
   writeRecovery: 'recovery:write',
   deleteRecovery: 'recovery:delete',
   listRecoveries: 'recovery:list',
