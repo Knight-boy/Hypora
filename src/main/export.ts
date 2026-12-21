@@ -6,6 +6,7 @@ import { IPC, type ExportFormat, type ExportResult, type PrintResult } from '../
 import { writeFileAtomic } from './lib/atomicWrite'
 import { parseDocxExportRequest } from './lib/docxValidation'
 import { buildDocxEntries, type DocxBuildAssets } from './lib/docxWriter'
+import { printResult } from './lib/printResult'
 import { rasterizeSnapshot } from './lib/snapshot'
 import { createZip } from './lib/zip'
 
@@ -36,6 +37,21 @@ function withExportExtension(name: string, format: ExportFormat | 'docx'): strin
   return name.toLowerCase().endsWith(ext) ? name : `${name}${ext}`
 }
 
+const LOAD_TIMEOUT_MS = 30000
+const PRINT_TIMEOUT_MS = 10 * 60 * 1000
+
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), timeoutMs)
+  })
+  try {
+    return await Promise.race([promise, timeout])
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
+}
+
 async function withHtmlWindow<T>(
   html: string,
   options: { javascript: boolean },
@@ -58,7 +74,7 @@ async function withHtmlWindow<T>(
       },
     })
     win = browserWindow
-    await browserWindow.loadFile(tempFile)
+    await withTimeout(browserWindow.loadFile(tempFile), LOAD_TIMEOUT_MS, '导出页面加载超时')
     return await run(browserWindow)
   } finally {
     if (win && !win.isDestroyed()) win.destroy()
@@ -85,16 +101,20 @@ async function printPdf(html: string, filePath: string): Promise<ExportResult> {
 function printDocumentHtml(html: string): Promise<PrintResult> {
   return withHtmlWindow(html, { javascript: false }, (win) => {
     return new Promise<PrintResult>((resolve) => {
+      let settled = false
+      const finish = (result: PrintResult): void => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        resolve(result)
+      }
+      const timer = setTimeout(
+        () => finish({ ok: false, message: '打印超时' }),
+        PRINT_TIMEOUT_MS,
+      )
       win.webContents.print(
         { silent: false, printBackground: true },
-        (success, failureReason) => {
-          if (success) resolve({ ok: true })
-          else if (failureReason === 'cancelled' || failureReason === 'canceled') {
-            resolve({ canceled: true })
-          } else {
-            resolve({ ok: false, message: failureReason || '未知错误' })
-          }
-        },
+        (success, failureReason) => finish(printResult(success, failureReason)),
       )
     })
   })

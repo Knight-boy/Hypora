@@ -24,7 +24,7 @@ async function patchPrint(
     ) {
       g.__printCalls.push({ options: options as PrintCall['options'], url: this.getURL() })
       if (g.__printMode === 'ok') callback(true)
-      else if (g.__printMode === 'cancel') callback(false, 'cancelled')
+      else if (g.__printMode === 'cancel') callback(false, 'Print job canceled')
       else callback(false, 'printer unavailable')
     }
   }, mode)
