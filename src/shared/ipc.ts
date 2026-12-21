@@ -82,6 +82,10 @@ export type VaultSearchFileResult = { filePath: string; matches: VaultSearchMatc
 export type VaultSearchResult =
   | { ok: true; files: VaultSearchFileResult[]; truncated: boolean }
   | { ok: false; message: string }
+export type VersionEntry = { id: string; savedAt: number; size: number }
+export type VersionListResult = { ok: true; versions: VersionEntry[] } | { ok: false; message: string }
+export type VersionReadResult = { ok: true; content: string; savedAt: number } | { ok: false; message: string }
+export type VersionRevealResult = { ok: true } | { ok: false; message: string }
 
 export type ImageSaveResult = { ok: true; relativePath: string } | { ok: false; message: string }
 export type RevealResult = { ok: true } | { ok: false; message: string }
@@ -116,4 +120,7 @@ export const IPC = {
   listRecoveries: 'recovery:list',
   readRecovery: 'recovery:read',
   discardRecovery: 'recovery:discard',
+  listVersions: 'versions:list',
+  readVersion: 'versions:read',
+  revealVersion: 'versions:reveal',
 } as const

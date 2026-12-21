@@ -78,6 +78,39 @@ test('磁盘文件不是 UTF-8 时返回 conflict 且不覆盖', async () => {
   expect(await fs.readFile(file)).toEqual(original)
 })
 
+test('替换前把磁盘旧内容交给备份回调', async () => {
+  const file = path.join(dir, 'a.md')
+  await fs.writeFile(file, '旧内容', 'utf8')
+  const seen: Array<{ content: string; encoding: string; lineEnding: string }> = []
+  const result = await writeDocumentFile(
+    file,
+    '新内容',
+    { encoding: 'utf8', lineEnding: 'lf' },
+    '旧内容',
+    async (previous) => {
+      seen.push(previous)
+    },
+  )
+  expect(result).toEqual({ ok: true, content: '新内容' })
+  expect(seen).toEqual([{ content: '旧内容', encoding: 'utf8', lineEnding: 'lf' }])
+})
+
+test('备份回调失败不阻塞保存', async () => {
+  const file = path.join(dir, 'a.md')
+  await fs.writeFile(file, '旧内容', 'utf8')
+  const result = await writeDocumentFile(
+    file,
+    '新内容',
+    { encoding: 'utf8', lineEnding: 'lf' },
+    '旧内容',
+    async () => {
+      throw new Error('backup failed')
+    },
+  )
+  expect(result).toEqual({ ok: true, content: '新内容' })
+  expect(await fs.readFile(file, 'utf8')).toBe('新内容')
+})
+
 test('写入失败时返回 io 错误而不是抛出异常', async () => {
   const result = await writeDocumentFile(path.join(dir, 'no-such-dir', 'a.md'), 'x', { encoding: 'utf8', lineEnding: 'lf' })
   expect(result).toMatchObject({ ok: false, code: 'io' })

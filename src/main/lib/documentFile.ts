@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { open, readFile, unlink } from 'node:fs/promises'
 import type {
+  DocumentSnapshot,
   LineEnding,
   ReadDocumentResult,
   TextEncoding,
@@ -46,19 +47,22 @@ export async function writeDocumentFile(
   content: string,
   options: { encoding: TextEncoding; lineEnding: LineEnding },
   expectedContent?: string,
+  onBeforeReplace?: (previous: DocumentSnapshot) => Promise<void>,
 ): Promise<WriteDocumentResult> {
-  if (expectedContent !== undefined) {
+  let previous: DocumentSnapshot | null = null
+  if (expectedContent !== undefined || onBeforeReplace !== undefined) {
     const current = await readDocumentFile(filePath)
     if (current.ok) {
-      if (current.content !== expectedContent) {
+      previous = { content: current.content, encoding: current.encoding, lineEnding: current.lineEnding }
+      if (expectedContent !== undefined && current.content !== expectedContent) {
         return {
           ok: false,
           code: 'conflict',
           message: '文件已在外部修改，已取消保存',
-          disk: { content: current.content, encoding: current.encoding, lineEnding: current.lineEnding },
+          disk: previous,
         }
       }
-    } else if (current.code !== 'not-found') {
+    } else if (current.code !== 'not-found' && expectedContent !== undefined) {
       return {
         ok: false,
         code: 'conflict',
@@ -77,6 +81,14 @@ export async function writeDocumentFile(
       await handle.sync()
     } finally {
       await handle.close()
+    }
+    if (previous !== null && onBeforeReplace !== undefined) {
+      // 备份是尽力而为：失败只记录日志，不阻塞保存。
+      try {
+        await onBeforeReplace(previous)
+      } catch (error) {
+        console.error('[Hypora] 备份旧版本失败', error)
+      }
     }
     await renameWithRetry(tempPath, filePath)
     return { ok: true, content }

@@ -13,6 +13,7 @@ import { prepareImagesForDocumentWrite, noteDocumentRoot, setActiveDocument } fr
 import { readDocumentFile, writeDocumentFile } from './lib/documentFile'
 import { createDocumentWatchers } from './lib/externalChange'
 import { noteOpenedFile } from './vault'
+import { backupVersion } from './versions'
 
 const documentWatchers = createDocumentWatchers((change) => {
   for (const win of BrowserWindow.getAllWindows()) {
@@ -68,6 +69,7 @@ export function registerDocumentIpc(): void {
         prepared.content,
         options,
         typeof expectedContent === 'string' ? expectedContent : undefined,
+        (previous) => backupVersion(filePath, previous),
       )
       if (result.ok) {
         await prepared.commit()

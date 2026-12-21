@@ -10,6 +10,7 @@ import { installMenu } from './menu'
 import { registerRecoveryIpc } from './recovery'
 import { flushSettings, registerSettingsIpc } from './settings'
 import { registerVaultIpc } from './vault'
+import { registerVersionIpc } from './versions'
 import { flushPendingBounds, initialWindowBounds, trackWindowBounds } from './windowBounds'
 
 const INITIAL_FILE_ARG = '--hypora-initial-file='
@@ -79,6 +80,7 @@ app.whenReady().then(() => {
   registerVaultIpc()
   registerExportIpc()
   registerRecoveryIpc()
+  registerVersionIpc()
   registerLinkIpc()
   createWindow()
 })

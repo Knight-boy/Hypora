@@ -22,6 +22,9 @@ import type {
   VaultListing,
   VaultMutationResult,
   VaultSearchResult,
+  VersionListResult,
+  VersionReadResult,
+  VersionRevealResult,
   WriteDocumentResult,
 } from '../shared/ipc'
 
@@ -204,4 +207,9 @@ contextBridge.exposeInMainWorld('hypora', {
   listRecoveries: (): Promise<RecoveryEntry[]> => ipcRenderer.invoke(IPC.listRecoveries),
   readRecovery: (id: string): Promise<RecoveryContent | null> => ipcRenderer.invoke(IPC.readRecovery, id),
   discardRecovery: (id: string): Promise<void> => ipcRenderer.invoke(IPC.discardRecovery, id),
+  listVersions: (filePath: string): Promise<VersionListResult> => ipcRenderer.invoke(IPC.listVersions, filePath),
+  readVersion: (filePath: string, id: string): Promise<VersionReadResult> =>
+    ipcRenderer.invoke(IPC.readVersion, filePath, id),
+  revealVersion: (filePath: string, id: string): Promise<VersionRevealResult> =>
+    ipcRenderer.invoke(IPC.revealVersion, filePath, id),
 })

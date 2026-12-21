@@ -21,6 +21,9 @@ import type {
   VaultListing,
   VaultMutationResult,
   VaultSearchResult,
+  VersionListResult,
+  VersionReadResult,
+  VersionRevealResult,
   WriteDocumentResult,
 } from '../../shared/ipc'
 
@@ -69,6 +72,9 @@ declare global {
       listRecoveries(): Promise<RecoveryEntry[]>
       readRecovery(id: string): Promise<RecoveryContent | null>
       discardRecovery(id: string): Promise<void>
+      listVersions(filePath: string): Promise<VersionListResult>
+      readVersion(filePath: string, id: string): Promise<VersionReadResult>
+      revealVersion(filePath: string, id: string): Promise<VersionRevealResult>
     }
   }
 }
