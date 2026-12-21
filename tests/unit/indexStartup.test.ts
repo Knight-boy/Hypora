@@ -44,6 +44,7 @@ vi.mock('../../src/main/links', () => ({
   hardenWindowNavigation: vi.fn(),
 }))
 vi.mock('../../src/main/recovery', () => ({ registerRecoveryIpc: vi.fn() }))
+vi.mock('../../src/main/versions', () => ({ registerVersionIpc: vi.fn() }))
 vi.mock('../../src/main/windowBounds', () => ({
   initialWindowBounds: () => null,
   trackWindowBounds: vi.fn(),
