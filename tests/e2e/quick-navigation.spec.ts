@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
+import { rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { copyFixtureDir, launchApp } from './helpers'
 
 async function openVault(app: ElectronApplication, page: Page, dir: string): Promise<void> {
@@ -79,6 +81,27 @@ test('没有打开文件夹时搜索给出提示且可 Esc 关闭', async () => 
   await expect(dialog).toContainText('请先打开一个文件夹')
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
+  await app.close()
+})
+
+test('全库搜索索引随外部修改与删除更新', async () => {
+  const dir = await copyFixtureDir('vault')
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await openVault(app, page, dir)
+  await page.keyboard.press('Control+Shift+F')
+  const dialog = page.getByRole('dialog', { name: '全库搜索' })
+  const input = dialog.getByRole('textbox')
+  await input.fill('第一份')
+  await expect(dialog.locator('.vault-search-match')).toHaveCount(1)
+
+  writeFileSync(join(dir, '笔记一.md'), '# 笔记一\n\n新增内容。\n', 'utf8')
+  await input.fill('新增内容')
+  await expect(dialog.locator('.vault-search-match')).toHaveCount(1)
+
+  rmSync(join(dir, '子目录', '笔记二.md'))
+  await input.fill('第二份')
+  await expect(dialog.locator('.vault-search-match')).toHaveCount(0)
   await app.close()
 })
 

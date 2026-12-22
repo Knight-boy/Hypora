@@ -18,12 +18,27 @@ import { noteVaultRoot } from './images'
 import { readDocumentFile } from './lib/documentFile'
 import { buildVaultTree } from './lib/vaultTree'
 import { findMatchesInText } from './lib/vaultSearch'
+import { createVaultSearchIndex } from './lib/vaultSearchIndex'
 import { loadSettings, updateSettings, updateSettingsWith } from './settings'
 
 const WATCH_COALESCE_MS = 300
 const SEARCH_MAX_FILE_BYTES = 2 * 1024 * 1024
 const SEARCH_PER_FILE_LIMIT = 20
 const SEARCH_TOTAL_LIMIT = 200
+
+// 全库搜索的增量文本索引：目录与 mtime 每次核对，只有变化的文件才重新读取。
+const searchIndex = createVaultSearchIndex({
+  listFiles: async (folder) =>
+    (await collectRelativePaths(folder))
+      .filter((relativePath) => relativePath.toLowerCase().endsWith('.md'))
+      .map((relativePath) => join(folder, relativePath)),
+  statFile: (filePath) => stat(filePath),
+  readFile: async (filePath) => {
+    const read = await readDocumentFile(filePath)
+    return read.ok ? read.content : null
+  },
+  maxFileBytes: SEARCH_MAX_FILE_BYTES,
+})
 
 let currentFolder: string | null = null
 let watcher: FSWatcher | null = null
@@ -258,26 +273,19 @@ export function registerVaultIpc(): void {
     const folder = currentFolder
     if (folder === null) return { ok: false, message: '请先打开一个文件夹' }
     if (typeof query !== 'string' || query.trim().length === 0) return { ok: true, files: [], truncated: false }
-    const relativePaths = (await collectRelativePaths(folder))
-      .filter((relativePath) => relativePath.toLowerCase().endsWith('.md'))
-      .sort((a, b) => a.localeCompare(b))
+    const indexed = await searchIndex.files(folder)
+    const filePaths = [...indexed.keys()].sort((a, b) => a.localeCompare(b))
     const files: VaultSearchFileResult[] = []
     let remaining = SEARCH_TOTAL_LIMIT
     let truncated = false
-    for (const relativePath of relativePaths) {
+    for (const filePath of filePaths) {
       if (remaining <= 0) {
         truncated = true
         break
       }
-      const filePath = join(folder, relativePath)
-      try {
-        if ((await stat(filePath)).size > SEARCH_MAX_FILE_BYTES) continue
-      } catch {
-        continue
-      }
-      const read = await readDocumentFile(filePath)
-      if (!read.ok) continue
-      const found = findMatchesInText(read.content, query, {
+      const entry = indexed.get(filePath)
+      if (!entry) continue
+      const found = findMatchesInText(entry.content, query, {
         perFile: SEARCH_PER_FILE_LIMIT,
         totalRemaining: remaining,
       })
