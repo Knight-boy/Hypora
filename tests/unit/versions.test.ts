@@ -17,7 +17,8 @@ async function freshUserData(): Promise<void> {
   state.userData = await fs.mkdtemp(join(tmpdir(), 'hypora-versions-'))
 }
 
-test('相同内容不重复备份，且每文件最多保留 20 份', async () => {
+// 27 次备份 = 大量 fsync；全量并行（50+ worker）时 5 秒默认超时不够，给足 30 秒。
+test('相同内容不重复备份，且每文件最多保留 20 份', { timeout: 30000 }, async () => {
   await freshUserData()
   const file = 'C:\\Notes\\a.md'
   await backupVersion(file, { content: 'same', encoding: 'utf8', lineEnding: 'lf' })
