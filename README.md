@@ -168,6 +168,8 @@ npm run dist
 node scripts/packaged-smoke.mjs
 ```
 
+持续集成：推送或 PR 时 GitHub Actions 在 `windows-latest` 上执行构建与单元测试（`.github/workflows/ci.yml`）；完整 Playwright e2e 通过手动触发的 `e2e.yml` 分 3 片并行运行。
+
 ## 目录结构
 
 ```text
