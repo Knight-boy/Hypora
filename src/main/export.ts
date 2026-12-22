@@ -7,7 +7,7 @@ import { writeFileAtomic } from './lib/atomicWrite'
 import { parseDocxExportRequest } from './lib/docxValidation'
 import { buildDocxEntries, type DocxBuildAssets } from './lib/docxWriter'
 import { printResult } from './lib/printResult'
-import { rasterizeSnapshot } from './lib/snapshot'
+import { createSnapshotRenderer } from './lib/snapshot'
 import { createZip } from './lib/zip'
 
 export type ExportRequest = {
@@ -177,8 +177,13 @@ export function registerExportIpc(): void {
     try {
       const snapshots = collectSnapshots(request.model)
       const snapshotPngs = new Map<DocxSnapshotNode, Buffer>()
-      for (const snapshot of snapshots) {
-        snapshotPngs.set(snapshot, await rasterizeSnapshot(snapshot))
+      const renderer = createSnapshotRenderer()
+      try {
+        for (const snapshot of snapshots) {
+          snapshotPngs.set(snapshot, await renderer.rasterize(snapshot))
+        }
+      } finally {
+        await renderer.dispose()
       }
       const assets: DocxBuildAssets = { snapshotPngs }
       const entries = buildDocxEntries(request.model, assets)

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import {
   DOCX_SNAPSHOT_SCALE,
   type DocxAlign,
@@ -32,6 +33,8 @@ type BuildContext = {
   hyperlinks: Map<string, string>
   snapshotPngs: Map<DocxSnapshotNode, Buffer>
   numbering: NumberingEntry[]
+  imageMedia: Map<string, { rId: string; name: string }>
+  snapshotMedia: Map<string, { rId: string; name: string }>
 }
 
 const REL_STYLES = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles'
@@ -105,20 +108,34 @@ function hyperlinkRel(ctx: BuildContext, url: string): string {
   return id
 }
 
+function mediaKey(data: Buffer): string {
+  return createHash('sha256').update(data).digest('hex')
+}
+
 function addImageMedia(ctx: BuildContext, ext: string, data: Buffer): { rId: string; name: string } {
+  const key = `${ext}:${mediaKey(data)}`
+  const existing = ctx.imageMedia.get(key)
+  if (existing) return existing
   if (ctx.media.length >= MAX_MEDIA_ENTRIES) throw new Error('图片数量过多')
   ctx.imageCount += 1
   const name = `image${ctx.imageCount}.${ext}`
   ctx.media.push({ name: `word/media/${name}`, data })
-  return { rId: addRel(ctx, REL_IMAGE, `media/${name}`), name }
+  const entry = { rId: addRel(ctx, REL_IMAGE, `media/${name}`), name }
+  ctx.imageMedia.set(key, entry)
+  return entry
 }
 
 function addSnapshotMedia(ctx: BuildContext, png: Buffer): { rId: string; name: string } {
+  const key = mediaKey(png)
+  const existing = ctx.snapshotMedia.get(key)
+  if (existing) return existing
   if (ctx.media.length >= MAX_MEDIA_ENTRIES) throw new Error('图片数量过多')
   ctx.snapshotCount += 1
   const name = `snapshot${ctx.snapshotCount}.png`
   ctx.media.push({ name: `word/media/${name}`, data: png })
-  return { rId: addRel(ctx, REL_IMAGE, `media/${name}`), name }
+  const entry = { rId: addRel(ctx, REL_IMAGE, `media/${name}`), name }
+  ctx.snapshotMedia.set(key, entry)
+  return entry
 }
 
 function displaySize(widthPx: number, heightPx: number): { cx: number; cy: number } {
@@ -530,6 +547,8 @@ export function buildDocxEntries(model: DocxModel, assets: DocxBuildAssets): Zip
     hyperlinks: new Map(),
     snapshotPngs: assets.snapshotPngs,
     numbering: [],
+    imageMedia: new Map(),
+    snapshotMedia: new Map(),
   }
   const blockXml: string[] = []
   for (const block of model.blocks) renderBlock(ctx, block, blockXml)

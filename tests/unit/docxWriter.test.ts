@@ -232,7 +232,7 @@ test('图片与快照写入媒体并限制宽度；行内图片保留在表格/�
   }
   const files = entriesMap(buildDocxEntries(model, { snapshotPngs }))
   assertAllXmlValid(files)
-  for (let index = 1; index <= 4; index += 1) {
+  for (let index = 1; index <= 2; index += 1) {
     expect(files.has(`word/media/image${index}.png`)).toBe(true)
   }
   for (let index = 1; index <= 5; index += 1) {
@@ -257,12 +257,12 @@ test('图片与快照写入媒体并限制宽度；行内图片保留在表格/�
   expect(drawOrder).toEqual([
     'media/image1.png',
     'media/snapshot1.png',
-    'media/image2.png',
+    'media/image1.png',
     'media/snapshot2.png',
     'media/snapshot3.png',
-    'media/image3.png',
+    'media/image1.png',
     'media/snapshot4.png',
-    'media/image4.png',
+    'media/image2.png',
     'media/snapshot5.png',
   ])
   const drawingCount = Array.from(doc.getElementsByTagName('w:drawing')).length
@@ -327,6 +327,57 @@ test('run 属性顺序符合 schema，上下标只输出一个，非法 XML 字�
   expect(xml.match(/<w:vertAlign/g)).toHaveLength(1)
   expect(xml).not.toContain('\uFFFE')
   expect(xml).not.toContain('\uFFFF')
+})
+
+test('相同图片与快照内容只写入一份媒体并复用关系', () => {
+  const imageUrl = `data:image/png;base64,${makePng(10, 10).toString('base64')}`
+  const snapA: DocxSnapshotData = {
+    type: 'snapshot',
+    kind: 'math',
+    html: '<div id="docx-snapshot">a</div>',
+    alt: '公式',
+  }
+  const snapB: DocxSnapshotData = {
+    type: 'snapshot',
+    kind: 'math',
+    html: '<div id="docx-snapshot">b</div>',
+    alt: '公式',
+  }
+  const png = makePng(20, 10)
+  const model: DocxModel = {
+    blocks: [
+      {
+        type: 'paragraph',
+        inlines: [
+          { type: 'image', dataUrl: imageUrl },
+          { type: 'image', dataUrl: imageUrl },
+        ],
+      },
+      { type: 'paragraph', inlines: [snapA, snapB] },
+    ],
+  }
+  const files = entriesMap(
+    buildDocxEntries(model, {
+      snapshotPngs: new Map([
+        [snapA, png],
+        [snapB, png],
+      ]),
+    }),
+  )
+  const media = [...files.keys()].filter((name) => name.startsWith('word/media/'))
+  expect(media).toEqual(['word/media/image1.png', 'word/media/snapshot1.png'])
+  const xml = files.get('word/document.xml')!.toString('utf8')
+  const embeds = [...xml.matchAll(/r:embed="(rId\d+)"/g)].map((match) => match[1])
+  const rels = files.get('word/_rels/document.xml.rels')!.toString('utf8')
+  const targets = embeds.map(
+    (id) => new RegExp(`Id="${id}"[^>]*Target="([^"]+)"`).exec(rels)?.[1],
+  )
+  expect(targets).toEqual([
+    'media/image1.png',
+    'media/image1.png',
+    'media/snapshot1.png',
+    'media/snapshot1.png',
+  ])
 })
 
 test('长图限制高度、页面版心可容纳最大宽度，并保持 XML 合法', () => {

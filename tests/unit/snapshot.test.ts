@@ -17,6 +17,7 @@ type SnapshotState = {
   destroyed: boolean
   png: Buffer | null
   bitmap: Buffer | null
+  created: number
 }
 
 const state = vi.hoisted<SnapshotState>(() => ({
@@ -32,6 +33,7 @@ const state = vi.hoisted<SnapshotState>(() => ({
   destroyed: false,
   png: null,
   bitmap: null,
+  created: 0,
 }))
 
 vi.mock('electron', () => ({
@@ -40,6 +42,11 @@ vi.mock('electron', () => ({
     fromPartition: () => ({ webRequest: { onBeforeRequest: () => {} } }),
   },
   BrowserWindow: class {
+    constructor() {
+      state.created += 1
+      state.destroyed = false
+    }
+
     webContents = {
       setWindowOpenHandler: () => {},
       on: () => {},
@@ -89,7 +96,7 @@ vi.mock('electron', () => ({
   },
 }))
 
-import { rasterizeSnapshot } from '../../src/main/lib/snapshot'
+import { rasterizeSnapshot, createSnapshotRenderer } from '../../src/main/lib/snapshot'
 import type { DocxSnapshotNode } from '../../src/shared/docx'
 
 const snapshot: DocxSnapshotNode = {
@@ -112,6 +119,7 @@ beforeEach(() => {
   state.destroyed = false
   state.png = makePng(120, 40)
   state.bitmap = Buffer.from([0, 0, 0, 255])
+  state.created = 0
 })
 
 afterEach(() => {
@@ -160,4 +168,18 @@ test('空图 / 空白图 / 无效尺寸 / 渲染超时 / 加载挂起都拒绝�
   await expect(rasterizeSnapshot(snapshot, { timeoutMs: 20 })).rejects.toThrow('超时')
   expect(state.destroyed).toBe(true)
   expect(existsSync(dirname(state.loadedFile!))).toBe(false)
+})
+
+test('快照渲染器复用一个隐藏窗口，超时后重建', async () => {
+  const renderer = createSnapshotRenderer()
+  await renderer.rasterize(snapshot)
+  await renderer.rasterize(snapshot)
+  expect(state.created).toBe(1)
+
+  state.executeMode = 'timeout'
+  await expect(renderer.rasterize(snapshot, { timeoutMs: 20 })).rejects.toThrow('超时')
+  state.executeMode = 'ok'
+  await renderer.rasterize(snapshot)
+  expect(state.created).toBe(2)
+  await renderer.dispose()
 })

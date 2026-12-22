@@ -85,17 +85,16 @@ async function renderSnapshot(browserWindow: BrowserWindow, tempFile: string): P
   return png
 }
 
-export async function rasterizeSnapshot(
-  snapshot: DocxSnapshotNode,
-  options: { timeoutMs?: number } = {},
-): Promise<Buffer> {
-  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
-  const tempDir = await mkdtemp(join(app.getPath('temp'), 'hypora-snapshot-'))
-  const tempFile = join(tempDir, 'snapshot.html')
+export type SnapshotRenderer = {
+  rasterize(snapshot: DocxSnapshotNode, options?: { timeoutMs?: number }): Promise<Buffer>
+  dispose(): Promise<void>
+}
+
+// 一次导出里复用同一个隐藏窗口，避免每个公式/图表都新建 BrowserWindow。
+export function createSnapshotRenderer(): SnapshotRenderer {
   let win: BrowserWindow | null = null
-  try {
-    await writeFile(tempFile, injectSnapshotCsp(snapshot.html), 'utf8')
-    snapshotSessionInstance()
+  const ensureWindow = (): BrowserWindow => {
+    if (win !== null && !win.isDestroyed()) return win
     const browserWindow = new BrowserWindow({
       show: false,
       width: 900,
@@ -108,20 +107,55 @@ export async function rasterizeSnapshot(
         backgroundThrottling: false,
       },
     })
-    win = browserWindow
     browserWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     browserWindow.webContents.on('will-navigate', (event) => event.preventDefault())
     browserWindow.webContents.on('will-redirect', (event) => event.preventDefault())
-    const work = renderSnapshot(browserWindow, tempFile)
-    // 超时后窗口会被销毁，后台任务随后可能失败；吞掉拒绝避免未处理异常。
-    work.catch(() => {})
-    return await withTimeout(work, timeoutMs, '快照渲染超时')
+    win = browserWindow
+    return browserWindow
+  }
+  return {
+    async rasterize(snapshot, options = {}) {
+      const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
+      const tempDir = await mkdtemp(join(app.getPath('temp'), 'hypora-snapshot-'))
+      const tempFile = join(tempDir, 'snapshot.html')
+      try {
+        await writeFile(tempFile, injectSnapshotCsp(snapshot.html), 'utf8')
+        snapshotSessionInstance()
+        const browserWindow = ensureWindow()
+        const work = renderSnapshot(browserWindow, tempFile)
+        // 超时后窗口会被销毁，后台任务随后可能失败；吞掉拒绝避免未处理异常。
+        work.catch(() => {})
+        try {
+          return await withTimeout(work, timeoutMs, '快照渲染超时')
+        } catch (error) {
+          // 超时或失败时页面可能仍在运行：销毁窗口，下次重新创建，避免旧任务干扰新快照。
+          if (win !== null && !win.isDestroyed()) win.destroy()
+          win = null
+          throw error
+        }
+      } finally {
+        try {
+          await rm(tempDir, { recursive: true, force: true })
+        } catch {
+          // 忽略临时目录清理失败
+        }
+      }
+    },
+    async dispose() {
+      if (win !== null && !win.isDestroyed()) win.destroy()
+      win = null
+    },
+  }
+}
+
+export async function rasterizeSnapshot(
+  snapshot: DocxSnapshotNode,
+  options: { timeoutMs?: number } = {},
+): Promise<Buffer> {
+  const renderer = createSnapshotRenderer()
+  try {
+    return await renderer.rasterize(snapshot, options)
   } finally {
-    if (win && !win.isDestroyed()) win.destroy()
-    try {
-      await rm(tempDir, { recursive: true, force: true })
-    } catch {
-      // 忽略临时目录清理失败
-    }
+    await renderer.dispose()
   }
 }
