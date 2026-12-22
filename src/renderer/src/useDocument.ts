@@ -64,6 +64,11 @@ export type UseDocument = {
   tableDialogOpen: boolean
   closeTableDialog: () => void
   confirmInsertTable: (row: number, col: number) => void
+  preferencesOpen: boolean
+  closePreferences: () => void
+  updatePreferences: (patch: Partial<Settings>) => void
+  autoSaveEnabled: boolean
+  sourceStatsMarkdown: string
   sourceMode: boolean
   sidebarVisible: boolean
   sidebarWidth: number
@@ -165,12 +170,15 @@ export function useDocument(): UseDocument {
   const [notice, setNotice] = useState<string | null>(null)
   const [recoveries, setRecoveries] = useState<RecoveryEntry[]>([])
   const [tableDialogOpen, setTableDialogOpen] = useState(false)
+  const [preferencesOpen, setPreferencesOpen] = useState(false)
   const [findRequest, setFindRequest] = useState<{ replace: boolean; seq: number } | null>(null)
   const [navigationDialog, setNavigationDialog] = useState<'quick-open' | 'search' | null>(null)
   const [versionDialog, setVersionDialog] = useState<{ tabId: string; filePath: string } | null>(null)
   const [sourceMode, setSourceMode] = useState(false)
   const [sidebarVisible, setSidebarVisible] = useState(DEFAULT_SETTINGS.sidebarVisible)
   const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SETTINGS.sidebarWidth)
+  const [autoSaveEnabled, setAutoSaveEnabled] = useState(DEFAULT_SETTINGS.autoSave)
+  const [sourceStatsMarkdown, setSourceStatsMarkdown] = useState('')
   const [sourceSession, setSourceSession] = useState<EditorSession>({
     key: 0,
     markdown: '',
@@ -182,6 +190,7 @@ export function useDocument(): UseDocument {
   const editorRef = useRef<MarkdownEditorHandle | null>(null)
   const sourceModeRef = useRef(false)
   const sourceMarkdownRef = useRef('')
+  const sourceChangeStatsRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const nextEditorKeyRef = useRef(1)
   const nextSourceKeyRef = useRef(1)
   const openRequestRef = useRef(0)
@@ -332,6 +341,7 @@ export function useDocument(): UseDocument {
     setSidebarVisible(settings.sidebarVisible)
     setSidebarWidth(settings.sidebarWidth)
     setVaultExpandedByFolder(settings.vaultExpandedByFolder)
+    setAutoSaveEnabled(settings.autoSave)
   }, [])
 
   const beginSettingsVersion = useCallback((): number => settingsGateRef.current.nextVersion(), [])
@@ -836,6 +846,12 @@ export function useDocument(): UseDocument {
   const onSourceChange = useCallback(
     (markdown: string): void => {
       sourceMarkdownRef.current = markdown
+      // 源码模式不逐键重渲染 App：字数统计用防抖状态更新，避免影响输入法。
+      if (sourceChangeStatsRef.current !== null) clearTimeout(sourceChangeStatsRef.current)
+      sourceChangeStatsRef.current = setTimeout(() => {
+        sourceChangeStatsRef.current = null
+        setSourceStatsMarkdown(markdown)
+      }, 200)
       const active = activeTabOf(stateRef.current)
       if (active === null) return
       setHeadings(extractHeadings(markdown))
@@ -852,6 +868,10 @@ export function useDocument(): UseDocument {
     if (active === null) return
     if (sourceModeRef.current) {
       const markdown = sourceMarkdownRef.current
+      if (sourceChangeStatsRef.current !== null) {
+        clearTimeout(sourceChangeStatsRef.current)
+        sourceChangeStatsRef.current = null
+      }
       sourceModeRef.current = false
       setSourceMode(false)
       attachTab(active.id, markdown, active.selection, true)
@@ -860,6 +880,7 @@ export function useDocument(): UseDocument {
     snapshotActive()
     const markdown = editorRef.current !== null ? editorRef.current.getMarkdown() : active.markdown
     sourceMarkdownRef.current = markdown
+    setSourceStatsMarkdown(markdown)
     const sourceKey = nextSourceKeyRef.current
     nextSourceKeyRef.current += 1
     setSourceSession({ key: sourceKey, markdown, selection: null, focus: false })
@@ -1875,6 +1896,7 @@ export function useDocument(): UseDocument {
         const version = beginSettingsVersion()
         const enabled = !settingsRef.current.autoSave
         settingsRef.current = { ...settingsRef.current, autoSave: enabled }
+        setAutoSaveEnabled(enabled)
         if (enabled) scheduleAutosave()
         else clearAutosaveTimer()
         return window.hypora.updateSettings({ autoSave: enabled }).then((settings) => {
@@ -1885,6 +1907,30 @@ export function useDocument(): UseDocument {
         console.error('[Hypora] 更新自动保存设置失败', error)
       })
   }, [applySettingsResponse, beginSettingsVersion, clearAutosaveTimer, ensureSettingsLoaded, scheduleAutosave])
+
+  const updatePreferences = useCallback(
+    (patch: Partial<Settings>): void => {
+      void ensureSettingsLoaded()
+        .then(() => {
+          const version = beginSettingsVersion()
+          settingsRef.current = { ...settingsRef.current, ...patch }
+          if (patch.theme !== undefined) setTheme(patch.theme)
+          if (patch.fontSize !== undefined) setFontSize(patch.fontSize)
+          if (patch.autoSave !== undefined) {
+            setAutoSaveEnabled(patch.autoSave)
+            if (patch.autoSave) scheduleAutosave()
+            else clearAutosaveTimer()
+          }
+          return window.hypora
+            .updateSettings(patch)
+            .then((settings) => applySettingsResponse(version, settings))
+        })
+        .catch((error: unknown) => {
+          console.error('[Hypora] 更新设置失败', error)
+        })
+    },
+    [applySettingsResponse, beginSettingsVersion, clearAutosaveTimer, ensureSettingsLoaded, scheduleAutosave],
+  )
 
   const changeTheme = useCallback(
     (nextTheme: ThemeSetting): void => {
@@ -2014,6 +2060,10 @@ export function useDocument(): UseDocument {
     setTableDialogOpen(false)
   }, [])
 
+  const closePreferences = useCallback((): void => {
+    setPreferencesOpen(false)
+  }, [])
+
   const confirmInsertTable = useCallback((row: number, col: number): void => {
     setTableDialogOpen(false)
     editorRef.current?.insertTable(row, col)
@@ -2042,6 +2092,7 @@ export function useDocument(): UseDocument {
       else if (action === 'nextTab') nextTab()
       else if (action === 'prevTab') prevTab()
       else if (action === 'toggleAutoSave') toggleAutoSave()
+      else if (action === 'preferences') setPreferencesOpen(true)
       else if (action === 'insertTable') {
         if (activeTabOf(stateRef.current) !== null && !sourceModeRef.current) setTableDialogOpen(true)
       } else if (action === 'themeLight') changeTheme('light')
@@ -2224,6 +2275,11 @@ export function useDocument(): UseDocument {
     tableDialogOpen,
     closeTableDialog,
     confirmInsertTable,
+    preferencesOpen,
+    closePreferences,
+    updatePreferences,
+    autoSaveEnabled,
+    sourceStatsMarkdown,
     sourceMode,
     sidebarVisible,
     sidebarWidth,

@@ -73,6 +73,13 @@ export function installMenu(win: BrowserWindow): void {
           checked: true,
           click: () => sendMenuAction(win, 'toggleAutoSave'),
         },
+        { type: 'separator' },
+        {
+          label: '首选项…',
+          id: 'preferences',
+          accelerator: 'CommandOrControl+,',
+          click: () => sendMenuAction(win, 'preferences'),
+        },
       ],
     },
     {

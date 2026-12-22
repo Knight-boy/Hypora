@@ -27,6 +27,7 @@ export type MenuAction =
   | 'nextTab'
   | 'prevTab'
   | 'toggleAutoSave'
+  | 'preferences'
   | 'insertTable'
   | 'themeLight'
   | 'themeDark'

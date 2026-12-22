@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from '../../shared/settings'
 import { InsertTableDialog } from './editor/InsertTableDialog'
@@ -10,6 +10,8 @@ import { Outline } from './outline/Outline'
 import { QuickOpenDialog } from './quickopen/QuickOpenDialog'
 import { quickOpenItems } from './quickopen/quickOpen'
 import { VaultSearchDialog } from './search/VaultSearchDialog'
+import { PreferencesDialog } from './settings/PreferencesDialog'
+import { countDocument } from './stats'
 import { VersionDialog } from './versions/VersionDialog'
 import { SourceEditor, type SourceEditorHandle } from './source/SourceEditor'
 import { TabBar } from './tabs/TabBar'
@@ -160,11 +162,27 @@ function sidebarMaxWidth(): number {
 }
 
 const mainColumnStyle: CSSProperties = {
+  position: 'relative',
   display: 'flex',
   flex: 1,
   flexDirection: 'column',
   minWidth: 0,
   minHeight: 0,
+}
+
+const wordCountStyle: CSSProperties = {
+  position: 'absolute',
+  right: 12,
+  bottom: 8,
+  zIndex: 5,
+  padding: '2px 8px',
+  border: '1px solid var(--hypora-border)',
+  borderRadius: 10,
+  background: 'var(--hypora-surface)',
+  color: 'var(--hypora-muted)',
+  fontSize: 12,
+  pointerEvents: 'none',
+  userSelect: 'none',
 }
 
 function App(): React.JSX.Element {
@@ -238,6 +256,8 @@ function App(): React.JSX.Element {
   const [pendingSearch, setPendingSearch] = useState<{ filePath: string; query: string } | null>(null)
 
   const activeTabId = activeTab?.id ?? null
+  const statsMarkdown = doc.sourceMode ? doc.sourceStatsMarkdown : (activeTab?.markdown ?? '')
+  const activeStats = useMemo(() => countDocument(statsMarkdown), [statsMarkdown])
   useEffect(() => {
     // 关闭的标签不再保留编辑器实例；实例池自身还有容量上限。
     retainEditorInstances(new Set(doc.tabs.map((tab) => tab.id)))
@@ -603,6 +623,11 @@ function App(): React.JSX.Element {
               )}
             </div>
           )}
+          {activeTab !== null && (
+            <div className="word-count" style={wordCountStyle} title="字数统计">
+              字数 {activeStats.words} · 字符 {activeStats.characters}
+            </div>
+          )}
         </div>
       </div>
       {doc.navigationDialog === 'quick-open' && (
@@ -637,6 +662,17 @@ function App(): React.JSX.Element {
       )}
       {doc.tableDialogOpen && (
         <InsertTableDialog onCancel={doc.closeTableDialog} onConfirm={doc.confirmInsertTable} />
+      )}
+      {doc.preferencesOpen && (
+        <PreferencesDialog
+          theme={doc.theme}
+          fontSize={doc.fontSize}
+          autoSave={doc.autoSaveEnabled}
+          onThemeChange={(theme) => doc.updatePreferences({ theme })}
+          onFontSizeChange={(fontSize) => doc.updatePreferences({ fontSize })}
+          onAutoSaveChange={(autoSave) => doc.updatePreferences({ autoSave })}
+          onClose={doc.closePreferences}
+        />
       )}
     </div>
   )

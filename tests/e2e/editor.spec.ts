@@ -238,6 +238,24 @@ test('光标离开表格时工具条隐藏', async () => {
   await app.close()
 })
 
+test('字数统计随内容更新', async () => {
+  const app = await launchApp(await copyFixture('table.md'))
+  const page = await app.firstWindow()
+  const counter = page.locator('.word-count')
+  await expect(counter).toBeVisible()
+  await expect(counter).toContainText('字数 10')
+  await page.locator('#app .ProseMirror table td').first().click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.type('新增')
+  await expect
+    .poll(async () => {
+      const text = await counter.textContent()
+      return Number(/字数 (\d+)/.exec(text ?? '')?.[1] ?? 0)
+    })
+    .toBeGreaterThan(10)
+  await app.close()
+})
+
 test('粘贴 Markdown 文本时按格式渲染，不把 ** 等标记转义为普通文本', async () => {
   const app = await launchApp()
   const page = await app.firstWindow()
