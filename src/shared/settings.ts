@@ -8,6 +8,20 @@ export const SIDEBAR_WIDTH_MIN = 160
 export const SIDEBAR_WIDTH_MAX = 480
 export const SIDEBAR_WIDTH_DEFAULT = 240
 
+export const AUTO_SAVE_DELAY_MIN = 300
+export const AUTO_SAVE_DELAY_MAX = 10000
+export const AUTO_SAVE_DELAY_DEFAULT = 1000
+
+export const LINE_HEIGHT_MIN = 1.2
+export const LINE_HEIGHT_MAX = 2.4
+export const LINE_HEIGHT_DEFAULT = 1.75
+
+export const CODE_FONT_MAX_CHARS = 120
+export const CODE_FONT_DEFAULT = 'Consolas'
+
+const CODE_FONT_SAFE = /^[A-Za-z0-9 ,'"_-]+$/
+const MAX_EXPORT_DIRECTORY_CHARS = 4096
+
 export function clampSidebarWidth(value: number): number {
   if (!Number.isFinite(value)) return SIDEBAR_WIDTH_DEFAULT
   return Math.min(SIDEBAR_WIDTH_MAX, Math.max(SIDEBAR_WIDTH_MIN, Math.round(value)))
@@ -50,8 +64,12 @@ export type Settings = {
   lastFolder: string | null
   lastFileByFolder: Record<string, string>
   autoSave: boolean
+  autoSaveDelayMs: number
   theme: ThemeSetting
   fontSize: number
+  lineHeight: number
+  codeFontFamily: string
+  exportDirectory: string | null
   windowBounds: WindowBounds | null
   sidebarVisible: boolean
   sidebarWidth: number
@@ -64,13 +82,27 @@ export const DEFAULT_SETTINGS: Settings = {
   lastFolder: null,
   lastFileByFolder: {},
   autoSave: true,
+  autoSaveDelayMs: AUTO_SAVE_DELAY_DEFAULT,
   theme: 'light',
   fontSize: FONT_SIZE_DEFAULT,
+  lineHeight: LINE_HEIGHT_DEFAULT,
+  codeFontFamily: CODE_FONT_DEFAULT,
+  exportDirectory: null,
   windowBounds: null,
   sidebarVisible: true,
   sidebarWidth: SIDEBAR_WIDTH_DEFAULT,
   session: null,
   vaultExpandedByFolder: {},
+}
+
+// 导出目录：用户配置优先，否则用文档所在目录。
+export function resolveExportDirectory(
+  configured: string | null,
+  filePath: string | null,
+): string | undefined {
+  if (configured !== null && configured.trim() !== '') return configured
+  if (filePath === null || !/[\\/]/.test(filePath)) return undefined
+  return filePath.replace(/[\\/][^\\/]*$/, '')
 }
 
 const MAX_RECENT_DOCUMENTS = 10
@@ -158,8 +190,12 @@ export function mergeSettings(base: Settings, patch: unknown): Settings {
     lastFolder,
     lastFileByFolder,
     autoSave,
+    autoSaveDelayMs,
     theme,
     fontSize,
+    lineHeight,
+    codeFontFamily,
+    exportDirectory,
     windowBounds,
     sidebarVisible,
     sidebarWidth,
@@ -178,9 +214,37 @@ export function mergeSettings(base: Settings, patch: unknown): Settings {
     merged.lastFileByFolder = Object.fromEntries(Object.entries(lastFileByFolder))
   }
   if (typeof autoSave === 'boolean') merged.autoSave = autoSave
+  if (
+    typeof autoSaveDelayMs === 'number' &&
+    Number.isInteger(autoSaveDelayMs) &&
+    autoSaveDelayMs >= AUTO_SAVE_DELAY_MIN &&
+    autoSaveDelayMs <= AUTO_SAVE_DELAY_MAX
+  ) {
+    merged.autoSaveDelayMs = autoSaveDelayMs
+  }
   if (isThemeSetting(theme)) merged.theme = theme
   if (typeof fontSize === 'number' && Number.isInteger(fontSize) && fontSize >= FONT_SIZE_MIN && fontSize <= FONT_SIZE_MAX) {
     merged.fontSize = fontSize
+  }
+  if (
+    typeof lineHeight === 'number' &&
+    Number.isFinite(lineHeight) &&
+    lineHeight >= LINE_HEIGHT_MIN &&
+    lineHeight <= LINE_HEIGHT_MAX
+  ) {
+    merged.lineHeight = Math.round(lineHeight * 10) / 10
+  }
+  if (
+    typeof codeFontFamily === 'string' &&
+    codeFontFamily.trim().length > 0 &&
+    codeFontFamily.trim().length <= CODE_FONT_MAX_CHARS &&
+    CODE_FONT_SAFE.test(codeFontFamily.trim())
+  ) {
+    merged.codeFontFamily = codeFontFamily.trim()
+  }
+  if (exportDirectory === null) merged.exportDirectory = null
+  else if (typeof exportDirectory === 'string' && exportDirectory.length <= MAX_EXPORT_DIRECTORY_CHARS) {
+    merged.exportDirectory = exportDirectory
   }
   if (typeof sidebarVisible === 'boolean') merged.sidebarVisible = sidebarVisible
   if (

@@ -20,6 +20,7 @@ import {
   FONT_SIZE_DEFAULT,
   FONT_SIZE_MAX,
   FONT_SIZE_MIN,
+  resolveExportDirectory,
   type Settings,
   type ThemeSetting,
 } from '../../shared/settings'
@@ -68,6 +69,10 @@ export type UseDocument = {
   closePreferences: () => void
   updatePreferences: (patch: Partial<Settings>) => void
   autoSaveEnabled: boolean
+  autoSaveDelayMs: number
+  lineHeight: number
+  codeFontFamily: string
+  exportDirectory: string | null
   sourceStatsMarkdown: string
   sourceMode: boolean
   sidebarVisible: boolean
@@ -124,7 +129,6 @@ type SaveOutcome = 'saved' | 'saved-dirty' | 'clean' | 'failed' | 'canceled' | '
 const DISCARD_CONFIRM_MESSAGE = '该标签有未保存的修改，确定要关闭吗？'
 const EXTERNAL_RELOAD_NOTICE = '文件已在外部修改，已重新载入'
 const NOTICE_DURATION_MS = 3000
-const AUTOSAVE_DELAY_MS = 1000
 const RECOVERY_INTERVAL_MS = 5000
 const RECOVERY_DEBOUNCE_MS = 1000
 
@@ -178,6 +182,10 @@ export function useDocument(): UseDocument {
   const [sidebarVisible, setSidebarVisible] = useState(DEFAULT_SETTINGS.sidebarVisible)
   const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SETTINGS.sidebarWidth)
   const [autoSaveEnabled, setAutoSaveEnabled] = useState(DEFAULT_SETTINGS.autoSave)
+  const [autoSaveDelayMs, setAutoSaveDelayMs] = useState(DEFAULT_SETTINGS.autoSaveDelayMs)
+  const [lineHeight, setLineHeight] = useState(DEFAULT_SETTINGS.lineHeight)
+  const [codeFontFamily, setCodeFontFamily] = useState(DEFAULT_SETTINGS.codeFontFamily)
+  const [exportDirectory, setExportDirectory] = useState<string | null>(DEFAULT_SETTINGS.exportDirectory)
   const [sourceStatsMarkdown, setSourceStatsMarkdown] = useState('')
   const [sourceSession, setSourceSession] = useState<EditorSession>({
     key: 0,
@@ -342,6 +350,10 @@ export function useDocument(): UseDocument {
     setSidebarWidth(settings.sidebarWidth)
     setVaultExpandedByFolder(settings.vaultExpandedByFolder)
     setAutoSaveEnabled(settings.autoSave)
+    setAutoSaveDelayMs(settings.autoSaveDelayMs)
+    setLineHeight(settings.lineHeight)
+    setCodeFontFamily(settings.codeFontFamily)
+    setExportDirectory(settings.exportDirectory)
   }, [])
 
   const beginSettingsVersion = useCallback((): number => settingsGateRef.current.nextVersion(), [])
@@ -557,7 +569,7 @@ export function useDocument(): UseDocument {
     autosaveTimerRef.current = setTimeout(() => {
       autosaveTimerRef.current = null
       void autosaveFnRef.current()
-    }, AUTOSAVE_DELAY_MS)
+    }, settingsRef.current.autoSaveDelayMs)
   }, [clearAutosaveTimer])
 
   const waitForSave = useCallback((): Promise<void> => {
@@ -1916,6 +1928,11 @@ export function useDocument(): UseDocument {
           settingsRef.current = { ...settingsRef.current, ...patch }
           if (patch.theme !== undefined) setTheme(patch.theme)
           if (patch.fontSize !== undefined) setFontSize(patch.fontSize)
+          if (patch.sidebarWidth !== undefined) setSidebarWidth(clampSidebarWidth(patch.sidebarWidth))
+          if (patch.lineHeight !== undefined) setLineHeight(patch.lineHeight)
+          if (patch.codeFontFamily !== undefined) setCodeFontFamily(patch.codeFontFamily)
+          if (patch.exportDirectory !== undefined) setExportDirectory(patch.exportDirectory)
+          if (patch.autoSaveDelayMs !== undefined) setAutoSaveDelayMs(patch.autoSaveDelayMs)
           if (patch.autoSave !== undefined) {
             setAutoSaveEnabled(patch.autoSave)
             if (patch.autoSave) scheduleAutosave()
@@ -1984,7 +2001,7 @@ export function useDocument(): UseDocument {
       const name = filePath ? (filePath.split(/[\\/]/).pop() ?? '') : ''
       const title = filePath ? name.replace(/\.md$/i, '') : '未命名'
       const defaultName = `${title}.${format}`
-      const directory = filePath && /[\\/]/.test(filePath) ? filePath.replace(/[\\/][^\\/]*$/, '') : undefined
+      const directory = resolveExportDirectory(settingsRef.current.exportDirectory, filePath)
       try {
         const { buildExportDocument } = await import('./export/buildExportDocument')
         const html = await buildExportDocument({
@@ -2013,7 +2030,7 @@ export function useDocument(): UseDocument {
     const name = filePath ? (filePath.split(/[\\/]/).pop() ?? '') : ''
     const title = filePath ? name.replace(/\.md$/i, '') : '未命名'
     const defaultName = `${title}.docx`
-    const directory = filePath && /[\\/]/.test(filePath) ? filePath.replace(/[\\/][^\\/]*$/, '') : undefined
+    const directory = resolveExportDirectory(settingsRef.current.exportDirectory, filePath)
     try {
       const { buildDocxModel } = await import('./export/buildExportDocument')
       const model = await buildDocxModel({
@@ -2279,6 +2296,10 @@ export function useDocument(): UseDocument {
     closePreferences,
     updatePreferences,
     autoSaveEnabled,
+    autoSaveDelayMs,
+    lineHeight,
+    codeFontFamily,
+    exportDirectory,
     sourceStatsMarkdown,
     sourceMode,
     sidebarVisible,

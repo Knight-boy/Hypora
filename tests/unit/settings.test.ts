@@ -5,6 +5,7 @@ import {
   mergeSettings,
   normalizeVaultExpanded,
   normalizeWindowBounds,
+  resolveExportDirectory,
   SIDEBAR_WIDTH_DEFAULT,
   SIDEBAR_WIDTH_MAX,
   SIDEBAR_WIDTH_MIN,
@@ -132,6 +133,48 @@ test('session.pinnedFiles 可选、去重并过滤非字符串', () => {
   expect(
     mergeSettings(base, { session: { files: ['D:\\a.md'], activeFile: null, pinnedFiles: 'x' } }).session,
   ).toEqual({ files: ['D:\\a.md'], activeFile: null, pinnedFiles: [] })
+})
+
+test('合并设置校验 autoSaveDelayMs、lineHeight、codeFontFamily 与 exportDirectory', () => {
+  const base = { ...DEFAULT_SETTINGS }
+  expect(DEFAULT_SETTINGS.autoSaveDelayMs).toBe(1000)
+  expect(DEFAULT_SETTINGS.lineHeight).toBe(1.75)
+  expect(DEFAULT_SETTINGS.codeFontFamily).toBe('Consolas')
+  expect(DEFAULT_SETTINGS.exportDirectory).toBeNull()
+
+  expect(mergeSettings(base, { autoSaveDelayMs: 500 }).autoSaveDelayMs).toBe(500)
+  expect(mergeSettings(base, { autoSaveDelayMs: 300 }).autoSaveDelayMs).toBe(300)
+  expect(mergeSettings(base, { autoSaveDelayMs: 100 }).autoSaveDelayMs).toBe(1000)
+  expect(mergeSettings(base, { autoSaveDelayMs: 99999 }).autoSaveDelayMs).toBe(1000)
+  expect(mergeSettings(base, { autoSaveDelayMs: 500.5 }).autoSaveDelayMs).toBe(1000)
+  expect(mergeSettings(base, { autoSaveDelayMs: '500' }).autoSaveDelayMs).toBe(1000)
+
+  expect(mergeSettings(base, { lineHeight: 2 }).lineHeight).toBe(2)
+  expect(mergeSettings(base, { lineHeight: 1.2 }).lineHeight).toBe(1.2)
+  expect(mergeSettings(base, { lineHeight: 1 }).lineHeight).toBe(1.75)
+  expect(mergeSettings(base, { lineHeight: 3 }).lineHeight).toBe(1.75)
+  expect(mergeSettings(base, { lineHeight: Number.NaN }).lineHeight).toBe(1.75)
+
+  expect(mergeSettings(base, { codeFontFamily: 'Cascadia Code' }).codeFontFamily).toBe(
+    'Cascadia Code',
+  )
+  expect(mergeSettings(base, { codeFontFamily: "  JetBrains Mono  " }).codeFontFamily).toBe(
+    'JetBrains Mono',
+  )
+  expect(mergeSettings(base, { codeFontFamily: 'x;color:red' }).codeFontFamily).toBe('Consolas')
+  expect(mergeSettings(base, { codeFontFamily: '' }).codeFontFamily).toBe('Consolas')
+  expect(mergeSettings(base, { codeFontFamily: 5 }).codeFontFamily).toBe('Consolas')
+
+  expect(mergeSettings(base, { exportDirectory: 'D:\\Exports' }).exportDirectory).toBe('D:\\Exports')
+  expect(mergeSettings(base, { exportDirectory: null }).exportDirectory).toBeNull()
+  expect(mergeSettings(base, { exportDirectory: 5 }).exportDirectory).toBeNull()
+})
+
+test('导出目录优先使用偏好设置，否则用文档所在目录', () => {
+  expect(resolveExportDirectory(null, 'D:\\Notes\\a.md')).toBe('D:\\Notes')
+  expect(resolveExportDirectory('E:\\Out', 'D:\\Notes\\a.md')).toBe('E:\\Out')
+  expect(resolveExportDirectory(null, null)).toBeUndefined()
+  expect(resolveExportDirectory('', 'D:\\Notes\\a.md')).toBe('D:\\Notes')
 })
 
 test('合并设置校验 windowBounds', () => {

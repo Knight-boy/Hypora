@@ -228,6 +228,12 @@ function App(): React.JSX.Element {
     document.documentElement.style.setProperty('--hypora-editor-font-size', `${doc.fontSize}px`)
   }, [doc.fontSize])
 
+  useEffect(() => {
+    const style = document.documentElement.style
+    style.setProperty('--hypora-editor-line-height', String(doc.lineHeight))
+    style.setProperty('--hypora-code-font', doc.codeFontFamily)
+  }, [doc.lineHeight, doc.codeFontFamily])
+
   const setEditorRef = useCallback(
     (handle: MarkdownEditorHandle | null) => {
       editorRef.current = handle
@@ -665,12 +671,17 @@ function App(): React.JSX.Element {
       )}
       {doc.preferencesOpen && (
         <PreferencesDialog
-          theme={doc.theme}
-          fontSize={doc.fontSize}
-          autoSave={doc.autoSaveEnabled}
-          onThemeChange={(theme) => doc.updatePreferences({ theme })}
-          onFontSizeChange={(fontSize) => doc.updatePreferences({ fontSize })}
-          onAutoSaveChange={(autoSave) => doc.updatePreferences({ autoSave })}
+          values={{
+            theme: doc.theme,
+            fontSize: doc.fontSize,
+            autoSave: doc.autoSaveEnabled,
+            autoSaveDelayMs: doc.autoSaveDelayMs,
+            lineHeight: doc.lineHeight,
+            codeFontFamily: doc.codeFontFamily,
+            sidebarWidth: doc.sidebarWidth,
+            exportDirectory: doc.exportDirectory,
+          }}
+          onChange={(patch) => doc.updatePreferences(patch)}
           onClose={doc.closePreferences}
         />
       )}

@@ -45,6 +45,7 @@ import { htmlDetailsSchema, htmlSummarySchema, remarkDetailsPlugin } from './plu
 import { createFootnotePlugins } from './plugins/footnotes'
 import { htmlBrSchema, htmlTagMarks, remarkInlineHtmlPlugin } from './plugins/htmlTags'
 import { imageInputRule } from './plugins/image'
+import { pasteTablePlugin } from './plugins/pasteTables'
 import {
   clearFind,
   createFindPlugin,
@@ -301,6 +302,7 @@ function buildEditor(root: HTMLDivElement, runtime: EditorRuntime, initialBody: 
     .use(mathPastePlugin)
     .use(createMathNodeViews())
     .use(clipboard)
+    .use(pasteTablePlugin)
     .use(highlightSchema)
     .use(highlightInputRule)
     .use(remarkHighlightPlugin)

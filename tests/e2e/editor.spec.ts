@@ -256,6 +256,38 @@ test('字数统计随内容更新', async () => {
   await app.close()
 })
 
+test('粘贴带合并单元格和块级内容的 HTML 表格时不丢内容', async () => {
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await page.keyboard.press('Control+N')
+  const editor = page.locator('#app .ProseMirror')
+  await expect(editor).toBeVisible()
+  await editor.click()
+  const html =
+    '<table><tr><th>名称</th><th>数量</th></tr>' +
+    '<tr><td rowspan="2">苹果</td><td>3</td></tr>' +
+    '<tr><td>4</td></tr>' +
+    '<tr><td colspan="2"><p>第一段</p><p>第二段</p></td></tr></table>'
+  await app.evaluate(
+    ({ clipboard, ClipboardItem }, value) =>
+      clipboard.write([new ClipboardItem({ 'text/html': value })]),
+    html,
+  )
+  await page.keyboard.press('Control+V')
+  const table = editor.locator('table').first()
+  await expect(table).toBeVisible()
+  await expect(table.locator('tr')).toHaveCount(4)
+  const text = await table.textContent()
+  for (const value of ['名称', '数量', '苹果', '3', '4', '第一段', '第二段']) {
+    expect(text).toContain(value)
+  }
+  const counts = await table
+    .locator('tr')
+    .evaluateAll((rows) => rows.map((row) => row.children.length))
+  expect(counts).toEqual([2, 2, 2, 2])
+  await app.close()
+})
+
 test('粘贴 Markdown 文本时按格式渲染，不把 ** 等标记转义为普通文本', async () => {
   const app = await launchApp()
   const page = await app.firstWindow()

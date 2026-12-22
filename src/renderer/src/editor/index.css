@@ -33,7 +33,7 @@
   border-radius: 6px;
   background: var(--hypora-code-bg);
   color: var(--hypora-fg);
-  font-family: Consolas, 'Courier New', monospace;
+  font-family: var(--hypora-code-font, Consolas), 'Courier New', monospace;
   font-size: 14px;
   line-height: 1.6;
   resize: none;
@@ -54,7 +54,7 @@
   padding: 48px 56px 96px;
   outline: none;
   font-size: var(--hypora-editor-font-size, 16px);
-  line-height: 1.75;
+  line-height: var(--hypora-editor-line-height, 1.75);
   --default-cell-min-width: 80px;
 }
 
@@ -142,7 +142,7 @@ html[data-theme='dark'] .markdown-editor .ProseMirror input.milkdown-task-checkb
   overflow-x: auto;
   background: var(--hypora-code-bg);
   border-radius: 6px;
-  font-family: Consolas, 'Courier New', monospace;
+  font-family: var(--hypora-code-font, Consolas), 'Courier New', monospace;
   font-size: 0.9em;
   line-height: 1.55;
 }
@@ -181,7 +181,7 @@ html[data-theme='dark'] .markdown-editor .ProseMirror input.milkdown-task-checkb
 
 .markdown-editor .ProseMirror .hypora-html-source {
   color: var(--hypora-muted);
-  font-family: Consolas, 'Courier New', monospace;
+  font-family: var(--hypora-code-font, Consolas), 'Courier New', monospace;
   white-space: pre-wrap;
 }
 
@@ -189,7 +189,7 @@ html[data-theme='dark'] .markdown-editor .ProseMirror input.milkdown-task-checkb
   padding: 0.15em 0.35em;
   background: var(--hypora-code-bg);
   border-radius: 4px;
-  font-family: Consolas, 'Courier New', monospace;
+  font-family: var(--hypora-code-font, Consolas), 'Courier New', monospace;
   font-size: 0.9em;
 }
 
@@ -330,7 +330,7 @@ html[data-theme='dark'] .markdown-editor .ProseMirror input.milkdown-task-checkb
   border: 1px solid var(--hypora-border-strong);
   border-radius: 4px;
   background: var(--hypora-code-bg);
-  font-family: Consolas, 'Courier New', monospace;
+  font-family: var(--hypora-code-font, Consolas), 'Courier New', monospace;
   font-size: 0.85em;
 }
 
@@ -398,7 +398,7 @@ html[data-theme='dark'] .markdown-editor .ProseMirror input.milkdown-task-checkb
   border-radius: 4px;
   background: var(--hypora-bg);
   color: var(--hypora-fg);
-  font-family: Consolas, 'Courier New', monospace;
+  font-family: var(--hypora-code-font, Consolas), 'Courier New', monospace;
   font-size: 0.9em;
 }
 
@@ -412,7 +412,7 @@ html[data-theme='dark'] .markdown-editor .ProseMirror input.milkdown-task-checkb
   border-radius: 4px;
   background: var(--hypora-bg);
   color: var(--hypora-fg);
-  font-family: Consolas, 'Courier New', monospace;
+  font-family: var(--hypora-code-font, Consolas), 'Courier New', monospace;
   font-size: 0.9em;
   line-height: 1.5;
   resize: vertical;
@@ -509,7 +509,7 @@ html[data-theme='dark'] .markdown-editor .ProseMirror input.milkdown-task-checkb
   border-color: var(--hypora-danger-border);
   background: var(--hypora-danger-bg);
   color: var(--hypora-danger);
-  font-family: Consolas, 'Courier New', monospace;
+  font-family: var(--hypora-code-font, Consolas), 'Courier New', monospace;
   font-size: 0.9em;
   white-space: pre-wrap;
 }
