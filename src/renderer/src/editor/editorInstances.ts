@@ -1,4 +1,5 @@
 import type { Editor } from '@milkdown/kit/core'
+import type { SelectionStats } from '../stats'
 import type { FindStatus } from './find/plugin'
 import { createEditorPool } from './editorPool'
 
@@ -8,6 +9,7 @@ export type EditorRuntime = {
   callbacks: {
     onChange: () => void
     onFindStatusChange?: (status: FindStatus) => void
+    onSelectionStatsChange?: (stats: SelectionStats) => void
   }
   imageRefreshers: Set<() => void>
   footnoteRefreshers: Set<() => void>

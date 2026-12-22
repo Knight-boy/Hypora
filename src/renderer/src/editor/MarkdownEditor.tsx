@@ -1,5 +1,12 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react'
-import { defaultValueCtx, editorViewCtx, Editor, EditorStatus, rootCtx } from '@milkdown/kit/core'
+import {
+  defaultValueCtx,
+  documentSerializerCtx,
+  editorViewCtx,
+  Editor,
+  EditorStatus,
+  rootCtx,
+} from '@milkdown/kit/core'
 import { commonmark, imageSchema } from '@milkdown/kit/preset/commonmark'
 import { addRowWithAlignment, exitTable, gfm, insertTableCommand, taskCheckboxPlugin } from '@milkdown/kit/preset/gfm'
 import { history } from '@milkdown/kit/plugin/history'
@@ -19,6 +26,8 @@ import { joinFrontMatter, splitFrontMatter } from '../frontMatter'
 import { classifyLink, type LinkTarget } from '../../../shared/links'
 import { imageDisplayFor } from './imageDisplay'
 import { clampEditorSelection, type EditorSelection } from './selection'
+import { selectionStats, type SelectionStats } from '../stats'
+import { expandMergedTables } from './tables'
 import {
   createEditorRuntime,
   stashEditorInstance,
@@ -108,9 +117,37 @@ export type MarkdownEditorProps = {
   onChange: () => void // 用户的编辑导致内容变化时调用
   onOpenLink: (target: LinkTarget) => void
   onFindStatusChange?: (status: FindStatus) => void
+  onSelectionStatsChange?: (stats: SelectionStats) => void
 }
 
 const placeholderKey = new PluginKey('hypora-placeholder')
+const selectionStatsKey = new PluginKey('hypora-selection-stats')
+
+function createSelectionStatsPlugin(onChange: (stats: SelectionStats) => void) {
+  return $prose(
+    () =>
+      new Plugin({
+        key: selectionStatsKey,
+        view: (view) => {
+          let lastFrom = -1
+          let lastTo = -1
+          let lastDoc: unknown = null
+          const report = (): void => {
+            const { from, to } = view.state.selection
+            if (from === lastFrom && to === lastTo && view.state.doc === lastDoc) return
+            lastFrom = from
+            lastTo = to
+            lastDoc = view.state.doc
+            const prefix = view.state.doc.textBetween(0, from, '\n', ' ')
+            const selected = from === to ? '' : view.state.doc.textBetween(from, to, '\n', ' ')
+            onChange(selectionStats(prefix, selected))
+          }
+          report()
+          return { update: () => report() }
+        },
+      }),
+  )
+}
 
 function createPlaceholderPlugin() {
   return $prose(
@@ -322,6 +359,7 @@ function buildEditor(root: HTMLDivElement, runtime: EditorRuntime, initialBody: 
     .use(cursor)
     .use(listener)
     .use(createPlaceholderPlugin())
+    .use(createSelectionStatsPlugin((stats) => runtime.callbacks.onSelectionStatsChange?.(stats)))
     .use(createFindPlugin((status) => runtime.callbacks.onFindStatusChange?.(status)))
     .use(createTableKeymap())
     .use(tableToolbarPlugin)
@@ -341,6 +379,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       onChange,
       onOpenLink,
       onFindStatusChange,
+      onSelectionStatsChange,
     },
     ref,
   ) {
@@ -359,6 +398,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     if (activeRuntime !== null) {
       activeRuntime.callbacks.onChange = onChange
       activeRuntime.callbacks.onFindStatusChange = onFindStatusChange
+      activeRuntime.callbacks.onSelectionStatsChange = onSelectionStatsChange
       activeRuntime.documentPathRef.current = documentPath
     }
     const editorRef = useRef<Editor | null>(null)
@@ -571,6 +611,13 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
             void editor.destroy()
             return
           }
+          // 合并单元格在 GFM 中无法表达：序列化前展开，确保保存/导出不丢内容。
+          editor.action((ctx) => {
+            const serialize = ctx.get(documentSerializerCtx)
+            ctx.set(documentSerializerCtx, (doc, sources) =>
+              serialize(expandMergedTables(doc), sources),
+            )
+          })
           // listener 插件在初始化时读取监听器，创建完成后再注册回调
           editor.action((ctx) => {
             ctx.get(listenerCtx).markdownUpdated((_ctx, nextMarkdown, prevMarkdown) => {

@@ -267,6 +267,47 @@ html[data-theme='dark'] .markdown-editor .ProseMirror input.milkdown-task-checkb
   background: var(--hypora-border);
 }
 
+.hypora-table-menu {
+  position: absolute;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  min-width: 170px;
+  padding: 4px;
+  border: 1px solid var(--hypora-border-strong);
+  border-radius: 6px;
+  background: var(--hypora-bg);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+  font-size: 13px;
+}
+
+.hypora-table-menu button {
+  padding: 5px 10px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--hypora-fg);
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.hypora-table-menu button:hover:not(:disabled) {
+  background: var(--hypora-surface);
+}
+
+.hypora-table-menu button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.hypora-table-menu-separator {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--hypora-border);
+}
+
 .markdown-editor .ProseMirror .hypora-image-node {
   display: inline-block;
   max-width: 100%;

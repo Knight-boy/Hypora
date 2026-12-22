@@ -11,7 +11,7 @@ import { QuickOpenDialog } from './quickopen/QuickOpenDialog'
 import { quickOpenItems } from './quickopen/quickOpen'
 import { VaultSearchDialog } from './search/VaultSearchDialog'
 import { PreferencesDialog } from './settings/PreferencesDialog'
-import { countDocument } from './stats'
+import { countDocument, readingMinutes, type SelectionStats } from './stats'
 import { VersionDialog } from './versions/VersionDialog'
 import { SourceEditor, type SourceEditorHandle } from './source/SourceEditor'
 import { TabBar } from './tabs/TabBar'
@@ -264,6 +264,23 @@ function App(): React.JSX.Element {
   const activeTabId = activeTab?.id ?? null
   const statsMarkdown = doc.sourceMode ? doc.sourceStatsMarkdown : (activeTab?.markdown ?? '')
   const activeStats = useMemo(() => countDocument(statsMarkdown), [statsMarkdown])
+  const [selectionStats, setSelectionStats] = useState<SelectionStats | null>(null)
+  useEffect(() => {
+    setSelectionStats(null)
+  }, [activeTabId, doc.sourceMode])
+  const wordCountText = useMemo(() => {
+    const parts = [`字数 ${activeStats.words}`, `字符 ${activeStats.characters}`]
+    if (activeStats.words > 0) parts.push(`约 ${readingMinutes(activeStats.words)} 分钟`)
+    if (selectionStats && selectionStats.selectedChars > 0) {
+      parts.push(`选中 ${selectionStats.selectedChars} 字`)
+    }
+    if (selectionStats) parts.push(`${selectionStats.line}:${selectionStats.column}`)
+    if (activeTab) {
+      parts.push(activeTab.encoding === 'utf8-bom' ? 'UTF-8 BOM' : 'UTF-8')
+      parts.push(activeTab.lineEnding.toUpperCase())
+    }
+    return parts.join(' · ')
+  }, [activeStats, selectionStats, activeTab])
   useEffect(() => {
     // 关闭的标签不再保留编辑器实例；实例池自身还有容量上限。
     retainEditorInstances(new Set(doc.tabs.map((tab) => tab.id)))
@@ -594,6 +611,7 @@ function App(): React.JSX.Element {
                 sessionKey={doc.sourceSession.key}
                 markdown={doc.sourceSession.markdown}
                 onChange={doc.onSourceChange}
+                onSelectionStatsChange={setSelectionStats}
               />
             </div>
           ) : (
@@ -612,6 +630,7 @@ function App(): React.JSX.Element {
                   onChange={doc.onEditorChange}
                   onOpenLink={doc.openLink}
                   onFindStatusChange={handleFindStatusChange}
+                  onSelectionStatsChange={setSelectionStats}
                 />
               </div>
               {findState.open && (
@@ -631,7 +650,7 @@ function App(): React.JSX.Element {
           )}
           {activeTab !== null && (
             <div className="word-count" style={wordCountStyle} title="字数统计">
-              字数 {activeStats.words} · 字符 {activeStats.characters}
+              {wordCountText}
             </div>
           )}
         </div>

@@ -1,5 +1,6 @@
 import { forwardRef, useImperativeHandle, useRef } from 'react'
 import { extractHeadingEntries } from '../outline/extractHeadings'
+import { selectionStats, type SelectionStats } from '../stats'
 import './source.css'
 
 export type SourceEditorHandle = {
@@ -10,13 +11,23 @@ export type SourceEditorProps = {
   sessionKey: number
   markdown: string
   onChange: (markdown: string) => void
+  onSelectionStatsChange?: (stats: SelectionStats) => void
 }
 
 export const SourceEditor = forwardRef<SourceEditorHandle, SourceEditorProps>(function SourceEditor(
-  { sessionKey, markdown, onChange },
+  { sessionKey, markdown, onChange, onSelectionStatsChange },
   ref,
 ) {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+
+  const reportSelection = (textarea: HTMLTextAreaElement): void => {
+    if (!onSelectionStatsChange) return
+    const start = textarea.selectionStart
+    const end = textarea.selectionEnd
+    onSelectionStatsChange(
+      selectionStats(textarea.value.slice(0, start), textarea.value.slice(start, end)),
+    )
+  }
 
   useImperativeHandle(
     ref,
@@ -58,6 +69,9 @@ export const SourceEditor = forwardRef<SourceEditorHandle, SourceEditorProps>(fu
         autoFocus
         defaultValue={markdown}
         onChange={(event) => onChange(event.target.value)}
+        onSelect={(event) => reportSelection(event.currentTarget)}
+        onKeyUp={(event) => reportSelection(event.currentTarget)}
+        onClick={(event) => reportSelection(event.currentTarget)}
       />
     </div>
   )

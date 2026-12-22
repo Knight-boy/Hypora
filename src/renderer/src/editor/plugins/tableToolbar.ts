@@ -1,5 +1,5 @@
 import { $prose } from '@milkdown/kit/utils'
-import { Plugin, PluginKey, type Command } from '@milkdown/kit/prose/state'
+import { Plugin, PluginKey, TextSelection, type Command } from '@milkdown/kit/prose/state'
 import type { EditorView } from '@milkdown/kit/prose/view'
 import {
   addColumnAfter,
@@ -10,7 +10,9 @@ import {
   deleteRow,
   deleteTable,
   isInTable,
+  mergeCells,
   selectedRect,
+  splitCell,
   toggleHeaderRow,
 } from '@milkdown/kit/prose/tables'
 
@@ -66,6 +68,8 @@ const ACTIONS: ToolbarAction[] = [
   },
   { id: 'delete-row', label: '删行', title: '删除当前行', command: deleteRow, group: 1 },
   { id: 'delete-column', label: '删列', title: '删除当前列', command: deleteColumn, group: 1 },
+  { id: 'merge-cells', label: '合并', title: '合并选中的单元格', command: mergeCells, group: 1 },
+  { id: 'split-cell', label: '拆分', title: '拆分单元格', command: splitCell, group: 1 },
   { id: 'delete-table', label: '删表', title: '删除表格', command: deleteTable, group: 1 },
   { id: 'toggle-header', label: '表头', title: '切换表头行', command: toggleHeaderRow, group: 1 },
   {
@@ -105,13 +109,25 @@ function currentAlignment(view: EditorView): string | null {
   return typeof alignment === 'string' ? alignment : null
 }
 
-function createToolbarElement(container: HTMLElement, view: EditorView): HTMLDivElement {
+function isActionAvailable(view: EditorView, action: ToolbarAction): boolean {
+  try {
+    return action.command(view.state)
+  } catch {
+    return false
+  }
+}
+
+function runAction(view: EditorView, action: ToolbarAction): void {
+  action.command(view.state, view.dispatch)
+  view.focus()
+}
+
+function createToolbarElement(view: EditorView): HTMLDivElement {
   const toolbar = document.createElement('div')
   toolbar.className = 'hypora-table-toolbar'
   toolbar.setAttribute('role', 'toolbar')
   toolbar.setAttribute('aria-label', '表格工具')
   toolbar.style.display = 'none'
-  container.appendChild(toolbar)
   let group = -1
   for (const action of ACTIONS) {
     if (action.group !== group) {
@@ -129,13 +145,56 @@ function createToolbarElement(container: HTMLElement, view: EditorView): HTMLDiv
     button.textContent = action.label
     // 按下按钮时保留编辑器选区，点击后再执行命令。
     button.addEventListener('mousedown', (event) => event.preventDefault())
-    button.addEventListener('click', () => {
-      action.command(view.state, view.dispatch)
-      view.focus()
-    })
+    button.addEventListener('click', () => runAction(view, action))
     toolbar.appendChild(button)
   }
   return toolbar
+}
+
+function createTableMenu(view: EditorView, onClose: () => void): HTMLDivElement {
+  const menu = document.createElement('div')
+  menu.className = 'hypora-table-menu'
+  menu.setAttribute('role', 'menu')
+  menu.setAttribute('aria-label', '表格菜单')
+  menu.style.display = 'none'
+  const buttons: { action: ToolbarAction; element: HTMLButtonElement }[] = []
+  let group = -1
+  for (const action of ACTIONS) {
+    if (action.group !== group) {
+      group = action.group
+      if (buttons.length > 0) {
+        const separator = document.createElement('div')
+        separator.className = 'hypora-table-menu-separator'
+        separator.setAttribute('role', 'separator')
+        menu.appendChild(separator)
+      }
+    }
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.dataset.action = action.id
+    button.setAttribute('role', 'menuitem')
+    button.textContent = action.title
+    button.addEventListener('mousedown', (event) => event.preventDefault())
+    button.addEventListener('click', () => {
+      runAction(view, action)
+      onClose()
+    })
+    menu.appendChild(button)
+    buttons.push({ action, element: button })
+  }
+  const refresh = (): void => {
+    for (const { action, element } of buttons) {
+      element.disabled = !isActionAvailable(view, action)
+    }
+  }
+  menu.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      onClose()
+    }
+  })
+  ;(menu as HTMLDivElement & { refresh?: () => void }).refresh = refresh
+  return menu
 }
 
 export const tableToolbarPlugin = $prose(
@@ -147,7 +206,18 @@ export const tableToolbarPlugin = $prose(
           (view.dom.closest('.markdown-editor') as HTMLElement | null) ??
           view.dom.parentElement ??
           view.dom
-        const toolbar = createToolbarElement(container, view)
+        const toolbar = createToolbarElement(view)
+        container.appendChild(toolbar)
+
+        let menuOpen = false
+        const closeMenu = (): void => {
+          if (!menuOpen) return
+          menuOpen = false
+          menu.style.display = 'none'
+        }
+        const menu = createTableMenu(view, closeMenu)
+        container.appendChild(menu)
+
         const position = (): void => {
           const cell = selectionCell(view)
           const table = cell?.closest('table') ?? null
@@ -166,20 +236,59 @@ export const tableToolbarPlugin = $prose(
           const alignment = currentAlignment(view)
           for (const button of Array.from(toolbar.querySelectorAll('button'))) {
             const id = button.dataset.action ?? ''
+            const action = ACTIONS.find((item) => item.id === id)
+            if (action) button.disabled = !isActionAvailable(view, action)
             if (!id.startsWith('align-')) continue
             const active = id === `align-${alignment ?? ''}`
             button.classList.toggle('active', active)
             button.setAttribute('aria-pressed', String(active))
           }
         }
+
+        const onContextMenu = (event: MouseEvent): void => {
+          const target = event.target as Element | null
+          if (!target?.closest('td, th')) return
+          if (!isInTable(view.state)) return
+          const coords = view.posAtCoords({ left: event.clientX, top: event.clientY })
+          if (!coords) return
+          event.preventDefault()
+          const $pos = view.state.doc.resolve(coords.pos)
+          view.dispatch(view.state.tr.setSelection(TextSelection.near($pos)))
+          const refresh = (menu as HTMLDivElement & { refresh?: () => void }).refresh
+          refresh?.()
+          menuOpen = true
+          menu.style.display = 'flex'
+          const containerRect = container.getBoundingClientRect()
+          const left = Math.max(0, event.clientX - containerRect.left)
+          const top = Math.max(0, event.clientY - containerRect.top)
+          menu.style.left = `${Math.round(left)}px`
+          menu.style.top = `${Math.round(top)}px`
+          ;(menu.querySelector('button:not(:disabled)') as HTMLButtonElement | null)?.focus()
+        }
+
+        const onMouseDown = (event: MouseEvent): void => {
+          if (!menuOpen) return
+          if (event.target instanceof Node && menu.contains(event.target)) return
+          closeMenu()
+        }
+        const onKeyDown = (event: KeyboardEvent): void => {
+          if (event.key === 'Escape') closeMenu()
+        }
+        view.dom.addEventListener('contextmenu', onContextMenu)
+        document.addEventListener('mousedown', onMouseDown)
+        document.addEventListener('keydown', onKeyDown)
         const onResize = (): void => position()
         window.addEventListener('resize', onResize)
         position()
         return {
           update: () => position(),
           destroy: () => {
+            view.dom.removeEventListener('contextmenu', onContextMenu)
+            document.removeEventListener('mousedown', onMouseDown)
+            document.removeEventListener('keydown', onKeyDown)
             window.removeEventListener('resize', onResize)
             toolbar.remove()
+            menu.remove()
           },
         }
       },
