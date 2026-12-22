@@ -54,3 +54,18 @@ test('drop 销毁并移除，limit 为 1 时只保留最新', () => {
   expect(disposed).toEqual(['A', 'B'])
   expect(pool.size()).toBe(0)
 })
+
+test('setLimit 调大后保留更多，调小立即淘汰最久未使用', () => {
+  const disposed: string[] = []
+  const pool = createEditorPool<string>({ limit: 2, dispose: (value) => disposed.push(value) })
+  pool.put('a', 'A')
+  pool.put('b', 'B')
+  pool.setLimit(4)
+  pool.put('c', 'C')
+  pool.put('d', 'D')
+  expect(pool.size()).toBe(4)
+  expect(disposed).toEqual([])
+  pool.setLimit(2)
+  expect(disposed).toEqual(['A', 'B'])
+  expect(pool.size()).toBe(2)
+})

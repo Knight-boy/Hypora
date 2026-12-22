@@ -6,11 +6,13 @@ export type EditorPool<T> = {
   put(key: string, value: T): void
   drop(key: string): void
   retain(keys: ReadonlySet<string>): void
+  setLimit(limit: number): void
   size(): number
 }
 
 export function createEditorPool<T>({ limit, dispose }: PoolOptions<T>): EditorPool<T> {
   const entries = new Map<string, T>()
+  let currentLimit = limit
 
   const touch = (key: string, value: T): void => {
     entries.delete(key)
@@ -18,7 +20,7 @@ export function createEditorPool<T>({ limit, dispose }: PoolOptions<T>): EditorP
   }
 
   const evict = (): void => {
-    while (entries.size > Math.max(0, limit)) {
+    while (entries.size > Math.max(0, currentLimit)) {
       const oldest = entries.keys().next()
       if (oldest.done) return
       const value = entries.get(oldest.value)
@@ -63,6 +65,10 @@ export function createEditorPool<T>({ limit, dispose }: PoolOptions<T>): EditorP
         entries.delete(key)
         dispose(value)
       }
+    },
+    setLimit: (limit) => {
+      currentLimit = limit
+      evict()
     },
     size: () => entries.size,
   }

@@ -104,6 +104,16 @@ test('首选项面板可调整行距、代码字体、侧边栏宽度、自动�
     .poll(() => page.evaluate(() => window.hypora.getSettings().then((s) => s.exportDirectory)))
     .toBe('D:\\Exports')
 
+  await setRange(page, dialog.getByLabel('后台标签保留'), '16')
+  await expect
+    .poll(() => page.evaluate(() => window.hypora.getSettings().then((s) => s.backgroundTabLimit)))
+    .toBe(16)
+
+  await setRange(page, dialog.getByLabel('打印超时'), '120000')
+  await expect
+    .poll(() => page.evaluate(() => window.hypora.getSettings().then((s) => s.printTimeoutMs)))
+    .toBe(120000)
+
   await dialog.getByRole('button', { name: '完成' }).click()
   await expect(dialog).toHaveCount(0)
   await app.close()

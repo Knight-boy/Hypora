@@ -79,7 +79,7 @@
 - **干净的顶部**：不显示文章名；状态栏在干净状态下完全不占位，只在源码模式、未保存、保存失败或提示时出现。
 - **定位文件**：右键标签页或文件树中的文件 → “在文件夹中显示”。
 - **外观**：浅色 / 深色 / 跟随系统主题；字号 12–24 可调。
-- **首选项面板**：`Ctrl+,` 或“文件 → 首选项…”，集中调整主题、字号、行距、代码字体、自动保存与延迟、侧边栏宽度、导出目录，改动即时生效。
+- **首选项面板**：`Ctrl+,` 或“文件 → 首选项…”，集中调整主题、字号、行距、代码字体、自动保存与延迟、后台标签保留数、侧边栏宽度、导出目录、打印超时，改动即时生效。
 - **字数统计**：编辑器右下角实时显示当前文档的“字数 · 字符数 · 预计阅读时间”，并显示选区字数、光标行列与文件编码/换行符（中日韩文字按字、英文按词）。
 - **设置存储**：窗口位置大小、最近文档、上次打开的文件夹与文档、主题、字号、自动保存、侧边栏宽度、会话、文件树展开状态等保存在本机用户数据目录。
 
@@ -160,7 +160,19 @@ $env:ELECTRON_BUILDER_BINARIES_MIRROR='https://npmmirror.com/mirrors/electron-bu
 npm run dist
 ```
 
-产物位于 `dist/Hypora-Setup-<version>.exe`（未做代码签名，Windows SmartScreen 可能提示）。
+产物位于 `dist/Hypora-Setup-<version>.exe`（默认未做代码签名，Windows SmartScreen 可能提示）。
+
+### 代码签名
+
+设置证书环境变量后，electron-builder 会在打包时自动签名：
+
+```powershell
+$env:CSC_LINK='C:\path\to\certificate.pfx'   # 也可以是 base64 或 https 地址
+$env:CSC_KEY_PASSWORD='证书密码'
+npm run dist
+```
+
+GitHub Actions 的 `Release` 工作流（手动触发）读取仓库 secrets `WINDOWS_CSC_LINK` 与 `WINDOWS_CSC_KEY_PASSWORD`，签名后上传安装包；没有配置密钥时仍会产出未签名安装包。证书可从 CA 购买，开源项目也可考虑 SignPath Foundation 或 Azure Trusted Signing。
 
 打包后冒烟测试（先 `npm run dist`，验证 Word 导出与打印）：
 
@@ -207,7 +219,7 @@ docs/
 - 仅 Windows 打包；界面与文件路径逻辑针对 Windows。
 - 只支持 UTF-8 文本文件；不支持 GBK、UTF-16 等编码。
 - 导出支持 HTML、PDF 与 Word（`.docx`）；Word 中的公式与 Mermaid 是嵌入的图片，不是可编辑公式/图表；暂不支持 LaTeX/ePub 导出与导入，也不支持导入 docx。
-- 撤销历史只在本次运行内、且仅对最近 8 个后台标签保留；源码模式的撤销历史不跨标签。
+- 撤销历史只在本次运行内、且仅对最近 8 个后台标签保留（数量可在首选项调整）；源码模式的撤销历史不跨标签。
 - 全库搜索在本次运行内使用增量文本索引（按 mtime/大小只重读变化的文件），不跨重启持久化；单文件超过 2 MiB 或非 UTF-8 会被跳过，结果有数量上限。
 - 没有插件系统、自定义主题 CSS。
 - 表格的列宽与合并单元格无法写入 Markdown：保存时会展开合并单元格，列宽只影响当前视图。

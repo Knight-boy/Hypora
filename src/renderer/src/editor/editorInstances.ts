@@ -64,3 +64,7 @@ export function dropEditorInstance(tabId: string): void {
 export function retainEditorInstances(tabIds: ReadonlySet<string>): void {
   editorPool.retain(tabIds)
 }
+
+export function setEditorInstanceLimit(limit: number): void {
+  editorPool.setLimit(limit)
+}

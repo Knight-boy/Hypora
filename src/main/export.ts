@@ -9,6 +9,7 @@ import { buildDocxEntries, type DocxBuildAssets } from './lib/docxWriter'
 import { printResult } from './lib/printResult'
 import { createSnapshotRenderer } from './lib/snapshot'
 import { createZip } from './lib/zip'
+import { loadSettings } from './settings'
 
 export type ExportRequest = {
   format: ExportFormat
@@ -38,7 +39,6 @@ function withExportExtension(name: string, format: ExportFormat | 'docx'): strin
 }
 
 const LOAD_TIMEOUT_MS = 30000
-const PRINT_TIMEOUT_MS = 10 * 60 * 1000
 
 async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -98,7 +98,7 @@ async function printPdf(html: string, filePath: string): Promise<ExportResult> {
   }
 }
 
-function printDocumentHtml(html: string): Promise<PrintResult> {
+function printDocumentHtml(html: string, timeoutMs: number): Promise<PrintResult> {
   return withHtmlWindow(html, { javascript: false }, (win) => {
     return new Promise<PrintResult>((resolve) => {
       let settled = false
@@ -108,10 +108,7 @@ function printDocumentHtml(html: string): Promise<PrintResult> {
         clearTimeout(timer)
         resolve(result)
       }
-      const timer = setTimeout(
-        () => finish({ ok: false, message: '打印超时' }),
-        PRINT_TIMEOUT_MS,
-      )
+      const timer = setTimeout(() => finish({ ok: false, message: '打印超时' }), timeoutMs)
       win.webContents.print(
         { silent: false, printBackground: true },
         (success, failureReason) => finish(printResult(success, failureReason)),
@@ -200,7 +197,8 @@ export function registerExportIpc(): void {
       return { ok: false, message: '无效的打印请求' }
     }
     try {
-      return await printDocumentHtml(payload)
+      const settings = await loadSettings()
+      return await printDocumentHtml(payload, settings.printTimeoutMs)
     } catch (error) {
       return { ok: false, message: errorMessage(error) }
     }

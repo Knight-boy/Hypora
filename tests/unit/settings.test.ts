@@ -177,6 +177,20 @@ test('导出目录优先使用偏好设置，否则用文档所在目录', () =>
   expect(resolveExportDirectory('', 'D:\\Notes\\a.md')).toBe('D:\\Notes')
 })
 
+test('合并设置校验打印超时与后台标签保留数', () => {
+  const base = { ...DEFAULT_SETTINGS }
+  expect(DEFAULT_SETTINGS.printTimeoutMs).toBe(600000)
+  expect(DEFAULT_SETTINGS.backgroundTabLimit).toBe(8)
+  expect(mergeSettings(base, { printTimeoutMs: 120000 }).printTimeoutMs).toBe(120000)
+  expect(mergeSettings(base, { printTimeoutMs: 1000 }).printTimeoutMs).toBe(600000)
+  expect(mergeSettings(base, { printTimeoutMs: 1e9 }).printTimeoutMs).toBe(600000)
+  expect(mergeSettings(base, { printTimeoutMs: 120000.5 }).printTimeoutMs).toBe(600000)
+  expect(mergeSettings(base, { backgroundTabLimit: 16 }).backgroundTabLimit).toBe(16)
+  expect(mergeSettings(base, { backgroundTabLimit: 1 }).backgroundTabLimit).toBe(8)
+  expect(mergeSettings(base, { backgroundTabLimit: 33 }).backgroundTabLimit).toBe(8)
+  expect(mergeSettings(base, { backgroundTabLimit: '16' }).backgroundTabLimit).toBe(8)
+})
+
 test('合并设置校验 windowBounds', () => {
   const base = { ...DEFAULT_SETTINGS }
   const bounds = { x: 10, y: 20, width: 800, height: 600, maximized: false }

@@ -3,11 +3,15 @@ import type { CSSProperties } from 'react'
 import {
   AUTO_SAVE_DELAY_MAX,
   AUTO_SAVE_DELAY_MIN,
+  BACKGROUND_TAB_LIMIT_MAX,
+  BACKGROUND_TAB_LIMIT_MIN,
   CODE_FONT_MAX_CHARS,
   FONT_SIZE_MAX,
   FONT_SIZE_MIN,
   LINE_HEIGHT_MAX,
   LINE_HEIGHT_MIN,
+  PRINT_TIMEOUT_MAX,
+  PRINT_TIMEOUT_MIN,
   SIDEBAR_WIDTH_MAX,
   SIDEBAR_WIDTH_MIN,
   type ThemeSetting,
@@ -22,6 +26,8 @@ export type PreferencesValues = {
   codeFontFamily: string
   sidebarWidth: number
   exportDirectory: string | null
+  printTimeoutMs: number
+  backgroundTabLimit: number
 }
 
 export type PreferencesDialogProps = {
@@ -335,6 +341,15 @@ export function PreferencesDialog({
           />
           <span>编辑后自动写回文件</span>
         </label>
+        <RangeRow
+          label="后台标签保留"
+          value={values.backgroundTabLimit}
+          min={BACKGROUND_TAB_LIMIT_MIN}
+          max={BACKGROUND_TAB_LIMIT_MAX}
+          step={1}
+          display={`${values.backgroundTabLimit} 个`}
+          onChange={(backgroundTabLimit) => onChange({ backgroundTabLimit })}
+        />
 
         <div style={sectionStyle}>文件</div>
         <div style={rowStyle}>
@@ -367,6 +382,15 @@ export function PreferencesDialog({
             清除
           </button>
         </div>
+        <RangeRow
+          label="打印超时"
+          value={values.printTimeoutMs}
+          min={PRINT_TIMEOUT_MIN}
+          max={PRINT_TIMEOUT_MAX}
+          step={60000}
+          display={`${Math.round(values.printTimeoutMs / 60000)} 分钟`}
+          onChange={(printTimeoutMs) => onChange({ printTimeoutMs })}
+        />
 
         <div style={actionsStyle}>
           <button type="button" style={primaryButtonStyle} onClick={onClose} autoFocus>

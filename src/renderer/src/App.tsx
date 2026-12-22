@@ -699,6 +699,8 @@ function App(): React.JSX.Element {
             codeFontFamily: doc.codeFontFamily,
             sidebarWidth: doc.sidebarWidth,
             exportDirectory: doc.exportDirectory,
+            printTimeoutMs: doc.printTimeoutMs,
+            backgroundTabLimit: doc.backgroundTabLimit,
           }}
           onChange={(patch) => doc.updatePreferences(patch)}
           onClose={doc.closePreferences}

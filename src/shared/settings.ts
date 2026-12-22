@@ -19,6 +19,14 @@ export const LINE_HEIGHT_DEFAULT = 1.75
 export const CODE_FONT_MAX_CHARS = 120
 export const CODE_FONT_DEFAULT = 'Consolas'
 
+export const PRINT_TIMEOUT_MIN = 60_000
+export const PRINT_TIMEOUT_MAX = 7_200_000
+export const PRINT_TIMEOUT_DEFAULT = 600_000
+
+export const BACKGROUND_TAB_LIMIT_MIN = 2
+export const BACKGROUND_TAB_LIMIT_MAX = 32
+export const BACKGROUND_TAB_LIMIT_DEFAULT = 8
+
 const CODE_FONT_SAFE = /^[A-Za-z0-9 ,'"_-]+$/
 const MAX_EXPORT_DIRECTORY_CHARS = 4096
 
@@ -70,6 +78,8 @@ export type Settings = {
   lineHeight: number
   codeFontFamily: string
   exportDirectory: string | null
+  printTimeoutMs: number
+  backgroundTabLimit: number
   windowBounds: WindowBounds | null
   sidebarVisible: boolean
   sidebarWidth: number
@@ -88,6 +98,8 @@ export const DEFAULT_SETTINGS: Settings = {
   lineHeight: LINE_HEIGHT_DEFAULT,
   codeFontFamily: CODE_FONT_DEFAULT,
   exportDirectory: null,
+  printTimeoutMs: PRINT_TIMEOUT_DEFAULT,
+  backgroundTabLimit: BACKGROUND_TAB_LIMIT_DEFAULT,
   windowBounds: null,
   sidebarVisible: true,
   sidebarWidth: SIDEBAR_WIDTH_DEFAULT,
@@ -196,6 +208,8 @@ export function mergeSettings(base: Settings, patch: unknown): Settings {
     lineHeight,
     codeFontFamily,
     exportDirectory,
+    printTimeoutMs,
+    backgroundTabLimit,
     windowBounds,
     sidebarVisible,
     sidebarWidth,
@@ -245,6 +259,22 @@ export function mergeSettings(base: Settings, patch: unknown): Settings {
   if (exportDirectory === null) merged.exportDirectory = null
   else if (typeof exportDirectory === 'string' && exportDirectory.length <= MAX_EXPORT_DIRECTORY_CHARS) {
     merged.exportDirectory = exportDirectory
+  }
+  if (
+    typeof printTimeoutMs === 'number' &&
+    Number.isInteger(printTimeoutMs) &&
+    printTimeoutMs >= PRINT_TIMEOUT_MIN &&
+    printTimeoutMs <= PRINT_TIMEOUT_MAX
+  ) {
+    merged.printTimeoutMs = printTimeoutMs
+  }
+  if (
+    typeof backgroundTabLimit === 'number' &&
+    Number.isInteger(backgroundTabLimit) &&
+    backgroundTabLimit >= BACKGROUND_TAB_LIMIT_MIN &&
+    backgroundTabLimit <= BACKGROUND_TAB_LIMIT_MAX
+  ) {
+    merged.backgroundTabLimit = backgroundTabLimit
   }
   if (typeof sidebarVisible === 'boolean') merged.sidebarVisible = sidebarVisible
   if (

@@ -26,7 +26,7 @@ import {
 } from '../../shared/settings'
 import { isPathInside, sameVaultPath } from '../../shared/vaultOperations'
 import type { MarkdownEditorHandle } from './editor/MarkdownEditor'
-import { dropEditorInstance } from './editor/editorInstances'
+import { dropEditorInstance, setEditorInstanceLimit } from './editor/editorInstances'
 import { sameEditorSelection, type EditorSelection } from './editor/selection'
 import { extractHeadings, type Heading } from './outline/extractHeadings'
 import { loadSessionDocuments } from './session/loadSessionDocuments'
@@ -73,6 +73,8 @@ export type UseDocument = {
   lineHeight: number
   codeFontFamily: string
   exportDirectory: string | null
+  printTimeoutMs: number
+  backgroundTabLimit: number
   sourceStatsMarkdown: string
   sourceMode: boolean
   sidebarVisible: boolean
@@ -186,6 +188,8 @@ export function useDocument(): UseDocument {
   const [lineHeight, setLineHeight] = useState(DEFAULT_SETTINGS.lineHeight)
   const [codeFontFamily, setCodeFontFamily] = useState(DEFAULT_SETTINGS.codeFontFamily)
   const [exportDirectory, setExportDirectory] = useState<string | null>(DEFAULT_SETTINGS.exportDirectory)
+  const [printTimeoutMs, setPrintTimeoutMs] = useState(DEFAULT_SETTINGS.printTimeoutMs)
+  const [backgroundTabLimit, setBackgroundTabLimit] = useState(DEFAULT_SETTINGS.backgroundTabLimit)
   const [sourceStatsMarkdown, setSourceStatsMarkdown] = useState('')
   const [sourceSession, setSourceSession] = useState<EditorSession>({
     key: 0,
@@ -354,6 +358,9 @@ export function useDocument(): UseDocument {
     setLineHeight(settings.lineHeight)
     setCodeFontFamily(settings.codeFontFamily)
     setExportDirectory(settings.exportDirectory)
+    setPrintTimeoutMs(settings.printTimeoutMs)
+    setBackgroundTabLimit(settings.backgroundTabLimit)
+    setEditorInstanceLimit(settings.backgroundTabLimit)
   }, [])
 
   const beginSettingsVersion = useCallback((): number => settingsGateRef.current.nextVersion(), [])
@@ -1933,6 +1940,11 @@ export function useDocument(): UseDocument {
           if (patch.codeFontFamily !== undefined) setCodeFontFamily(patch.codeFontFamily)
           if (patch.exportDirectory !== undefined) setExportDirectory(patch.exportDirectory)
           if (patch.autoSaveDelayMs !== undefined) setAutoSaveDelayMs(patch.autoSaveDelayMs)
+          if (patch.printTimeoutMs !== undefined) setPrintTimeoutMs(patch.printTimeoutMs)
+          if (patch.backgroundTabLimit !== undefined) {
+            setBackgroundTabLimit(patch.backgroundTabLimit)
+            setEditorInstanceLimit(patch.backgroundTabLimit)
+          }
           if (patch.autoSave !== undefined) {
             setAutoSaveEnabled(patch.autoSave)
             if (patch.autoSave) scheduleAutosave()
@@ -2300,6 +2312,8 @@ export function useDocument(): UseDocument {
     lineHeight,
     codeFontFamily,
     exportDirectory,
+    printTimeoutMs,
+    backgroundTabLimit,
     sourceStatsMarkdown,
     sourceMode,
     sidebarVisible,
