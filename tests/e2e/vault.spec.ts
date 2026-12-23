@@ -20,6 +20,34 @@ test('打开文件夹后显示文件树，点击文件打开', async () => {
   await app.close()
 })
 
+test('文件列表未超出时不显示滚动条，超出时可滚动', async () => {
+  const dir = await copyFixtureDir('vault')
+  const app = await launchApp()
+  const page = await app.firstWindow()
+  await app.evaluate(({ dialog }, d) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [d] })
+  }, dir)
+  await page.keyboard.press('Control+Shift+O')
+  const tree = page.locator('.vault-sidebar .vault-tree')
+  await expect(tree).toBeVisible()
+  await expect
+    .poll(() => tree.evaluate((el) => el.scrollHeight <= el.clientHeight))
+    .toBe(true)
+
+  for (let index = 0; index < 60; index += 1) {
+    await fs.writeFile(path.join(dir, `批量-${index}.md`), `# ${index}\n`, 'utf8')
+  }
+  await expect
+    .poll(() => tree.evaluate((el) => el.scrollHeight > el.clientHeight))
+    .toBe(true)
+  const scrolled = await tree.evaluate((el) => {
+    el.scrollTop = 200
+    return el.scrollTop
+  })
+  expect(scrolled).toBeGreaterThan(0)
+  await app.close()
+})
+
 test('顶部不显示文章名，可右键标签或文件树打开所在文件夹', async () => {
   const dir = await copyFixtureDir('vault')
   const app = await launchApp()

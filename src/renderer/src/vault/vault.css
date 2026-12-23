@@ -1,13 +1,19 @@
 .vault-sidebar {
   box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
   padding: 8px 0;
-  overflow-y: auto;
+  overflow: hidden;
   color: var(--hypora-fg);
   font-family:
     -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans GB',
     'Noto Sans CJK SC', sans-serif;
+}
+
+.vault-filter {
+  flex: none;
 }
 
 .vault-tree,
@@ -79,7 +85,9 @@
 }
 
 .vault-tree {
-  min-height: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
   box-sizing: border-box;
 }
 
