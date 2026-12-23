@@ -336,6 +336,34 @@ test('合并与拆分单元格，保存为 Markdown 时展开且不丢内容', a
   await app.close()
 })
 
+const insertMenuCases: { id: string; name: string; selector: string; count: number }[] = [
+  { id: 'insert-paragraph', name: '段落', selector: 'p', count: 2 },
+  { id: 'insert-code-block', name: '代码块', selector: 'pre', count: 1 },
+  { id: 'insert-blockquote', name: '引用', selector: 'blockquote', count: 1 },
+  { id: 'insert-bullet-list', name: '无序列表', selector: 'ul', count: 1 },
+  { id: 'insert-ordered-list', name: '有序列表', selector: 'ol', count: 1 },
+  { id: 'insert-task-list', name: '任务列表', selector: 'input.milkdown-task-checkbox', count: 1 },
+  { id: 'insert-math-block', name: '公式块', selector: '.hypora-math-block', count: 1 },
+  { id: 'insert-hr', name: '分隔线', selector: 'hr', count: 1 },
+]
+
+for (const item of insertMenuCases) {
+  test(`插入菜单：${item.name}`, async () => {
+    const app = await launchApp()
+    const page = await app.firstWindow()
+    await page.keyboard.press('Control+N')
+    const editor = page.locator('#app .ProseMirror')
+    await expect(editor).toBeVisible()
+    await editor.click()
+    await app.evaluate(
+      ({ Menu }, id) => Menu.getApplicationMenu()?.getMenuItemById(id)?.click(),
+      item.id,
+    )
+    await expect(editor.locator(item.selector)).toHaveCount(item.count)
+    await app.close()
+  })
+}
+
 test('粘贴 Markdown 文本时按格式渲染，不把 ** 等标记转义为普通文本', async () => {
   const app = await launchApp()
   const page = await app.firstWindow()

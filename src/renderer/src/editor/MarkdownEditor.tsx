@@ -55,6 +55,7 @@ import { createFootnotePlugins } from './plugins/footnotes'
 import { htmlBrSchema, htmlTagMarks, remarkInlineHtmlPlugin } from './plugins/htmlTags'
 import { imageInputRule } from './plugins/image'
 import { pasteTablePlugin } from './plugins/pasteTables'
+import { insertBlockCommand, type InsertBlockKind } from './insertBlock'
 import {
   clearFind,
   createFindPlugin,
@@ -94,6 +95,7 @@ export function clampTableSize(value: number | undefined, min: number, max: numb
 export type MarkdownEditorHandle = {
   getMarkdown(): string
   insertTable(row?: number, col?: number): void
+  insertBlock(kind: InsertBlockKind): void
   insertImage(relativePath: string, alt?: string): void
   rewritePendingImageRefs(fileNames: ReadonlySet<string>): void
   scrollToHeading(level: number, text: string, index: number): void
@@ -452,6 +454,14 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
             if (callCommand(insertTableCommand.key, { row: rows, col: cols })(ctx)) {
               ctx.get(editorViewCtx).focus()
             }
+          })
+        },
+        insertBlock: (kind: InsertBlockKind) => {
+          const editor = editorRef.current
+          if (!editor || editor.status !== EditorStatus.Created) return
+          editor.action((ctx) => {
+            const view = ctx.get(editorViewCtx)
+            if (insertBlockCommand(kind)(view.state, view.dispatch)) view.focus()
           })
         },
         insertImage: (relativePath: string, alt = '') => insertImageAtCaret(relativePath, alt),

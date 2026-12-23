@@ -114,7 +114,48 @@ export function installMenu(win: BrowserWindow): void {
       label: '插入',
       submenu: [
         {
-          label: '表格',
+          label: '段落',
+          id: 'insert-paragraph',
+          click: () => sendMenuAction(win, 'insertParagraph'),
+        },
+        {
+          label: '代码块',
+          id: 'insert-code-block',
+          click: () => sendMenuAction(win, 'insertCodeBlock'),
+        },
+        {
+          label: '引用',
+          id: 'insert-blockquote',
+          click: () => sendMenuAction(win, 'insertBlockquote'),
+        },
+        {
+          label: '无序列表',
+          id: 'insert-bullet-list',
+          click: () => sendMenuAction(win, 'insertBulletList'),
+        },
+        {
+          label: '有序列表',
+          id: 'insert-ordered-list',
+          click: () => sendMenuAction(win, 'insertOrderedList'),
+        },
+        {
+          label: '任务列表',
+          id: 'insert-task-list',
+          click: () => sendMenuAction(win, 'insertTaskList'),
+        },
+        {
+          label: '公式块',
+          id: 'insert-math-block',
+          click: () => sendMenuAction(win, 'insertMathBlock'),
+        },
+        {
+          label: '分隔线',
+          id: 'insert-hr',
+          click: () => sendMenuAction(win, 'insertHr'),
+        },
+        { type: 'separator' },
+        {
+          label: '表格…',
           id: 'insert-table',
           click: () => sendMenuAction(win, 'insertTable'),
         },

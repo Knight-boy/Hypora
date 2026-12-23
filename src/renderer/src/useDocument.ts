@@ -26,6 +26,7 @@ import {
 } from '../../shared/settings'
 import { isPathInside, sameVaultPath } from '../../shared/vaultOperations'
 import type { MarkdownEditorHandle } from './editor/MarkdownEditor'
+import type { InsertBlockKind } from './editor/insertBlock'
 import { dropEditorInstance, setEditorInstanceLimit } from './editor/editorInstances'
 import { sameEditorSelection, type EditorSelection } from './editor/selection'
 import { extractHeadings, type Heading } from './outline/extractHeadings'
@@ -133,6 +134,17 @@ const EXTERNAL_RELOAD_NOTICE = '文件已在外部修改，已重新载入'
 const NOTICE_DURATION_MS = 3000
 const RECOVERY_INTERVAL_MS = 5000
 const RECOVERY_DEBOUNCE_MS = 1000
+
+const INSERT_BLOCK_ACTIONS: Partial<Record<MenuAction, InsertBlockKind>> = {
+  insertParagraph: 'paragraph',
+  insertCodeBlock: 'codeBlock',
+  insertBlockquote: 'blockquote',
+  insertBulletList: 'bulletList',
+  insertOrderedList: 'orderedList',
+  insertTaskList: 'taskList',
+  insertMathBlock: 'mathBlock',
+  insertHr: 'hr',
+}
 
 function baseNameOf(filePath: string): string {
   const lastSeparator = Math.max(filePath.lastIndexOf('\\'), filePath.lastIndexOf('/'))
@@ -2111,6 +2123,13 @@ export function useDocument(): UseDocument {
 
   const runMenuAction = useCallback(
     (action: MenuAction): void => {
+      const insertKind = INSERT_BLOCK_ACTIONS[action]
+      if (insertKind !== undefined) {
+        if (activeTabOf(stateRef.current) !== null && !sourceModeRef.current) {
+          editorRef.current?.insertBlock(insertKind)
+        }
+        return
+      }
       if (action === 'new') createNew()
       else if (action === 'open') openDialog()
       else if (action === 'openFolder') openFolder()
