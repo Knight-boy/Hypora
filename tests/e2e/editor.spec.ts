@@ -364,6 +364,38 @@ for (const item of insertMenuCases) {
   })
 }
 
+test('光标进入元素时显示 Markdown 源码，离开后恢复渲染', async () => {
+  const app = await launchApp(await copyFixture('source-cursor.md'))
+  const page = await app.firstWindow()
+  const editor = page.locator('#app .ProseMirror')
+  const source = (value: string) =>
+    editor.locator(`.hypora-markdown-source[data-source="${value}"]`)
+
+  await editor.locator('strong', { hasText: '加粗' }).click()
+  await expect(source('**')).toHaveCount(2)
+
+  await editor.locator('blockquote').click()
+  await expect(source('**')).toHaveCount(0)
+  await expect(source('> ')).toHaveCount(1)
+
+  await editor.locator('h1').click()
+  await expect(source('# ')).toHaveCount(1)
+
+  await editor.locator('li', { hasText: '无序项' }).click()
+  await expect(source('- ')).toHaveCount(1)
+
+  await editor.locator('li', { hasText: '有序项' }).click()
+  await expect(source('1. ')).toHaveCount(1)
+
+  await editor.locator('a', { hasText: '链接' }).click()
+  await expect(source('[')).toHaveCount(1)
+  await expect(source('](https://example.com)')).toHaveCount(1)
+
+  await editor.locator('p', { hasText: '结尾段落' }).click()
+  await expect(editor.locator('.hypora-markdown-source')).toHaveCount(0)
+  await app.close()
+})
+
 test('粘贴 Markdown 文本时按格式渲染，不把 ** 等标记转义为普通文本', async () => {
   const app = await launchApp()
   const page = await app.firstWindow()

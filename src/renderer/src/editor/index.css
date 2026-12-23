@@ -267,6 +267,18 @@ html[data-theme='dark'] .markdown-editor .ProseMirror input.milkdown-task-checkb
   background: var(--hypora-border);
 }
 
+.hypora-markdown-source::before {
+  content: attr(data-source);
+}
+
+.hypora-markdown-source {
+  color: var(--hypora-subtle);
+  font-family: var(--hypora-code-font, Consolas), 'Courier New', monospace;
+  font-size: 0.9em;
+  user-select: none;
+  pointer-events: none;
+}
+
 .hypora-table-menu {
   position: absolute;
   z-index: 30;
