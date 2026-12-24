@@ -1,5 +1,6 @@
 import { app, ipcMain } from 'electron'
 import type { ChildProcess } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { IPC, type PlantUmlRenderResult } from '../shared/ipc'
 import {
@@ -42,6 +43,11 @@ async function resolveRuntime(): Promise<PlantUmlRuntimeResolution> {
   if (cachedRuntime !== null) return { ok: true, ...cachedRuntime }
   let failure: PlantUmlRuntimeResolution = { ok: false, message: 'PlantUML 运行时不可用' }
   for (const sourceDir of runtimeSourceDirs()) {
+    const exePath = join(sourceDir, 'plantuml.exe')
+    if (!existsSync(exePath)) {
+      failure = { ok: false, message: `PlantUML 运行时缺失：${exePath}` }
+      continue
+    }
     const resolution = await resolvePlantUmlRuntime({ sourceDir, cacheRoot: plantUmlCacheRoot() })
     if (resolution.ok) {
       cachedRuntime = { dir: resolution.dir, exePath: resolution.exePath }
