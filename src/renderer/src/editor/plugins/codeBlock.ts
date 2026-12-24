@@ -4,6 +4,14 @@ import type { Node as ProseNode } from '@milkdown/kit/prose/model'
 import { Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state'
 import { Decoration, DecorationSet, type EditorView } from '@milkdown/kit/prose/view'
 import { $prose, $view } from '@milkdown/kit/utils'
+import {
+  beginDiagramRender,
+  clearDiagramRender,
+  createDiagramRenderState,
+  finishDiagramRender,
+  handleDiagramFocusChange,
+  shouldScheduleDiagram,
+} from '../diagramRenderState'
 import { highlightCode } from '../highlightLoader'
 import type { HighlightSpan } from '../highlightTokens'
 import { renderMermaid } from '../mermaidLoader'
@@ -79,9 +87,7 @@ export function createCodeBlockPlugins(context: CodeBlockContext): MilkdownPlugi
     let renderToken = 0
     let diagramKind: DiagramKind | null = null
     let appliedKind: DiagramKind | null = null
-    let renderedKey: string | null = null
-    let transientFailedKey: string | null = null
-    let inFlightKey: string | null = null
+    const renderState = createDiagramRenderState()
     let wasFocused = false
 
     const dom = document.createElement('div')
@@ -104,12 +110,11 @@ export function createCodeBlockPlugins(context: CodeBlockContext): MilkdownPlugi
         'hypora-diagram-loading',
       )
       display.replaceChildren()
-      inFlightKey = null
+      renderState.inFlightKey = null
     }
 
     const resetDiagramState = (): void => {
-      renderedKey = null
-      transientFailedKey = null
+      clearDiagramRender(renderState)
       clearDisplay()
     }
 
@@ -127,15 +132,13 @@ export function createCodeBlockPlugins(context: CodeBlockContext): MilkdownPlugi
 
     const scheduleDiagram = (kind: DiagramKind, source: string, key: string): void => {
       const token = ++renderToken
-      inFlightKey = key
+      beginDiagramRender(renderState, key)
       if (kind === 'mermaid') {
         display.classList.remove('hypora-plantuml-error', 'hypora-diagram-loading')
         const id = `hypora-mermaid-${++renderSeq}`
         void renderMermaid(source, id).then((result) => {
           if (destroyed || token !== renderToken) return
-          inFlightKey = null
-          renderedKey = key
-          transientFailedKey = null
+          finishDiagramRender(renderState, key, result.ok ? 'success' : 'syntax')
           if (result.ok) {
             display.classList.remove('hypora-mermaid-error')
             display.innerHTML = result.svg
@@ -151,7 +154,6 @@ export function createCodeBlockPlugins(context: CodeBlockContext): MilkdownPlugi
       display.textContent = 'PlantUML 渲染中…'
       void renderPlantUml(source).then((result) => {
         if (destroyed || token !== renderToken) return
-        inFlightKey = null
         display.classList.remove('hypora-diagram-loading')
         if (result.ok) {
           display.classList.remove('hypora-plantuml-error')
@@ -160,18 +162,11 @@ export function createCodeBlockPlugins(context: CodeBlockContext): MilkdownPlugi
           img.alt = 'PlantUML 图表'
           img.draggable = false
           display.replaceChildren(img)
-          renderedKey = key
-          transientFailedKey = null
+          finishDiagramRender(renderState, key, 'success')
         } else {
           display.classList.add('hypora-plantuml-error')
           display.textContent = `PlantUML 渲染失败：${result.message}`
-          if (result.kind === 'syntax') {
-            renderedKey = key
-            transientFailedKey = null
-          } else {
-            renderedKey = null
-            transientFailedKey = key
-          }
+          finishDiagramRender(renderState, key, result.kind === 'syntax' ? 'syntax' : 'runtime')
         }
       })
     }
@@ -190,17 +185,16 @@ export function createCodeBlockPlugins(context: CodeBlockContext): MilkdownPlugi
       dom.classList.toggle('hypora-code-focused', focused)
       if (focused !== wasFocused) {
         wasFocused = focused
-        transientFailedKey = null
+        handleDiagramFocusChange(renderState)
       }
       if (diagramKind === null) {
-        renderedKey = null
-        transientFailedKey = null
+        clearDiagramRender(renderState)
         return
       }
       if (focused) return
       const text = nodeAt.textContent
       const key = diagramKey(diagramKind, text)
-      if (key === renderedKey || key === transientFailedKey || key === inFlightKey) return
+      if (!shouldScheduleDiagram(renderState, key)) return
       scheduleDiagram(diagramKind, text, key)
     }
     context.refreshers.add(refresh)
