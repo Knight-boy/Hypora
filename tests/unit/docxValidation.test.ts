@@ -131,6 +131,25 @@ test('统计表格行/单元格/列表项/对齐项并限制媒体总量', () =>
   ).toBeNull()
 })
 
+test('快照 HTML 单条上限提高到 12M，总量超过 16M 仍拒绝', () => {
+  const htmlOf = (length: number) => `<div>${'x'.repeat(length - 11)}</div>`
+  const requestOf = (htmls: string[]) => ({
+    model: {
+      blocks: htmls.map((html) => ({
+        type: 'snapshot' as const,
+        kind: 'plantuml' as const,
+        html,
+        alt: 'PlantUML 图表',
+      })),
+    },
+    defaultName: 'a',
+  })
+  expect(parseDocxExportRequest(requestOf([htmlOf(12_000_000)]))).not.toBeNull()
+  expect(parseDocxExportRequest(requestOf([htmlOf(12_000_001)]))).toBeNull()
+  expect(parseDocxExportRequest(requestOf([htmlOf(8_000_000), htmlOf(8_000_000)]))).not.toBeNull()
+  expect(parseDocxExportRequest(requestOf([htmlOf(8_000_000), htmlOf(8_000_001)]))).toBeNull()
+})
+
 test('快照安全检查拒绝绕过写法、危险标签与远程资源，但放行普通文本', () => {
   const snapshot = (html: string) => ({
     model: { blocks: [{ type: 'snapshot', kind: 'math', html, alt: '公式' }] },

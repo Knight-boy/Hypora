@@ -17,4 +17,4 @@ Hypora 安装包内置 PlantUML 1.2026.10 的 GraalVM 原生 Windows x64 运行�
 - 对应源码与发布页面：<https://github.com/plantuml/plantuml/releases/tag/v1.2026.10>
 - 许可证全文：[`resources/licenses/PlantUML-GPL-3.0.txt`](resources/licenses/PlantUML-GPL-3.0.txt)
 
-安装后，原生运行时位于应用资源目录的 `resources/plantuml/native/`，同目录的 `manifest.json` 列出了随包分发的每个文件及其大小与 SHA256；许可证文件位于 `resources/licenses/PlantUML-GPL-3.0.txt`。Hypora 未修改 PlantUML 二进制，仅在独立子进程中以受限环境变量（`PLANTUML_SECURITY_PROFILE=SANDBOX`）和固定参数调用它完成渲染。
+安装后，原生运行时位于应用资源目录的 `resources/plantuml/native/`，同目录的 `manifest.json` 列出了随包分发的每个文件及其大小与 SHA256；许可证文件位于 `resources/licenses/PlantUML-GPL-3.0.txt`，本声明文件位于 `resources/THIRD_PARTY_NOTICES.md`。Hypora 未修改 PlantUML 二进制，仅在独立子进程中以受限环境变量（`PLANTUML_SECURITY_PROFILE=SANDBOX`）和固定参数调用它完成渲染。

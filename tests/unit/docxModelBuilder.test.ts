@@ -143,6 +143,19 @@ test('PlantUML 映射为 plantuml 快照，语法错误转为文本段落', asyn
   expect(parseDocxExportRequest({ model, defaultName: 'note.docx' })).not.toBeNull()
 })
 
+test('超过 1M 字符的大型 PlantUML 快照可被 Word 导出请求接受', () => {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg">${'x'.repeat(900_000)}</svg>`
+  const base64 = Buffer.from(svg, 'utf8').toString('base64')
+  expect(base64.length).toBeGreaterThan(1_200_000)
+  const html = `<div class="plantuml-diagram"><img src="data:image/svg+xml;base64,${base64}" alt="PlantUML 图表"></div>`
+  const model = htmlToDocxModel(html)
+  expect(model.blocks).toHaveLength(1)
+  const snapshot = model.blocks[0] as Extract<DocxBlock, { type: 'snapshot' }>
+  expect(snapshot).toMatchObject({ type: 'snapshot', kind: 'plantuml', alt: 'PlantUML 图表' })
+  expect(snapshot.html.length).toBeGreaterThan(1_000_000)
+  expect(parseDocxExportRequest({ model, defaultName: 'large.docx' })).not.toBeNull()
+})
+
 test('表格单元格、标题、列表项中的行内公式与图片保留在原文字流中', async () => {
   const html = await renderExportBody(
     '# 标题 $x$\n\n- 项 ![点](assets/a.png)\n\n| 公式 |\n| --- |\n| $y$ |\n',

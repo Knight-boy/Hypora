@@ -31,7 +31,10 @@ function diagramKey(kind: DiagramKind, source: string): string {
   return `${kind}\u0000${source}`
 }
 
-export type CodeBlockContext = { refreshers: Set<() => void> }
+export type CodeBlockContext = {
+  refreshers: Set<() => void>
+  diagramResetters: Set<() => void>
+}
 
 const codeHighlightKey = new PluginKey<DecorationSet>('hypora-code-highlight')
 const codeRefreshKey = new PluginKey('hypora-code-refresh')
@@ -118,6 +121,11 @@ export function createCodeBlockPlugins(context: CodeBlockContext): MilkdownPlugi
       clearDisplay()
     }
 
+    // 切换标签重新挂载编辑器实例时调用：仅清除临时运行时失败键，成功/语法错误仍保持缓存。
+    const resetTransientFailure = (): void => {
+      handleDiagramFocusChange(renderState)
+    }
+
     const applyLanguage = (value: unknown): boolean => {
       dom.dataset.language = typeof value === 'string' ? value : ''
       const nextKind = diagramKindFor(value)
@@ -198,6 +206,7 @@ export function createCodeBlockPlugins(context: CodeBlockContext): MilkdownPlugi
       scheduleDiagram(diagramKind, text, key)
     }
     context.refreshers.add(refresh)
+    context.diagramResetters.add(resetTransientFailure)
     refresh()
 
     const handleDisplayMouseDown = (event: MouseEvent): void => {
@@ -226,6 +235,7 @@ export function createCodeBlockPlugins(context: CodeBlockContext): MilkdownPlugi
         destroyed = true
         display.removeEventListener('mousedown', handleDisplayMouseDown)
         context.refreshers.delete(refresh)
+        context.diagramResetters.delete(resetTransientFailure)
       },
     }
   })

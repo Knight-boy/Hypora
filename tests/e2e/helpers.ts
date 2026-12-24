@@ -41,6 +41,20 @@ export async function launchApp(...args: string[]): Promise<ElectronApplication>
   return launchAppWithUserData(tmpDir(), ...args)
 }
 
+export async function launchAppFromDirectory(
+  cwd: string,
+  ...args: string[]
+): Promise<ElectronApplication> {
+  const app = await electron.launch({
+    args: [mainEntry, `--user-data-dir=${tmpDir()}`, ...args],
+    cwd,
+  })
+  await app.evaluate(({ dialog }) => {
+    dialog.showMessageBoxSync = () => 1
+  })
+  return app
+}
+
 export async function copyFixture(name: string): Promise<string> {
   const dir = tmpDir()
   const target = join(dir, basename(name))

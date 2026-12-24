@@ -12,6 +12,7 @@ import {
   plantUmlEnv,
   plantUmlResultFromRun,
   runPlantUmlProcess,
+  validatePlantUmlSource,
   type ProcessRunResult,
 } from '../../src/main/lib/plantumlRender'
 
@@ -83,10 +84,69 @@ test('cleanPlantUmlOutput 清理处理指令并返回单个 SVG', () => {
   expect(cleanPlantUmlOutput(withXml)).toEqual({ ok: true, svg: SVG })
 })
 
+test('cleanPlantUmlOutput 清理 plantuml-src 元数据指令并返回单个 SVG', () => {
+  const withSrc = `<?plantuml-src 5B...?>${SVG}`
+  expect(cleanPlantUmlOutput(withSrc)).toEqual({ ok: true, svg: SVG })
+  const withXmlAndSrc = `<?xml version="1.0" encoding="UTF-8"?>\n<?plantuml-src anything?>\n${SVG}\n`
+  expect(cleanPlantUmlOutput(withXmlAndSrc)).toEqual({ ok: true, svg: SVG })
+})
+
 test('cleanPlantUmlOutput 拒绝多张拼接的 SVG', () => {
   const result = cleanPlantUmlOutput(`${SVG}${SVG}`)
   expect(result).toMatchObject({ ok: false, kind: 'syntax' })
   if (!result.ok) expect(result.message).toContain('拆分为多个')
+})
+
+test('validatePlantUmlSource 拒绝 newpage（含缩进与大小写）', () => {
+  for (const source of [
+    '@startuml\nAlice -> Bob\nnewpage\nBob -> Alice\n@enduml',
+    '@startuml\nAlice -> Bob\n   newpage\nBob -> Alice\n@enduml',
+    '@startuml\nAlice -> Bob\nNewPage\nBob -> Alice\n@enduml',
+    '@startuml\n!define NEXT newpage\nAlice -> Bob\nNEXT\n@enduml',
+    '@startuml\n!$np = "newpage"\nAlice -> Bob\n$np\n@enduml',
+    '@startuml\n!macro PAGINATE\nnewpage\n!endmacro\nAlice -> Bob\n@enduml',
+    '@startuml\nAlice -> Bob : 请使用 newpage 分页\n@enduml',
+  ]) {
+    const result = validatePlantUmlSource(source)
+    expect(result.ok, source).toBe(false)
+    if (!result.ok) {
+      expect(result.message).toContain('拆分为多个')
+      expect(result.message).toContain('newpage')
+    }
+  }
+})
+
+test('validatePlantUmlSource 忽略注释与字符串中的 newpage', () => {
+  for (const source of [
+    "@startuml\n' newpage\nAlice -> Bob\n@enduml",
+    "@startuml\n   '  newpage 可以出现在行注释中\nAlice -> Bob\n@enduml",
+    "@startuml\n/' newpage '/\nAlice -> Bob\n@enduml",
+    "@startuml\n/' 多行注释\nnewpage\n'/\nAlice -> Bob\n@enduml",
+    '@startuml\nAlice -> Bob : "newpage"\n@enduml',
+    '@startuml\nAlice -> newpage_helper : newpage_not_keyword\n@enduml',
+    '@startuml\n!pragma layout smetana\nAlice -> Bob\n@enduml',
+    '@startuml\n!pragma layout SMETANA\nAlice -> Bob\n@enduml',
+    '@startuml\n\' !pragma layout elk\nAlice -> Bob\n@enduml',
+    '@startuml\n/\' !pragma layout elk \'/\nAlice -> Bob\n@enduml',
+  ]) {
+    expect(validatePlantUmlSource(source), source).toEqual({ ok: true })
+  }
+})
+
+test('validatePlantUmlSource 拒绝非 smetana 的 layout pragma', () => {
+  for (const source of [
+    '@startuml\n!pragma layout elk\nclass A\n@enduml',
+    '@startuml\n  !pragma layout dot\nclass A\n@enduml',
+    '@startuml\n!PRAGMA LAYOUT ELK\nclass A\n@enduml',
+    '@startuml\n!pragma layout\nclass A\n@enduml',
+  ]) {
+    const result = validatePlantUmlSource(source)
+    expect(result.ok, source).toBe(false)
+    if (!result.ok) {
+      expect(result.message).toContain('Smetana')
+      expect(result.message).toContain('!pragma layout smetana')
+    }
+  }
 })
 
 test('cleanPlantUmlOutput 对空输出、HTML 和未闭合输出返回运行时错误', () => {

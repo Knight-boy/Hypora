@@ -26,3 +26,13 @@ test('打包配置：NSIS 安装包、可选安装目录与 .md 文件关联', (
   expect(build.nsis?.allowToChangeInstallationDirectory).toBe(true)
   expect(build.fileAssociations).toEqual(expect.arrayContaining([expect.objectContaining({ ext: 'md' })]))
 })
+
+test('打包配置：第三方许可声明与许可证文件进入安装包资源', () => {
+  const extraResources = pkg.build?.extraResources as Array<{ from: string; to: string }>
+  expect(extraResources).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ from: 'resources/licenses', to: 'licenses' }),
+      expect.objectContaining({ from: 'THIRD_PARTY_NOTICES.md', to: 'THIRD_PARTY_NOTICES.md' }),
+    ]),
+  )
+})

@@ -497,3 +497,25 @@ git push origin main
 git rev-parse HEAD origin/main
 ```
 Expected: 本地与 `origin/main` 相同；若 GitHub DNS/连接失败重试推送。将最终提交哈希与验证结果补进本机 ledger。
+
+### Task 7（最终评审修复波）: `newpage`/布局预检、标签切换重试、大快照 Word 导出与文档更新
+
+**背景：** 最终整分支评审发现 `newpage` 静默只保留第一页、运行时失败切回标签不重试、大型合法 PlantUML 快照被 Word 导出上限拒绝，以及非 Smetana 布局原始错误与第三方声明未随包等问题。按用户裁定继续使用原生 `plantuml.exe` 与 ProgramData 缓存，不改为 JRE/jar。
+
+**Files:**
+- Modify: `src/main/lib/plantumlRender.ts`、`src/main/plantuml.ts`、`src/renderer/src/editor/plugins/codeBlock.ts`、`src/renderer/src/editor/MarkdownEditor.tsx`、`src/renderer/src/editor/editorInstances.ts`、`src/main/lib/docxValidation.ts`
+- Modify: `package.json`、`README.md`、`THIRD_PARTY_NOTICES.md`、设计文档
+- Tests: `tests/unit/plantumlRender.test.ts`、`tests/unit/plantumlHandler.test.ts`（新增）、`tests/unit/docxValidation.test.ts`、`tests/unit/docxModelBuilder.test.ts`、`tests/unit/packagingConfig.test.ts`、`tests/e2e/plantuml.spec.ts`、`tests/e2e/helpers.ts`
+
+**Implementation notes:**
+- 输入预检 `validatePlantUmlSource` 在启动运行时前拒绝注释外的 `newpage`（支持 `'` 行注释与 `/' ... '/` 块注释、普通行忽略字符串、预处理指令行连字符串一并检查以防宏/变量绕过）与非 `smetana` 的 `!pragma layout`，错误为 `kind: 'syntax'` 且使用中文提示（`newpage` 含“拆分为多个”）；`src/main/plantuml.ts` 的 `validateSource` 调用该预检。输出级 `<svg>` 计数只防拼接多图，无法检测 `newpage`（原生 `-pipe -tsvg` 对 `newpage` 退出码 0、只输出第一页）。
+- `EditorRuntime`/`CodeBlockContext` 新增 `diagramResetters`；代码块节点视图注册回调清除临时运行时失败键（`handleDiagramFocusChange`），`MarkdownEditor` 复用实例分支在刷新事务前调用，成功/语法错误键保持不变。
+- `docxValidation` 快照上限调整为单条 12,000,000、总量 16,000,000（约 8 MiB stdout base64 后 ~11.2M + 包装），保留安全扫描与 21×1M 总量拒绝。
+- `build.extraResources` 打包 `THIRD_PARTY_NOTICES.md` 到 `resources/THIRD_PARTY_NOTICES.md`。
+- README 更新：单块单图、`newpage`/多图拆分提示、仅 Smetana、原生运行时字体枚举限制（`NoClassDefFoundError`）及安装包内许可声明路径。
+
+**Verification:**
+- 先写失败测试并记录 RED：`plantumlRender` 预检与 `<?plantuml-src?>` 清理、`plantumlHandler` 处理器校验、大型 PlantUML 快照 `htmlToDocxModel` + `parseDocxExportRequest`、`packagingConfig`、`plantuml.spec.ts` 真实运行时 `newpage`/布局预检与标签切换重试。
+- `npx vitest run` 全部通过；`npm run build` 通过；聚焦 e2e（`plantuml`、`mermaid`、`lazy-load`、`export`、`word-export`、`tabs`）通过；全量 `npx playwright test --reporter=line --global-timeout=1500000` 通过。
+- `ELECTRON_MIRROR`/`ELECTRON_BUILDER_BINARIES_MIRROR` 下 `npm run dist`，记录安装包字节数与 SHA256，确认资源包含 `THIRD_PARTY_NOTICES.md`；ASCII 与中文路径 packaged smoke 通过；仅清理测试临时目录。
+- 更新 `.superpowers/sdd/2026-12-25-plantuml-render/progress.md` 与 `task-7-report.md`；提交代码/测试/文档（不推送，等待复核）。

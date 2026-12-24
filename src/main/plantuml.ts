@@ -9,6 +9,7 @@ import {
   plantUmlEnv,
   plantUmlResultFromRun,
   runPlantUmlProcess,
+  validatePlantUmlSource,
 } from './lib/plantumlRender'
 import {
   plantUmlCacheRoot,
@@ -66,6 +67,8 @@ function validateSource(source: unknown): SourceValidation {
   if (Buffer.byteLength(source, 'utf8') > PLANTUML_MAX_SOURCE_BYTES) {
     return { ok: false, message: 'PlantUML 代码不能超过 256 KiB' }
   }
+  const preflight = validatePlantUmlSource(source)
+  if (!preflight.ok) return { ok: false, message: preflight.message }
   return { ok: true, source }
 }
 

@@ -27,7 +27,7 @@
 - **扩展语法**：脚注（自动编号、悬停预览）、`==高亮==`、YAML 文件头（独立源码块，整段原样保留）。
 - **数学公式**：行内 `$...$`、`\(...\)` 与块级 `$$...$$`、`\[...\]`，KaTeX 渲染。
 - **Mermaid 图表**：语言为 `mermaid` 的代码块自动渲染；光标进入时可编辑源码。
-- **PlantUML 图表**：语言为 `plantuml` 的代码块自动离线渲染为图表；点击图表切回源码编辑，离开代码块后重新渲染；中文标签与注释可直接使用；安装包内置 PlantUML 1.2026.10 原生运行时，无需安装 Java；`!include`、`!includeurl`、`!import`、`!importurl` 等读取本机文件或网络的能力被禁用；统一使用 PlantUML 内置的 Smetana 布局引擎（不捆绑 Graphviz）。
+- **PlantUML 图表**：语言为 `plantuml` 的代码块自动离线渲染为图表；点击图表切回源码编辑，离开代码块后重新渲染；中文标签与注释可直接使用；安装包内置 PlantUML 1.2026.10 原生运行时，无需安装 Java；`!include`、`!includeurl`、`!import`、`!importurl` 等读取本机文件或网络的能力被禁用；每个代码块只支持一张图，`newpage` 多页或多个 `@startuml` 图会提示拆分为多个代码块；统一使用 PlantUML 内置的 Smetana 布局引擎（不捆绑 Graphviz），其他 `!pragma layout` 取值会被拒绝。
 - **代码块**：lowlight 语法高亮；大体积依赖（KaTeX、Mermaid、ELK 等）按需懒加载，加快启动。
 - **内嵌 HTML**：`<br>`、`<u>`、`<sub>`、`<sup>`、`<kbd>`、`<mark>`、`<details>`/`<summary>`，以及原生 `<video>`/`<audio>`/`<source>`/`<track>`/`poster` 媒体标签；其余标签按源码显示并原样保留。
 - **中文输入法友好**：CJK 紧邻加粗/斜体等标点时，输入与保存后保持稳定；组词期间不拦截按键。
@@ -229,10 +229,11 @@ docs/
 - 全库搜索在本次运行内使用增量文本索引（按 mtime/大小只重读变化的文件），不跨重启持久化；单文件超过 2 MiB 或非 UTF-8 会被跳过，结果有数量上限。
 - 没有插件系统、自定义主题 CSS。
 - 表格的列宽与合并单元格无法写入 Markdown：保存时会展开合并单元格；列宽只影响当前视图（切换标签保留，重新打开文档后恢复默认）。
-- PlantUML 首次渲染需要启动内置原生进程，会有短暂开销；不捆绑 Graphviz，统一使用 Smetana 布局，复杂图形布局可能与 Graphviz 不同；渲染结果不写回 Markdown（源码仍保存在代码块中），也不支持引用外部 `.puml` 文件或主题 URL。
+- PlantUML 首次渲染需要启动内置原生进程，会有短暂开销；不捆绑 Graphviz，仅支持内置 Smetana 布局（`!pragma layout` 的其他取值会被拒绝），复杂图形布局可能与 Graphviz 不同；一个 `plantuml` 代码块只支持一张图，`newpage` 多页或多个 `@startuml` 图需拆分为多个代码块；渲染结果不写回 Markdown（源码仍保存在代码块中），也不支持引用外部 `.puml` 文件或主题 URL。
+- PlantUML 使用 GraalVM 原生运行时，枚举系统字体时可能失败：设置 `skinparam defaultFontName "Microsoft YaHei"`、`"SimSun"` 等系统字体名会报 `NoClassDefFoundError`；请移除该设置或改用默认/硬编码字体。
 - 内置 PlantUML 原生运行时使安装包体积增加约 40 MB。
 - 安装包未签名。
 
 ## 许可证
 
-Hypora 本身以 [GPL-3.0](LICENSE) 发布。随包分发的 PlantUML 1.2026.10 以 GPL-3.0-or-later 授权，详见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) 与 [`resources/licenses/PlantUML-GPL-3.0.txt`](resources/licenses/PlantUML-GPL-3.0.txt)（安装包内位于 `resources/licenses/`）。
+Hypora 本身以 [GPL-3.0](LICENSE) 发布。随包分发的 PlantUML 1.2026.10 以 GPL-3.0-or-later 授权，详见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) 与 [`resources/licenses/PlantUML-GPL-3.0.txt`](resources/licenses/PlantUML-GPL-3.0.txt)（安装包内位于 `resources/licenses/`）；`THIRD_PARTY_NOTICES.md` 本身随安装包分发在 `resources/THIRD_PARTY_NOTICES.md`。

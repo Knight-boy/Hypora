@@ -358,7 +358,12 @@ function buildEditor(root: HTMLDivElement, runtime: EditorRuntime, initialBody: 
     .use(htmlInlineElementSchema)
     .use(createRawHtmlNodeViews(mediaContext))
     .use(createFootnotePlugins({ refreshers: runtime.footnoteRefreshers }))
-    .use(createCodeBlockPlugins({ refreshers: runtime.codeBlockRefreshers }))
+    .use(
+      createCodeBlockPlugins({
+        refreshers: runtime.codeBlockRefreshers,
+        diagramResetters: runtime.diagramResetters,
+      }),
+    )
     .use(history)
     .use(cursor)
     .use(listener)
@@ -673,6 +678,8 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       }
 
       if (reusable) {
+        // 切回标签时重置图表的临时运行时失败状态，随后的刷新事务会重新调度渲染。
+        for (const reset of runtime.diagramResetters) reset()
         for (const refresh of runtime.imageRefreshers) refresh()
         editor.action((ctx) => {
           const view = ctx.get(editorViewCtx)

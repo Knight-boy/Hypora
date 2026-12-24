@@ -14,6 +14,7 @@ export type EditorRuntime = {
   imageRefreshers: Set<() => void>
   footnoteRefreshers: Set<() => void>
   codeBlockRefreshers: Set<() => void>
+  diagramResetters: Set<() => void>
 }
 
 export type StashedEditor = {
@@ -31,6 +32,7 @@ export function createEditorRuntime(documentPath: string | null): EditorRuntime 
     imageRefreshers: new Set(),
     footnoteRefreshers: new Set(),
     codeBlockRefreshers: new Set(),
+    diagramResetters: new Set(),
   }
 }
 

@@ -1,7 +1,36 @@
-import { readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { expect, test } from '@playwright/test'
-import { copyFixture, launchApp, tmpDir } from './helpers'
+import {
+  copyFileSync,
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
+import { join, resolve } from 'node:path'
+import { expect, test, type ElectronApplication } from '@playwright/test'
+import { copyFixture, launchApp, launchAppFromDirectory, tmpDir } from './helpers'
+
+const projectRoot = resolve(__dirname, '../..')
+const runtimeSourceDir = join(projectRoot, 'resources', 'plantuml', 'native')
+
+function makeRuntimeAvailable(cwd: string): void {
+  const targetDir = join(cwd, 'resources', 'plantuml', 'native')
+  mkdirSync(targetDir, { recursive: true })
+  for (const name of readdirSync(runtimeSourceDir)) {
+    const source = join(runtimeSourceDir, name)
+    if (!statSync(source).isFile()) continue
+    const target = join(targetDir, name)
+    try {
+      linkSync(source, target)
+    } catch {
+      copyFileSync(source, target)
+    }
+  }
+}
 
 function decodeSvgDataUrl(src: string | null): string {
   expect(src).not.toBeNull()
@@ -152,4 +181,134 @@ test('一个 plantuml 代码块包含多张图时提示拆分', async () => {
   await expect(error).toContainText('拆分为多个')
   await expect(editor.locator('.hypora-code-display img')).toHaveCount(0)
   await app.close()
+})
+
+test('PlantUML 预检拒绝 newpage 多页与非 Smetana 布局，允许注释和 Smetana', async () => {
+  const dir = tmpDir()
+  const markdownPath = join(dir, 'preflight.md')
+  const markdown = [
+    '# PlantUML 预检',
+    '',
+    '```plantuml',
+    '@startuml',
+    "' newpage 出现在行注释中",
+    "/' 多行注释",
+    'newpage',
+    "'/",
+    '!pragma layout smetana',
+    'Alice -> 张三 : 你好',
+    '@enduml',
+    '```',
+    '',
+    '```plantuml',
+    '@startuml',
+    'Alice -> Bob : pageONE',
+    'newpage',
+    'Bob -> Alice : pageTWO',
+    '@enduml',
+    '```',
+    '',
+    '```plantuml',
+    '@startuml',
+    '!pragma layout elk',
+    'class A',
+    'class B',
+    'A --> B',
+    '@enduml',
+    '```',
+    '',
+    '后面的段落',
+    '',
+  ].join('\n')
+  writeFileSync(markdownPath, markdown, 'utf8')
+
+  const app = await launchApp(markdownPath)
+  const page = await app.firstWindow()
+  const editor = page.locator('#app .ProseMirror')
+  const blocks = editor.locator('.hypora-code-block.is-plantuml')
+  await expect(blocks).toHaveCount(3)
+
+  const valid = blocks.nth(0)
+  const image = valid.locator('.hypora-code-display img')
+  await expect(image).toBeVisible({ timeout: 15000 })
+  const svg = decodeSvgDataUrl(await image.getAttribute('src'))
+  expect(svg.includes('张三') || svg.includes('你好')).toBe(true)
+  await expect(valid.locator('.hypora-plantuml-error')).toHaveCount(0)
+
+  const newpage = blocks.nth(1)
+  const newpageError = newpage.locator('.hypora-code-display.hypora-plantuml-error')
+  await expect(newpageError).toBeVisible()
+  await expect(newpageError).toContainText('拆分为多个')
+  await expect(newpageError).toContainText('newpage')
+  await expect(newpage.locator('.hypora-code-display img')).toHaveCount(0)
+
+  const layout = blocks.nth(2)
+  const layoutError = layout.locator('.hypora-code-display.hypora-plantuml-error')
+  await expect(layoutError).toBeVisible()
+  await expect(layoutError).toContainText('Smetana')
+  await expect(layoutError).toContainText('!pragma layout smetana')
+  await expect(layout.locator('.hypora-code-display img')).toHaveCount(0)
+
+  const target = join(tmpDir(), 'preflight.html')
+  await app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath })
+  }, target)
+  await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('export-html')?.click())
+  await expect.poll(() => existsSync(target), { timeout: 15000 }).toBe(true)
+  const html = readFileSync(target, 'utf8')
+  expect(html.match(/<div class="plantuml-diagram">/g)?.length ?? 0).toBe(1)
+  expect(html).toContain('<pre class="plantuml-error">')
+  expect(html).toContain('拆分为多个')
+  expect(html).toContain('newpage')
+  expect(html).toContain('Smetana')
+  expect(html).not.toContain('pageTWO')
+  await app.close()
+})
+
+test('PlantUML 运行时失败后切换标签返回会重试并成功渲染', async () => {
+  const testResultsDir = join(projectRoot, 'test-results')
+  mkdirSync(testResultsDir, { recursive: true })
+  const cwd = mkdtempSync(join(testResultsDir, 'plantuml-retry-'))
+  const dir = tmpDir()
+  const firstPath = join(dir, 'retry.md')
+  const secondPath = join(dir, 'other.md')
+  writeFileSync(
+    firstPath,
+    ['# 重试', '', '```plantuml', '@startuml', 'Alice -> 张三 : 你好', '@enduml', '```', '', '后面的段落', ''].join(
+      '\n',
+    ),
+    'utf8',
+  )
+  writeFileSync(secondPath, '# 第二篇\n\n正文\n', 'utf8')
+
+  let app: ElectronApplication | null = null
+  try {
+    app = await launchAppFromDirectory(cwd, firstPath)
+    const page = await app.firstWindow()
+    const editor = page.locator('#app .ProseMirror')
+    const block = editor.locator('.hypora-code-block.is-plantuml')
+    const error = block.locator('.hypora-code-display.hypora-plantuml-error')
+    await expect(error).toBeVisible({ timeout: 15000 })
+    await expect(error).toContainText('PlantUML 渲染失败：')
+    await expect(block.locator('.hypora-code-display img')).toHaveCount(0)
+
+    makeRuntimeAvailable(cwd)
+
+    await app.evaluate(({ dialog }, filePath) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] })
+    }, secondPath)
+    await page.keyboard.press('Control+O')
+    await expect(page).toHaveTitle('other - Hypora')
+    await page.locator('.tab', { hasText: 'retry' }).click()
+    await expect(page).toHaveTitle('retry - Hypora')
+
+    const image = block.locator('.hypora-code-display img')
+    await expect(image).toBeVisible({ timeout: 15000 })
+    await expect(block.locator('.hypora-code-display.hypora-plantuml-error')).toHaveCount(0)
+    const svg = decodeSvgDataUrl(await image.getAttribute('src'))
+    expect(svg.includes('张三') || svg.includes('你好')).toBe(true)
+  } finally {
+    if (app !== null) await app.close().catch(() => undefined)
+    rmSync(cwd, { recursive: true, force: true })
+  }
 })

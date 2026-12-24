@@ -18,8 +18,14 @@ export const PLANTUML_MAX_STDERR_BYTES = 256 * 1024
 
 const MAX_ERROR_LENGTH = 300
 const MULTI_SVG_MESSAGE = '一个代码块只能包含一张 PlantUML 图，请拆分为多个 plantuml 代码块'
+const NEWPAGE_MESSAGE =
+  '一个代码块只能包含一张 PlantUML 图，不支持 newpage 多页，请拆分为多个 plantuml 代码块'
+const LAYOUT_MESSAGE =
+  '仅支持 PlantUML 内置的 Smetana 布局，请移除 !pragma layout 指令或改为 !pragma layout smetana'
 const INVALID_OUTPUT_MESSAGE = 'PlantUML 输出无效'
 const KILL_FALLBACK_MS = 1000
+
+export type PlantUmlSourceValidation = { ok: true } | { ok: false; message: string }
 
 export type PlantUmlCleanResult =
   | { ok: true; svg: string }
@@ -106,6 +112,152 @@ export function parsePlantUmlError(stderr: string): string {
 
   const message = lineNumber === null ? reason : `第 ${lineNumber} 行：${reason}`
   return limitErrorLength(message)
+}
+
+function isIdentifierChar(code: number): boolean {
+  return (
+    (code >= 48 && code <= 57) ||
+    (code >= 65 && code <= 90) ||
+    (code >= 97 && code <= 122) ||
+    code === 95
+  )
+}
+
+function containsNewpageToken(text: string): boolean {
+  const lower = text.toLowerCase()
+  let index = lower.indexOf('newpage')
+  while (index !== -1) {
+    const before = index > 0 ? lower.charCodeAt(index - 1) : -1
+    const afterIndex = index + 'newpage'.length
+    const after = afterIndex < lower.length ? lower.charCodeAt(afterIndex) : -1
+    if (!isIdentifierChar(before) && !isIdentifierChar(after)) return true
+    index = lower.indexOf('newpage', index + 1)
+  }
+  return false
+}
+
+function stripQuotedStrings(line: string): string {
+  let result = ''
+  let inString = false
+  for (let index = 0; index < line.length; index += 1) {
+    const ch = line[index]
+    if (inString) {
+      if (ch === '\\' && index + 1 < line.length) {
+        result += '  '
+        index += 1
+        continue
+      }
+      if (ch === '"') {
+        inString = false
+        result += ch
+      } else {
+        result += ' '
+      }
+      continue
+    }
+    if (ch === '"') inString = true
+    result += ch
+  }
+  return result
+}
+
+// 去除 PlantUML 注释但保留换行与字符串：行首 `'` 为行注释，`/' ... '/` 为块注释。
+function stripPlantUmlComments(source: string): string {
+  const length = source.length
+  let result = ''
+  let index = 0
+  let lineHasCode = false
+  let inString = false
+  while (index < length) {
+    const ch = source[index]
+    if (inString) {
+      result += ch
+      if (ch === '\\' && index + 1 < length) {
+        result += source[index + 1]
+        index += 2
+        continue
+      }
+      if (ch === '"') inString = false
+      if (ch === '\n') {
+        lineHasCode = false
+        // 未闭合的字符串不能吞掉后续行，否则可能隐藏下一行的 newpage。
+        inString = false
+      }
+      index += 1
+      continue
+    }
+    if (ch === '/' && source[index + 1] === "'") {
+      result += '  '
+      index += 2
+      while (index < length) {
+        if (source[index] === "'" && source[index + 1] === '/') {
+          result += '  '
+          index += 2
+          break
+        }
+        if (source[index] === '\n') {
+          result += '\n'
+          lineHasCode = false
+        } else {
+          result += ' '
+        }
+        index += 1
+      }
+      continue
+    }
+    if (ch === '\n') {
+      result += '\n'
+      lineHasCode = false
+      index += 1
+      continue
+    }
+    if (ch === "'" && !lineHasCode) {
+      while (index < length && source[index] !== '\n') {
+        result += ' '
+        index += 1
+      }
+      continue
+    }
+    if (ch === '"') {
+      inString = true
+      result += ch
+      lineHasCode = true
+      index += 1
+      continue
+    }
+    if (ch !== ' ' && ch !== '\t' && ch !== '\r' && ch !== '\uFEFF') lineHasCode = true
+    result += ch
+    index += 1
+  }
+  return result
+}
+
+function layoutPragmaError(line: string): string | null {
+  const match = /^!\s*pragma\s+layout\b(.*)$/i.exec(line)
+  if (match === null) return null
+  const rest = match[1].trim()
+  const value = rest === '' ? '' : (rest.split(/\s+/)[0] ?? '')
+  if (value.toLowerCase() !== 'smetana') return LAYOUT_MESSAGE
+  return null
+}
+
+export function validatePlantUmlSource(source: string): PlantUmlSourceValidation {
+  const stripped = stripPlantUmlComments(source.replace(/^\uFEFF/, ''))
+  for (const line of stripped.split(/\r?\n/)) {
+    const trimmed = line.trimStart()
+    if (trimmed.startsWith('!')) {
+      const layoutError = layoutPragmaError(trimmed)
+      if (layoutError !== null) return { ok: false, message: layoutError }
+      // 预处理指令（!define/!macro/!procedure/变量赋值等）可能在展开后产生 newpage，
+      // 因此指令行连字符串内容一并检查，避免通过宏或变量绕过。
+      if (containsNewpageToken(trimmed)) return { ok: false, message: NEWPAGE_MESSAGE }
+      continue
+    }
+    if (containsNewpageToken(stripQuotedStrings(line))) {
+      return { ok: false, message: NEWPAGE_MESSAGE }
+    }
+  }
+  return { ok: true }
 }
 
 export function cleanPlantUmlOutput(stdout: string): PlantUmlCleanResult {
