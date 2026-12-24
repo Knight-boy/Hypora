@@ -5,8 +5,9 @@
   "private": true,
   "main": "./out/main/index.js",
   "scripts": {
-    "dev": "electron-vite dev",
-    "build": "npm run typecheck && electron-vite build",
+    "prepare:plantuml": "node scripts/prepare-plantuml.mjs",
+    "dev": "npm run prepare:plantuml && electron-vite dev",
+    "build": "npm run prepare:plantuml && npm run typecheck && electron-vite build",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json --composite false",
@@ -61,6 +62,12 @@
     "files": [
       "out/**/*",
       "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/plantuml",
+        "to": "plantuml"
+      }
     ],
     "win": {
       "target": [
