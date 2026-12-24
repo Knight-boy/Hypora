@@ -67,6 +67,10 @@
       {
         "from": "resources/plantuml",
         "to": "plantuml"
+      },
+      {
+        "from": "resources/licenses",
+        "to": "licenses"
       }
     ],
     "win": {

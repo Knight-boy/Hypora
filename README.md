@@ -27,6 +27,7 @@
 - **扩展语法**：脚注（自动编号、悬停预览）、`==高亮==`、YAML 文件头（独立源码块，整段原样保留）。
 - **数学公式**：行内 `$...$`、`\(...\)` 与块级 `$$...$$`、`\[...\]`，KaTeX 渲染。
 - **Mermaid 图表**：语言为 `mermaid` 的代码块自动渲染；光标进入时可编辑源码。
+- **PlantUML 图表**：语言为 `plantuml` 的代码块自动离线渲染为图表；点击图表切回源码编辑，离开代码块后重新渲染；GitHub 风格中文标签与注释可直接使用；安装包内置 PlantUML 1.2026.10 原生运行时，无需安装 Java；`!include`、`!includeurl`、`!import`、`!importurl` 等读取本机文件或网络的能力被禁用；统一使用 PlantUML 内置的 Smetana 布局引擎（不捆绑 Graphviz）。
 - **代码块**：lowlight 语法高亮；大体积依赖（KaTeX、Mermaid、ELK 等）按需懒加载，加快启动。
 - **内嵌 HTML**：`<br>`、`<u>`、`<sub>`、`<sup>`、`<kbd>`、`<mark>`、`<details>`/`<summary>`，以及原生 `<video>`/`<audio>`/`<source>`/`<track>`/`poster` 媒体标签；其余标签按源码显示并原样保留。
 - **中文输入法友好**：CJK 紧邻加粗/斜体等标点时，输入与保存后保持稳定；组词期间不拦截按键。
@@ -73,9 +74,9 @@
 
 ### 导出与界面
 
-- **导出 HTML**：独立单文件，样式内嵌、图片转 Data URI、Mermaid 以 SVG 内嵌，可离线查看。
-- **导出 PDF**：复用同一套导出排版，表格与 Mermaid 图不会被分页切断。
-- **导出 Word**：生成真正的 `.docx`（零新增依赖），保留标题、段落格式、列表与任务项、表格、引用、代码高亮、链接与图片；公式与 Mermaid 以渲染后的图片嵌入；相同图片只存储一次，快照复用同一个隐藏渲染窗口。
+- **导出 HTML**：独立单文件，样式内嵌、图片转 Data URI、Mermaid 以 SVG 内嵌、PlantUML 以 SVG data URL 图片内嵌，可离线查看。
+- **导出 PDF**：复用同一套导出排版，表格与 Mermaid/PlantUML 图不会被分页切断。
+- **导出 Word**：生成真正的 `.docx`（零新增依赖），保留标题、段落格式、列表与任务项、表格、引用、代码高亮、链接与图片；公式、Mermaid 与 PlantUML 以渲染后的图片嵌入；相同图片只存储一次，快照复用同一个隐藏渲染窗口。
 - **打印**：`Ctrl+Shift+P` 或“文件 → 打印…”，复用 PDF 导出的排版与内容，打开系统打印对话框并打印背景色。
 - **干净的顶部**：不显示文章名；状态栏在干净状态下完全不占位，只在源码模式、未保存、保存失败或提示时出现。
 - **定位文件**：右键标签页或文件树中的文件 → “在文件夹中显示”。
@@ -111,13 +112,13 @@
 - **界面**：React 19 + TypeScript 5.9 + Vite 8（electron-vite）
 - **编辑器**：Milkdown 7（ProseMirror）
 - **Markdown / 导出**：remark、rehype、unified、DOMPurify
-- **扩展渲染**：KaTeX、Mermaid、lowlight
+- **扩展渲染**：KaTeX、Mermaid、lowlight、PlantUML 1.2026.10（随包原生运行时）
 - **测试**：Vitest（单元测试）、Playwright（Electron 端到端测试）
 - **打包**：electron-builder（Windows NSIS，`.md` 文件关联）
 
 ## 架构
 
-- **主进程**（`src/main`）：窗口与菜单、文件读写、笔记库监听、设置、恢复副本、图片与媒体协议、HTML/PDF/Word 导出与打印。
+- **主进程**（`src/main`）：窗口与菜单、文件读写、笔记库监听、设置、恢复副本、图片与媒体协议、HTML/PDF/Word 导出与打印、PlantUML 离线渲染（按需启动内置原生运行时，中文安装路径自动使用校验过的 ASCII 缓存）。
 - **预加载**（`src/preload`）：通过 `contextBridge` 暴露受限的 IPC 接口和快捷键分发，渲染进程不能直接访问 Node。
 - **渲染进程**（`src/renderer`）：React 界面与 Milkdown 编辑器；标签、文件树、大纲、查找、快速打开、全库搜索等都在这里。
 - **编辑器实例池**：切换标签时把编辑器 DOM 摘下保存（LRU 上限 8），切回时重新挂载，因此撤销/重做、输入分组和选区历史都是 Milkdown/ProseMirror 的原生行为。
@@ -163,6 +164,8 @@ npm run dist
 
 产物位于 `dist/Hypora-Setup-<version>.exe`（默认未做代码签名，Windows SmartScreen 可能提示）。
 
+`npm run dev`、`npm run build` 与 `npm run dist` 会先自动执行 `prepare:plantuml`：首次会下载约 50 MB 的固定版本 PlantUML 1.2026.10 原生运行时（校验 SHA256）到 `.cache/plantuml/`，并解压到 `resources/plantuml/`（两者均不入库），已准备好时自动跳过。环境变量 `HYPORA_PLANTUML_CACHE_ROOT` 仅用于测试隔离，覆盖中文安装路径下复制运行时的缓存根目录（默认 `%ProgramData%\Hypora\plantuml`），普通使用无需设置。PlantUML 以 GPL-3.0-or-later 授权随包分发，详见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
+
 ### 代码签名
 
 设置证书环境变量后，electron-builder 会在打包时自动签名：
@@ -175,11 +178,13 @@ npm run dist
 
 GitHub Actions 的 `Release` 工作流（手动触发）读取仓库 secrets `WINDOWS_CSC_LINK` 与 `WINDOWS_CSC_KEY_PASSWORD`，签名后上传安装包；没有配置密钥时仍会产出未签名安装包。证书可从 CA 购买，开源项目也可考虑 SignPath Foundation 或 Azure Trusted Signing。
 
-打包后冒烟测试（先 `npm run dist`，验证 Word 导出与打印）：
+打包后冒烟测试（先 `npm run dist`，验证 PlantUML 图表渲染、Word 导出与打印）：
 
 ```powershell
 node scripts/packaged-smoke.mjs
 ```
+
+默认测试 `dist/win-unpacked/Hypora.exe`；可用环境变量 `HYPORA_SMOKE_EXE` 指定其他待测可执行文件（例如复制到含中文路径的 `win-unpacked`），用 `HYPORA_PLANTUML_CACHE_ROOT` 指定中文路径验证时使用的 ASCII 缓存目录。
 
 持续集成：推送或 PR 时 GitHub Actions 在 `windows-latest` 上执行构建与单元测试（`.github/workflows/ci.yml`）；完整 Playwright e2e 通过手动触发的 `e2e.yml` 分 3 片并行运行。
 
@@ -219,13 +224,15 @@ docs/
 
 - 仅 Windows 打包；界面与文件路径逻辑针对 Windows。
 - 只支持 UTF-8 文本文件；不支持 GBK、UTF-16 等编码。
-- 导出支持 HTML、PDF 与 Word（`.docx`）；Word 中的公式与 Mermaid 是嵌入的图片，不是可编辑公式/图表；暂不支持 LaTeX/ePub 导出与导入，也不支持导入 docx。
+- 导出支持 HTML、PDF 与 Word（`.docx`）；Word 中的公式、Mermaid 与 PlantUML 是嵌入的图片，不是可编辑公式/图表；暂不支持 LaTeX/ePub 导出与导入，也不支持导入 docx。
 - 撤销历史只在本次运行内、且仅对最近 8 个后台标签保留（数量可在首选项调整）；源码模式的撤销历史不跨标签。
 - 全库搜索在本次运行内使用增量文本索引（按 mtime/大小只重读变化的文件），不跨重启持久化；单文件超过 2 MiB 或非 UTF-8 会被跳过，结果有数量上限。
 - 没有插件系统、自定义主题 CSS。
 - 表格的列宽与合并单元格无法写入 Markdown：保存时会展开合并单元格；列宽只影响当前视图（切换标签保留，重新打开文档后恢复默认）。
+- PlantUML 首次渲染需要启动内置原生进程，会有短暂开销；不捆绑 Graphviz，统一使用 Smetana 布局，复杂图形布局可能与 Graphviz 不同；渲染结果不写回 Markdown（源码仍保存在代码块中），也不支持引用外部 `.puml` 文件或主题 URL。
+- 内置 PlantUML 原生运行时使安装包体积增加约 50 MB。
 - 安装包未签名。
 
 ## 许可证
 
-[GPL-3.0](LICENSE)
+Hypora 本身以 [GPL-3.0](LICENSE) 发布。随包分发的 PlantUML 1.2026.10 以 GPL-3.0-or-later 授权，详见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) 与 [`resources/licenses/PlantUML-GPL-3.0.txt`](resources/licenses/PlantUML-GPL-3.0.txt)（安装包内位于 `resources/licenses/`）。
