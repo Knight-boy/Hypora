@@ -72,6 +72,7 @@ import {
   htmlInlineElementSchema,
   remarkRawHtmlPlugin,
 } from './plugins/rawHtml'
+import { documentEdgeKeymapPlugin, tableResizePlugin } from './plugins/tableResize'
 import { tableToolbarPlugin } from './plugins/tableToolbar'
 import { sourceAtCursorPlugin } from './plugins/sourceAtCursor'
 import '@milkdown/kit/prose/view/style/prosemirror.css'
@@ -365,6 +366,8 @@ function buildEditor(root: HTMLDivElement, runtime: EditorRuntime, initialBody: 
     .use(createSelectionStatsPlugin((stats) => runtime.callbacks.onSelectionStatsChange?.(stats)))
     .use(createFindPlugin((status) => runtime.callbacks.onFindStatusChange?.(status)))
     .use(createTableKeymap())
+    .use(tableResizePlugin)
+    .use(documentEdgeKeymapPlugin)
     .use(tableToolbarPlugin)
     .use(sourceAtCursorPlugin)
     .use(createImageViewPlugin(mediaContext))

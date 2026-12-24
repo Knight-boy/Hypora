@@ -219,6 +219,21 @@ html[data-theme='dark'] .markdown-editor .ProseMirror input.milkdown-task-checkb
   text-align: left;
 }
 
+.markdown-editor .ProseMirror table:has(td[data-colwidth], th[data-colwidth], .column-resize-dragging) {
+  table-layout: fixed;
+}
+
+.markdown-editor .ProseMirror td[data-colwidth],
+.markdown-editor .ProseMirror th[data-colwidth],
+.markdown-editor .ProseMirror .column-resize-dragging {
+  min-width: 0;
+}
+
+.markdown-editor .ProseMirror .column-resize-handle {
+  background-color: var(--hypora-accent);
+  opacity: 0.6;
+}
+
 .hypora-table-toolbar {
   position: absolute;
   z-index: 20;
