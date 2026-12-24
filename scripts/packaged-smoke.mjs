@@ -26,7 +26,9 @@ function readZipEntries(buffer) {
 }
 
 const root = path.resolve(process.cwd())
-const exe = path.join(root, 'dist', 'win-unpacked', 'Hypora.exe')
+const exe = process.env.HYPORA_SMOKE_EXE
+  ? path.resolve(process.env.HYPORA_SMOKE_EXE)
+  : path.join(root, 'dist', 'win-unpacked', 'Hypora.exe')
 const work = await fs.mkdtemp(path.join(os.tmpdir(), 'hypora-packaged-smoke-'))
 const userData = path.join(work, 'user-data')
 const file = path.join(work, 'note.md')
@@ -58,6 +60,13 @@ await fs.writeFile(
     '  A --> B',
     '```',
     '',
+    '```plantuml',
+    '@startuml',
+    'Alice -> 张三 : 你好',
+    '张三 --> Alice : 收到',
+    '@enduml',
+    '```',
+    '',
     '![点](assets/dot.png)',
     '',
   ].join('\n'),
@@ -74,6 +83,22 @@ try {
   await page.waitForFunction(() => document.title === 'note - Hypora', null, { timeout: 20000 })
   await page.locator('#app .ProseMirror').waitFor({ state: 'visible' })
   await page.locator('#app .ProseMirror h1', { hasText: '冒烟标题' }).waitFor({ timeout: 10000 })
+  const plantumlImage = page.locator(
+    '#app .ProseMirror .hypora-code-block.is-plantuml .hypora-code-display img',
+  )
+  await plantumlImage.waitFor({ state: 'visible', timeout: 30000 })
+  const plantumlSrc = await plantumlImage.getAttribute('src')
+  const plantumlPrefix = 'data:image/svg+xml;base64,'
+  assert(
+    typeof plantumlSrc === 'string' && plantumlSrc.startsWith(plantumlPrefix),
+    'plantuml image is not an SVG data URL',
+  )
+  const plantumlSvg = Buffer.from(plantumlSrc.slice(plantumlPrefix.length), 'base64').toString('utf8')
+  assert(
+    plantumlSvg.includes('张三') || plantumlSvg.includes('你好'),
+    'plantuml SVG missing Chinese labels',
+  )
+  console.log(`plantuml: ok (diagram rendered at ${exe})`)
 
   await app.evaluate(({ dialog }, docxTarget) => {
     globalThis.__saveOptions = null
@@ -107,7 +132,10 @@ try {
   assert(documentXml.includes('冒烟标题'), 'document.xml missing heading text')
   const media = [...entries.keys()].filter((name) => name.startsWith('word/media/'))
   const snapshots = media.filter((name) => name.startsWith('word/media/snapshot'))
-  assert(snapshots.length >= 3, `expected >= 3 snapshot images, got ${snapshots.length}`)
+  assert(
+    snapshots.length >= 4,
+    `expected >= 4 snapshot images (inline math, math block, Mermaid, PlantUML), got ${snapshots.length}`,
+  )
   for (const name of snapshots) {
     const png = entries.get(name)
     assert(png.subarray(0, 4).toString('latin1') === '\x89PNG', `${name} is not a PNG`)
@@ -117,7 +145,9 @@ try {
     BrowserWindow.getAllWindows().length,
   )
   assert(windowsAfterExport === 1, `expected 1 window after export, got ${windowsAfterExport}`)
-  console.log(`word export: ok (${media.length} media files, ${snapshots.length} snapshots)`)
+  console.log(
+    `word export: ok (${media.length} media files, ${snapshots.length} snapshots including PlantUML)`,
+  )
 
   await app.evaluate(({ BrowserWindow }) => {
     const g = globalThis
