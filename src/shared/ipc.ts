@@ -58,6 +58,9 @@ export type ExportResult =
   | { ok: true; filePath: string }
   | { ok: false; message: string }
 export type PrintResult = { canceled: true } | { ok: true } | { ok: false; message: string }
+export type PlantUmlRenderResult =
+  | { ok: true; svg: string }
+  | { ok: false; message: string; kind: 'syntax' | 'runtime' }
 
 export type RecoveryKind = 'file' | 'untitled'
 export type RecoveryEntry = {
@@ -139,4 +142,5 @@ export const IPC = {
   listVersions: 'versions:list',
   readVersion: 'versions:read',
   revealVersion: 'versions:reveal',
+  renderPlantUml: 'plantuml:render',
 } as const

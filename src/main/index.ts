@@ -7,6 +7,7 @@ import { registerExportIpc } from './export'
 import { getPendingAssetsDir, registerImageIpc, registerImageScheme } from './images'
 import { hardenWindowNavigation, registerLinkIpc } from './links'
 import { installMenu } from './menu'
+import { registerPlantUmlIpc } from './plantuml'
 import { registerRecoveryIpc } from './recovery'
 import { flushSettings, registerSettingsIpc } from './settings'
 import { registerVaultIpc } from './vault'
@@ -81,6 +82,7 @@ app.whenReady().then(() => {
   registerExportIpc()
   registerRecoveryIpc()
   registerVersionIpc()
+  registerPlantUmlIpc()
   registerLinkIpc()
   createWindow()
 })

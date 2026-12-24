@@ -13,6 +13,7 @@ import type {
   PickDocumentResult,
   PickFolderResult,
   PickSavePathResult,
+  PlantUmlRenderResult,
   PrintResult,
   ReadDocumentResult,
   RecoveryContent,
@@ -209,6 +210,8 @@ contextBridge.exposeInMainWorld('hypora', {
     directory?: string,
   ): Promise<ExportResult> => ipcRenderer.invoke(IPC.exportDocx, { model, defaultName, directory }),
   printDocument: (html: string): Promise<PrintResult> => ipcRenderer.invoke(IPC.printDocument, html),
+  renderPlantUml: (source: string): Promise<PlantUmlRenderResult> =>
+    ipcRenderer.invoke(IPC.renderPlantUml, source),
   writeRecovery: (payload: RecoveryWritePayload): Promise<boolean> =>
     ipcRenderer.invoke(IPC.writeRecovery, payload),
   deleteRecovery: (payload: RecoveryDeletePayload): Promise<void> =>

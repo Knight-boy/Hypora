@@ -12,6 +12,7 @@ import type {
   PickDocumentResult,
   PickFolderResult,
   PickSavePathResult,
+  PlantUmlRenderResult,
   PrintResult,
   ReadDocumentResult,
   RecoveryContent,
@@ -71,6 +72,7 @@ declare global {
       ): Promise<ExportResult>
       exportDocx(model: DocxModel, defaultName: string, directory?: string): Promise<ExportResult>
       printDocument(html: string): Promise<PrintResult>
+      renderPlantUml(source: string): Promise<PlantUmlRenderResult>
       writeRecovery(payload: RecoveryWritePayload): Promise<boolean>
       deleteRecovery(payload: RecoveryDeletePayload): Promise<void>
       listRecoveries(): Promise<RecoveryEntry[]>
