@@ -545,19 +545,23 @@ html[data-theme='dark'] .markdown-editor .ProseMirror input.milkdown-task-checkb
   color: var(--hypora-code-number);
 }
 
-.markdown-editor .ProseMirror .hypora-code-block.is-mermaid:not(.hypora-code-focused) .hypora-code-source {
+.markdown-editor .ProseMirror .hypora-code-block.is-mermaid:not(.hypora-code-focused) .hypora-code-source,
+.markdown-editor .ProseMirror .hypora-code-block.is-plantuml:not(.hypora-code-focused) .hypora-code-source {
   display: none;
 }
 
-.markdown-editor .ProseMirror .hypora-code-block.is-mermaid:not(.hypora-code-focused) .hypora-code-display {
+.markdown-editor .ProseMirror .hypora-code-block.is-mermaid:not(.hypora-code-focused) .hypora-code-display,
+.markdown-editor .ProseMirror .hypora-code-block.is-plantuml:not(.hypora-code-focused) .hypora-code-display {
   display: block;
 }
 
-.markdown-editor .ProseMirror .hypora-code-block.is-mermaid.hypora-code-focused .hypora-code-display {
+.markdown-editor .ProseMirror .hypora-code-block.is-mermaid.hypora-code-focused .hypora-code-display,
+.markdown-editor .ProseMirror .hypora-code-block.is-plantuml.hypora-code-focused .hypora-code-display {
   display: none;
 }
 
-.markdown-editor .ProseMirror .hypora-code-block.is-mermaid .hypora-code-display {
+.markdown-editor .ProseMirror .hypora-code-block.is-mermaid .hypora-code-display,
+.markdown-editor .ProseMirror .hypora-code-block.is-plantuml .hypora-code-display {
   padding: 12px 16px;
   border: 1px solid var(--hypora-diagram-border);
   border-radius: 6px;
@@ -566,18 +570,28 @@ html[data-theme='dark'] .markdown-editor .ProseMirror input.milkdown-task-checkb
   cursor: pointer;
 }
 
-.markdown-editor .ProseMirror .hypora-code-block.is-mermaid .hypora-code-display svg {
+.markdown-editor .ProseMirror .hypora-code-block.is-mermaid .hypora-code-display svg,
+.markdown-editor .ProseMirror .hypora-code-block.is-plantuml .hypora-code-display svg,
+.markdown-editor .ProseMirror .hypora-code-block.is-mermaid .hypora-code-display img,
+.markdown-editor .ProseMirror .hypora-code-block.is-plantuml .hypora-code-display img {
   display: block;
   max-width: 100%;
   height: auto;
   margin: 0 auto;
 }
 
-.markdown-editor .ProseMirror .hypora-code-block.is-mermaid .hypora-code-display.hypora-mermaid-error {
+.markdown-editor .ProseMirror .hypora-code-block .hypora-code-display.hypora-mermaid-error,
+.markdown-editor .ProseMirror .hypora-code-block .hypora-code-display.hypora-plantuml-error {
   border-color: var(--hypora-danger-border);
   background: var(--hypora-danger-bg);
   color: var(--hypora-danger);
   font-family: var(--hypora-code-font, Consolas), 'Courier New', monospace;
   font-size: 0.9em;
   white-space: pre-wrap;
+}
+
+.markdown-editor .ProseMirror .hypora-code-display.hypora-diagram-loading {
+  color: var(--hypora-muted);
+  font-size: 0.9em;
+  text-align: center;
 }

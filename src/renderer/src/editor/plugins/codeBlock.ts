@@ -7,6 +7,21 @@ import { $prose, $view } from '@milkdown/kit/utils'
 import { highlightCode } from '../highlightLoader'
 import type { HighlightSpan } from '../highlightTokens'
 import { renderMermaid } from '../mermaidLoader'
+import { plantUmlSvgDataUrl, renderPlantUml } from '../plantumlLoader'
+
+type DiagramKind = 'mermaid' | 'plantuml'
+
+function diagramKindFor(language: unknown): DiagramKind | null {
+  if (typeof language !== 'string') return null
+  const normalized = language.trim().toLowerCase()
+  if (normalized === 'mermaid') return 'mermaid'
+  if (normalized === 'plantuml') return 'plantuml'
+  return null
+}
+
+function diagramKey(kind: DiagramKind, source: string): string {
+  return `${kind}\u0000${source}`
+}
 
 export type CodeBlockContext = { refreshers: Set<() => void> }
 
@@ -62,8 +77,12 @@ export function createCodeBlockPlugins(context: CodeBlockContext): MilkdownPlugi
     let currentNode = node
     let destroyed = false
     let renderToken = 0
-    let lastSource: string | null = null
-    let isMermaid = false
+    let diagramKind: DiagramKind | null = null
+    let appliedKind: DiagramKind | null = null
+    let renderedKey: string | null = null
+    let transientFailedKey: string | null = null
+    let inFlightKey: string | null = null
+    let wasFocused = false
 
     const dom = document.createElement('div')
     dom.className = 'hypora-code-block'
@@ -77,30 +96,82 @@ export function createCodeBlockPlugins(context: CodeBlockContext): MilkdownPlugi
     dom.appendChild(pre)
     dom.appendChild(display)
 
-    const applyLanguage = (value: unknown): void => {
+    const clearDisplay = (): void => {
+      renderToken += 1
+      display.classList.remove(
+        'hypora-mermaid-error',
+        'hypora-plantuml-error',
+        'hypora-diagram-loading',
+      )
+      display.replaceChildren()
+      inFlightKey = null
+    }
+
+    const resetDiagramState = (): void => {
+      renderedKey = null
+      transientFailedKey = null
+      clearDisplay()
+    }
+
+    const applyLanguage = (value: unknown): boolean => {
       dom.dataset.language = typeof value === 'string' ? value : ''
-      isMermaid = typeof value === 'string' && value.trim().toLowerCase() === 'mermaid'
-      dom.classList.toggle('is-mermaid', isMermaid)
+      const nextKind = diagramKindFor(value)
+      const changed = nextKind !== appliedKind
+      appliedKind = nextKind
+      diagramKind = nextKind
+      dom.classList.toggle('is-mermaid', nextKind === 'mermaid')
+      dom.classList.toggle('is-plantuml', nextKind === 'plantuml')
+      return changed
     }
     applyLanguage(currentNode.attrs.language)
 
-    const scheduleMermaid = (source: string): void => {
-      if (!isMermaid) {
-        renderToken += 1
-        display.classList.remove('hypora-mermaid-error')
-        display.replaceChildren()
+    const scheduleDiagram = (kind: DiagramKind, source: string, key: string): void => {
+      const token = ++renderToken
+      inFlightKey = key
+      if (kind === 'mermaid') {
+        display.classList.remove('hypora-plantuml-error', 'hypora-diagram-loading')
+        const id = `hypora-mermaid-${++renderSeq}`
+        void renderMermaid(source, id).then((result) => {
+          if (destroyed || token !== renderToken) return
+          inFlightKey = null
+          renderedKey = key
+          transientFailedKey = null
+          if (result.ok) {
+            display.classList.remove('hypora-mermaid-error')
+            display.innerHTML = result.svg
+          } else {
+            display.classList.add('hypora-mermaid-error')
+            display.textContent = `Mermaid 渲染失败：${result.message}`
+          }
+        })
         return
       }
-      const token = ++renderToken
-      const id = `hypora-mermaid-${++renderSeq}`
-      void renderMermaid(source, id).then((result) => {
+      display.classList.remove('hypora-mermaid-error', 'hypora-plantuml-error')
+      display.classList.add('hypora-diagram-loading')
+      display.textContent = 'PlantUML 渲染中…'
+      void renderPlantUml(source).then((result) => {
         if (destroyed || token !== renderToken) return
+        inFlightKey = null
+        display.classList.remove('hypora-diagram-loading')
         if (result.ok) {
-          display.classList.remove('hypora-mermaid-error')
-          display.innerHTML = result.svg
+          display.classList.remove('hypora-plantuml-error')
+          const img = document.createElement('img')
+          img.src = plantUmlSvgDataUrl(result.svg)
+          img.alt = 'PlantUML 图表'
+          img.draggable = false
+          display.replaceChildren(img)
+          renderedKey = key
+          transientFailedKey = null
         } else {
-          display.classList.add('hypora-mermaid-error')
-          display.textContent = `Mermaid 渲染失败：${result.message}`
+          display.classList.add('hypora-plantuml-error')
+          display.textContent = `PlantUML 渲染失败：${result.message}`
+          if (result.kind === 'syntax') {
+            renderedKey = key
+            transientFailedKey = null
+          } else {
+            renderedKey = null
+            transientFailedKey = key
+          }
         }
       })
     }
@@ -111,28 +182,32 @@ export function createCodeBlockPlugins(context: CodeBlockContext): MilkdownPlugi
       const nodeAt = view.state.doc.nodeAt(pos)
       if (!nodeAt || nodeAt.type.name !== 'code_block') return
       currentNode = nodeAt
-      applyLanguage(nodeAt.attrs.language)
+      if (applyLanguage(nodeAt.attrs.language)) resetDiagramState()
       const selection = view.state.selection
       const focused = selection.empty
         ? selection.from > pos && selection.from < pos + nodeAt.nodeSize
         : selection.from < pos + nodeAt.nodeSize && selection.to > pos
       dom.classList.toggle('hypora-code-focused', focused)
-      const text = nodeAt.textContent
-      if (isMermaid) {
-        if (!focused && text !== lastSource) {
-          lastSource = text
-          scheduleMermaid(text)
-        }
-      } else if (lastSource !== null) {
-        lastSource = null
-        scheduleMermaid('')
+      if (focused !== wasFocused) {
+        wasFocused = focused
+        transientFailedKey = null
       }
+      if (diagramKind === null) {
+        renderedKey = null
+        transientFailedKey = null
+        return
+      }
+      if (focused) return
+      const text = nodeAt.textContent
+      const key = diagramKey(diagramKind, text)
+      if (key === renderedKey || key === transientFailedKey || key === inFlightKey) return
+      scheduleDiagram(diagramKind, text, key)
     }
     context.refreshers.add(refresh)
     refresh()
 
     const handleDisplayMouseDown = (event: MouseEvent): void => {
-      if (!isMermaid) return
+      if (diagramKind === null) return
       event.preventDefault()
       event.stopPropagation()
       const pos = typeof getPos === 'function' ? getPos() : undefined
@@ -149,7 +224,7 @@ export function createCodeBlockPlugins(context: CodeBlockContext): MilkdownPlugi
       update: (updatedNode) => {
         if (updatedNode.type !== currentNode.type) return false
         currentNode = updatedNode
-        applyLanguage(updatedNode.attrs.language)
+        if (applyLanguage(updatedNode.attrs.language)) resetDiagramState()
         return true
       },
       ignoreMutation: () => true,
