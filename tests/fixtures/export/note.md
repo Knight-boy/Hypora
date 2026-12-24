@@ -15,6 +15,13 @@ graph TD
   A --> B
 ```
 
+```plantuml
+@startuml
+Alice -> 张三 : 你好
+张三 --> Alice : 收到
+@enduml
+```
+
 $$
 E = mc^2
 $$

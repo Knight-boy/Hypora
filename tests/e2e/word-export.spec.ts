@@ -60,7 +60,7 @@ test('导出 Word：生成有效 docx，含样式文本、图片与公式/Mermai
   const media = [...zip.keys()].filter((name) => name.startsWith('word/media/'))
   expect(media.some((name) => name.startsWith('word/media/image'))).toBe(true)
   const snapshots = media.filter((name) => name.startsWith('word/media/snapshot'))
-  expect(snapshots.length).toBeGreaterThanOrEqual(3)
+  expect(snapshots.length).toBeGreaterThanOrEqual(4)
   for (const name of media) expectValidPng(zip.get(name)!)
   for (const name of snapshots) {
     const png = zip.get(name)!

@@ -1,6 +1,6 @@
 export const DOCX_SNAPSHOT_SCALE = 2
 
-export type DocxSnapshotKind = 'math' | 'mathBlock' | 'mermaid' | 'raster'
+export type DocxSnapshotKind = 'math' | 'mathBlock' | 'mermaid' | 'plantuml' | 'raster'
 
 export type DocxTextRun = {
   type: 'text'

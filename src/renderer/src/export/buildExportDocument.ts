@@ -1,5 +1,6 @@
 import { imageDisplayFor } from '../editor/imageDisplay'
 import { renderMermaid } from '../editor/mermaidLoader'
+import { renderPlantUml } from '../editor/plantumlLoader'
 import { splitFrontMatter } from '../frontMatter'
 import type { DocxModel } from '../../../shared/docx'
 import { htmlToDocxModel } from './docxModel'
@@ -37,6 +38,7 @@ async function buildExportBody(options: BuildExportOptions): Promise<string> {
       }
     },
     renderMermaid: (source, id) => renderMermaid(source, id),
+    renderPlantUml: (source) => renderPlantUml(source),
   }
   return renderExportBody(body, assets)
 }

@@ -13,6 +13,10 @@ const SVG_DATA_URL = `data:image/svg+xml;base64,${btoa('<svg xmlns="http://www.w
 const stubAssets: ExportAssets = {
   resolveImage: async (src) => (src === 'assets/a.png' ? TINY_PNG : null),
   renderMermaid: async () => ({ ok: true, svg: '<svg id="m"></svg>' }),
+  renderPlantUml: async (source) =>
+    source.includes('bad')
+      ? { ok: false, kind: 'syntax', message: 'Parse error' }
+      : { ok: true, svg: '<svg id="p"><text>中文</text></svg>' },
 }
 
 const svgAssets: ExportAssets = {
@@ -22,6 +26,10 @@ const svgAssets: ExportAssets = {
     return null
   },
   renderMermaid: async () => ({ ok: true, svg: '<svg id="m"></svg>' }),
+  renderPlantUml: async (source) =>
+    source.includes('bad')
+      ? { ok: false, kind: 'syntax', message: 'Parse error' }
+      : { ok: true, svg: '<svg id="p"><text>中文</text></svg>' },
 }
 
 function textOf(inlines: DocxInline[]): string {
@@ -116,6 +124,23 @@ test('公式、Mermaid、图片与 SVG 映射为块级/行内快照或图片', a
   const raster = model.blocks[4] as Extract<DocxBlock, { type: 'snapshot' }>
   expect(raster).toMatchObject({ kind: 'raster', alt: '矢量' })
   expect(raster.html).toContain('image/svg+xml')
+})
+
+test('PlantUML 映射为 plantuml 快照，语法错误转为文本段落', async () => {
+  const html = await renderExportBody(
+    '```plantuml\n@startuml\nAlice -> 张三 : 你好\n@enduml\n```\n\n```plantuml\nbad\n```\n',
+    stubAssets,
+  )
+  const model = htmlToDocxModel(html)
+  expect(model.blocks.map((block) => block.type)).toEqual(['snapshot', 'paragraph'])
+  const snapshot = model.blocks[0] as Extract<DocxBlock, { type: 'snapshot' }>
+  expect(snapshot).toMatchObject({ type: 'snapshot', kind: 'plantuml', alt: 'PlantUML 图表' })
+  expect(snapshot.html).toContain('id="docx-snapshot"')
+  expect(snapshot.html).toContain('<div class="plantuml-diagram">')
+  expect(snapshot.html).toContain('data:image/svg+xml;base64,')
+  const error = model.blocks[1] as Extract<DocxBlock, { type: 'paragraph' }>
+  expect(textOf(error.inlines)).toBe('PlantUML 渲染失败：Parse error')
+  expect(parseDocxExportRequest({ model, defaultName: 'note.docx' })).not.toBeNull()
 })
 
 test('表格单元格、标题、列表项中的行内公式与图片保留在原文字流中', async () => {

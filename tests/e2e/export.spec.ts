@@ -30,6 +30,15 @@ test('导出 HTML：独立文件、内嵌样式与图片、渲染公式图表、
   expect(html).toContain('<img src="data:image/png;base64,')
   expect(html).not.toContain('hypora-file://')
   expect(html).toContain('<div class="mermaid-diagram"><svg')
+  expect(html).toContain('<div class="plantuml-diagram"><img src="data:image/svg+xml;base64,')
+  const plantumlMatch =
+    /<div class="plantuml-diagram"><img src="data:image\/svg\+xml;base64,([^"]+)" alt="PlantUML 图表"><\/div>/.exec(
+      html,
+    )
+  expect(plantumlMatch).not.toBeNull()
+  const plantumlSvg = Buffer.from(plantumlMatch![1], 'base64').toString('utf8')
+  expect(plantumlSvg.includes('张三') || plantumlSvg.includes('你好')).toBe(true)
+  expect(html).not.toContain('<?plantuml')
   expect(html).toContain('<math')
   expect(html).toContain('<table>')
   expect(html).toContain('脚注内容')

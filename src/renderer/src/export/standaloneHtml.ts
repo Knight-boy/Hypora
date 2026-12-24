@@ -89,7 +89,8 @@ export const EXPORT_CSS = `
   }
   .markdown-body details summary { cursor: pointer; font-weight: 600; }
   .markdown-body img { max-width: 100%; height: auto; }
-  .markdown-body .mermaid-diagram {
+  .markdown-body .mermaid-diagram,
+  .markdown-body .plantuml-diagram {
     margin: 1em 0;
     padding: 12px 16px;
     overflow-x: auto;
@@ -99,7 +100,14 @@ export const EXPORT_CSS = `
     text-align: center;
   }
   .markdown-body .mermaid-diagram svg { max-width: 100%; height: auto; }
-  .markdown-body .mermaid-error {
+  .markdown-body .plantuml-diagram img {
+    max-width: 100%;
+    height: auto;
+    display: block;
+    margin: 0 auto;
+  }
+  .markdown-body .mermaid-error,
+  .markdown-body .plantuml-error {
     margin: 1em 0;
     padding: 12px 16px;
     border: 1px solid #ffcecb;
@@ -156,7 +164,7 @@ export const EXPORT_CSS = `
   @page { size: A4; margin: 18mm 16mm; }
   @media print {
     body { background: #ffffff; }
-    table, pre, .mermaid-diagram, details, blockquote, img, tr, th, td {
+    table, pre, .mermaid-diagram, .plantuml-diagram, details, blockquote, img, tr, th, td {
       break-inside: avoid;
       page-break-inside: avoid;
     }

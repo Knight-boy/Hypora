@@ -8,17 +8,20 @@ import { unified } from 'unified'
 import { highlightCode } from '../editor/highlightLoader'
 import type { HighlightSpan } from '../editor/highlightTokens'
 import type { MermaidRenderResult } from '../editor/mermaidLoader'
+import { plantUmlImageHtml } from '../editor/plantumlLoader'
 import { remarkCjkFriendly } from '../editor/remark/cjkFriendly'
 import { remarkDetails } from '../editor/remark/details'
 import { remarkHighlight } from '../editor/remark/highlight'
 import { remarkInlineHtml } from '../editor/remark/htmlTags'
 import { parseHtmlTag, remarkRawHtml, VOID_HTML_TAGS } from '../editor/remark/rawHtml'
 import { sanitizeHtmlString, sanitizeInlineTagPair } from '../sanitizeHtml'
+import type { PlantUmlRenderResult } from '../../../shared/ipc'
 import { escapeHtml } from './standaloneHtml'
 
 export type ExportAssets = {
   resolveImage(src: string, alt: string): Promise<string | null>
   renderMermaid(source: string, id: string): Promise<MermaidRenderResult>
+  renderPlantUml(source: string): Promise<PlantUmlRenderResult>
 }
 
 type MdastNode = {
@@ -160,6 +163,20 @@ export async function renderExportBody(markdown: string, assets: ExportAssets): 
         }
         const message = `Mermaid 渲染失败：${result.message}`
         return { type: 'export_raw_html', value: `<pre class="mermaid-error">${escapeHtml(message)}</pre>` }
+      }
+      if (lang === 'plantuml') {
+        const result = await assets.renderPlantUml(code)
+        if (result.ok) {
+          return {
+            type: 'export_raw_html',
+            value: `<div class="plantuml-diagram">${plantUmlImageHtml(result.svg)}</div>`,
+          }
+        }
+        const message = `PlantUML 渲染失败：${result.message}`
+        return {
+          type: 'export_raw_html',
+          value: `<pre class="plantuml-error">${escapeHtml(message)}</pre>`,
+        }
       }
       const spans = await highlightCode(lang, code)
       return { type: 'export_raw_html', value: codeToHtml(code, lang, spans) }

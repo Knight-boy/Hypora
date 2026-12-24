@@ -57,6 +57,24 @@ test('拒绝非 data 图片与带脚本/事件属性的快照', () => {
   expect(parseDocxExportRequest({ model: handler, defaultName: 'a' })).toBeNull()
 })
 
+test('接受 plantuml 快照并保持快照安全校验', () => {
+  const snapshot = (html: string) => ({
+    model: { blocks: [{ type: 'snapshot', kind: 'plantuml', html, alt: 'PlantUML 图表' }] },
+    defaultName: 'a',
+  })
+  expect(
+    parseDocxExportRequest(
+      snapshot(
+        '<div class="plantuml-diagram"><img src="data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=" alt="PlantUML 图表"></div>',
+      ),
+    ),
+  ).not.toBeNull()
+  expect(parseDocxExportRequest(snapshot('<script>alert(1)</script>'))).toBeNull()
+  expect(
+    parseDocxExportRequest(snapshot('<div class="plantuml-diagram" onclick="alert(1)"></div>')),
+  ).toBeNull()
+})
+
 test('拒绝超限模型与文本', () => {
   expect(
     parseDocxExportRequest({

@@ -10,6 +10,10 @@ const stubAssets: ExportAssets = {
     source.includes('bad')
       ? { ok: false, message: 'Parse error' }
       : { ok: true, svg: '<svg id="m"></svg>' },
+  renderPlantUml: async (source) =>
+    source.includes('bad')
+      ? { ok: false, kind: 'syntax', message: 'Parse error' }
+      : { ok: true, svg: '<svg id="p"><text>中文</text></svg>' },
 }
 
 test('导出正文：标题、行内格式、列表、引用、表格、分割线', async () => {
@@ -79,6 +83,21 @@ test('导出正文：公式转 MathML，Mermaid 转 SVG 或错误文本，图片
   expect(html).toContain('assets/missing.png')
 })
 
+test('导出正文：PlantUML 转自包含 SVG 图片或错误文本', async () => {
+  const html = await renderExportBody(
+    '```plantuml\n@startuml\nAlice -> 张三 : 你好\n@enduml\n```\n\n```plantuml\nbad\n```\n',
+    stubAssets,
+  )
+  expect(html).toContain('<div class="plantuml-diagram"><img src="data:image/svg+xml;base64,')
+  expect(html).toContain('alt="PlantUML 图表"')
+  const match = /<img src="data:image\/svg\+xml;base64,([^"]+)" alt="PlantUML 图表">/.exec(html)
+  expect(match).not.toBeNull()
+  const svg = Buffer.from(match![1], 'base64').toString('utf8')
+  expect(svg).toBe('<svg id="p"><text>中文</text></svg>')
+  expect(svg).toContain('中文')
+  expect(html).toContain('<pre class="plantuml-error">PlantUML 渲染失败：Parse error</pre>')
+})
+
 test('导出正文：原生 HTML 经过净化，script/style 被丢弃，白名单仍渲染', async () => {
   const html = await renderExportBody(
     '<script>alert(1)</script>\n\n<style>body{color:red}</style>\n\n<div onclick="x">块</div>\n\n<img src=x onerror="alert(2)">\n\n<u>安全</u>\n',
@@ -132,6 +151,8 @@ test('独立 HTML 文档：标题转义、样式内嵌与打印分页规则', ()
   expect(html).toContain('@media print')
   expect(html).toContain('break-inside: avoid')
   expect(html).toContain('.mermaid-diagram')
+  expect(html).toContain('.plantuml-diagram')
+  expect(html).toContain('.plantuml-error')
   expect(html).toContain('@page')
   expect(escapeHtml(`<a href="x">&'`)).toBe('&lt;a href=&quot;x&quot;&gt;&amp;&#39;')
 })

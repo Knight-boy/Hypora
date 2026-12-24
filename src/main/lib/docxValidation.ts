@@ -26,7 +26,13 @@ const MAX_NAME_CHARS = 512
 const MAX_DIRECTORY_CHARS = 4096
 const MAX_LIST_START = 2_147_483_647
 
-const SNAPSHOT_KINDS = new Set<DocxSnapshotKind>(['math', 'mathBlock', 'mermaid', 'raster'])
+const SNAPSHOT_KINDS = new Set<DocxSnapshotKind>([
+  'math',
+  'mathBlock',
+  'mermaid',
+  'plantuml',
+  'raster',
+])
 const ALIGNS = new Set<DocxAlign>(['left', 'center', 'right'])
 const PARAGRAPH_STYLES = new Set<DocxParagraphStyle>(['normal', 'quote', 'footnote'])
 const IMAGE_DATA_URL = /^data:image\/(png|jpeg|gif);base64,[A-Za-z0-9+/]+=*$/

@@ -149,7 +149,13 @@ function isFootnoteSection(el: Element): boolean {
 function isBlockElement(el: Element): boolean {
   const tag = el.tagName.toLowerCase()
   if (BLOCK_TAGS.has(tag)) return true
-  if (el.classList.contains('math-block') || el.classList.contains('mermaid-diagram')) return true
+  if (
+    el.classList.contains('math-block') ||
+    el.classList.contains('mermaid-diagram') ||
+    el.classList.contains('plantuml-diagram')
+  ) {
+    return true
+  }
   if (tag === 'section' && isFootnoteSection(el)) return true
   if (el.classList.contains('footnotes')) return true
   if (tag === 'math' && el.getAttribute('display') === 'block') return true
@@ -215,6 +221,10 @@ function collectInlines(node: Node, style: InlineStyle, out: DocxInline[]): void
   }
   if (el.classList.contains('mermaid-diagram')) {
     out.push(snapshotData('mermaid', el.outerHTML, 'Mermaid 图表'))
+    return
+  }
+  if (el.classList.contains('plantuml-diagram')) {
+    out.push(snapshotData('plantuml', el.outerHTML, 'PlantUML 图表'))
     return
   }
   let next: InlineStyle = style
@@ -452,7 +462,7 @@ function codeColors(codeEl: Element): DocxCodeColor[] {
 }
 
 function convertPre(el: Element, blocks: DocxBlock[]): void {
-  if (el.classList.contains('mermaid-error')) {
+  if (el.classList.contains('mermaid-error') || el.classList.contains('plantuml-error')) {
     const text = el.textContent ?? ''
     if (text !== '') {
       blocks.push({ type: 'paragraph', inlines: [{ type: 'text', text }] })
@@ -548,6 +558,10 @@ function convertBlockElement(el: Element, blocks: DocxBlock[], options: ConvertO
   }
   if (el.classList.contains('mermaid-diagram')) {
     blocks.push(snapshotData('mermaid', el.outerHTML, 'Mermaid 图表'))
+    return
+  }
+  if (el.classList.contains('plantuml-diagram')) {
+    blocks.push(snapshotData('plantuml', el.outerHTML, 'PlantUML 图表'))
     return
   }
   if (isFootnoteSection(el)) {
