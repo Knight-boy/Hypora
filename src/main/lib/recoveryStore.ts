@@ -9,10 +9,25 @@ import type {
 
 export const RECOVERY_FILE_ID = /^file-[0-9a-f]{16}$/
 export const RECOVERY_UNTITLED_ID = /^untitled-[A-Za-z0-9-]+$/
+export const RECOVERY_OWNER_MAX_LENGTH = 128
 
-export function recoveryIdForFile(filePath: string): string {
-  const normalized = filePath.replace(/\\/g, '/').toLowerCase()
-  return `file-${createHash('sha1').update(normalized).digest('hex').slice(0, 16)}`
+export function normalizeRecoveryFilePath(filePath: string): string {
+  return filePath.replace(/\\/g, '/').toLowerCase()
+}
+
+export function recoveryIdForFile(filePath: string, owner?: string): string {
+  const normalized = normalizeRecoveryFilePath(filePath)
+  const input = owner !== undefined && owner.length > 0 ? `${owner}\0${normalized}` : normalized
+  return `file-${createHash('sha1').update(input).digest('hex').slice(0, 16)}`
+}
+
+export function isValidRecoveryOwner(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= RECOVERY_OWNER_MAX_LENGTH &&
+    !/[\u0000-\u001f\u007f-\u009f]/.test(value)
+  )
 }
 
 export function isRecoveryId(value: unknown): value is string {
@@ -58,7 +73,7 @@ export type RecoveryMeta = Omit<RecoveryEntry, 'updatedAt'>
 export function parseRecoveryMeta(value: unknown): RecoveryMeta | null {
   if (typeof value !== 'object' || value === null) return null
   const record = value as Record<string, unknown>
-  const { id, kind, filePath, title, encoding, lineEnding } = record
+  const { id, kind, filePath, title, encoding, lineEnding, owner } = record
   if (!isRecoveryKind(kind)) return null
   if (typeof id !== 'string' || !isRecoveryId(id)) return null
   if (kind === 'file') {
@@ -71,7 +86,16 @@ export function parseRecoveryMeta(value: unknown): RecoveryMeta | null {
   if (typeof title !== 'string') return null
   if (!isEncoding(encoding)) return null
   if (!isLineEnding(lineEnding)) return null
-  return { id, kind, filePath: filePath as string | null, title, encoding, lineEnding }
+  if (owner !== undefined && !isValidRecoveryOwner(owner)) return null
+  return {
+    id,
+    kind,
+    filePath: filePath as string | null,
+    title,
+    encoding,
+    lineEnding,
+    ...(owner === undefined ? {} : { owner }),
+  }
 }
 
 export function sameRecoveryMeta(a: RecoveryMeta, b: RecoveryMeta): boolean {
@@ -81,7 +105,8 @@ export function sameRecoveryMeta(a: RecoveryMeta, b: RecoveryMeta): boolean {
     a.filePath === b.filePath &&
     a.title === b.title &&
     a.encoding === b.encoding &&
-    a.lineEnding === b.lineEnding
+    a.lineEnding === b.lineEnding &&
+    a.owner === b.owner
   )
 }
 
@@ -93,13 +118,14 @@ export function metaOfEntry(entry: RecoveryEntry): RecoveryMeta {
     title: entry.title,
     encoding: entry.encoding,
     lineEnding: entry.lineEnding,
+    ...(entry.owner === undefined ? {} : { owner: entry.owner }),
   }
 }
 
 function parseEntry(value: unknown): RecoveryEntry | null {
   if (typeof value !== 'object' || value === null) return null
   const record = value as Record<string, unknown>
-  const { id, kind, filePath, title, encoding, lineEnding, updatedAt } = record
+  const { id, kind, filePath, title, encoding, lineEnding, updatedAt, owner } = record
   if (!isRecoveryKind(kind)) return null
   if (typeof id !== 'string') return null
   if (kind === 'file') {
@@ -113,7 +139,17 @@ function parseEntry(value: unknown): RecoveryEntry | null {
   if (!isEncoding(encoding)) return null
   if (!isLineEnding(lineEnding)) return null
   if (typeof updatedAt !== 'number' || !Number.isFinite(updatedAt)) return null
-  return { id, kind, filePath: filePath as string | null, title, encoding, lineEnding, updatedAt }
+  if (owner !== undefined && !isValidRecoveryOwner(owner)) return null
+  return {
+    id,
+    kind,
+    filePath: filePath as string | null,
+    title,
+    encoding,
+    lineEnding,
+    updatedAt,
+    ...(owner === undefined ? {} : { owner }),
+  }
 }
 
 export function parseRecoveryIndex(raw: unknown): RecoveryEntry[] {

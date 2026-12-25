@@ -1,12 +1,14 @@
-import { app, ipcMain } from 'electron'
+import { app, ipcMain, type WebContents } from 'electron'
 import { readFile, readdir, stat, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { IPC, type RecoveryContent, type RecoveryEntry } from '../shared/ipc'
 import { writeFileAtomic } from './lib/atomicWrite'
 import {
   RECOVERY_UNTITLED_ID,
+  isValidRecoveryOwner,
   isRecoveryId,
   metaOfEntry,
+  normalizeRecoveryFilePath,
   parseRecoveryIndex,
   parseRecoveryMeta,
   parseRecoveryWritePayload,
@@ -17,6 +19,20 @@ import {
   upsertRecoveryEntry,
   type RecoveryMeta,
 } from './lib/recoveryStore'
+import { getLiveWindowOwnerIds, getWindowContextByWebContents } from './windowState'
+
+export type RecoveryRequester = {
+  ownerId: string
+  isPrimary: boolean
+  liveOwnerIds: ReadonlySet<string>
+}
+
+function isVisibleTo(entry: RecoveryEntry, requester: RecoveryRequester): boolean {
+  return (
+    entry.owner === requester.ownerId ||
+    (requester.isPrimary && !requester.liveOwnerIds.has(entry.owner ?? ''))
+  )
+}
 
 function recoveryDir(): string {
   return join(app.getPath('userData'), 'recovery')
@@ -159,9 +175,13 @@ async function loadIndex(): Promise<RecoveryEntry[]> {
   return entries
 }
 
-async function removeById(id: string): Promise<void> {
+async function removeById(id: string, requester?: RecoveryRequester): Promise<void> {
   await enqueue(async () => {
     const entries = await loadIndex()
+    if (requester !== undefined) {
+      const entry = entries.find((item) => item.id === id)
+      if (!entry || !isVisibleTo(entry, requester)) return
+    }
     // 先删内容与 sidecar，再更新索引：中途崩溃时残留索引条目会因内容不存在被过滤，不会复活。
     await unlinkQuiet(contentPath(id))
     await unlinkQuiet(metaPath(id))
@@ -169,10 +189,14 @@ async function removeById(id: string): Promise<void> {
   })
 }
 
-export function writeRecovery(payload: unknown): Promise<boolean> {
+export function writeRecovery(payload: unknown, owner: string | null = null): Promise<boolean> {
   const parsed = parseRecoveryWritePayload(payload)
   if (parsed === null) return Promise.resolve(false)
-  const id = parsed.kind === 'file' ? recoveryIdForFile(parsed.filePath as string) : (parsed.untitledId as string)
+  const entryOwner = owner !== null && isValidRecoveryOwner(owner) ? owner : undefined
+  const id =
+    parsed.kind === 'file'
+      ? recoveryIdForFile(parsed.filePath as string, entryOwner)
+      : (parsed.untitledId as string)
   return enqueue(async () => {
     try {
       await writeFileAtomic(contentPath(id), parsed.markdown)
@@ -184,6 +208,7 @@ export function writeRecovery(payload: unknown): Promise<boolean> {
         encoding: parsed.encoding,
         lineEnding: parsed.lineEnding,
         updatedAt: Date.now(),
+        ...(entryOwner === undefined ? {} : { owner: entryOwner }),
       }
       const entries = await loadIndex()
       const previous = entries.find((item) => item.id === id)
@@ -202,24 +227,77 @@ export function writeRecovery(payload: unknown): Promise<boolean> {
   })
 }
 
-export function deleteRecovery(payload: unknown): Promise<void> {
-  if (typeof payload !== 'object' || payload === null) return Promise.resolve()
+type RecoveryDeleteTarget =
+  | { kind: 'file'; filePath: string }
+  | { kind: 'untitled'; untitledId: string }
+
+function parseDeleteTarget(payload: unknown): RecoveryDeleteTarget | null {
+  if (typeof payload !== 'object' || payload === null) return null
   const record = payload as Record<string, unknown>
-  let id: string | null = null
   if (record.kind === 'file') {
     if (typeof record.filePath === 'string' && record.filePath.length > 0) {
-      id = recoveryIdForFile(record.filePath)
+      return { kind: 'file', filePath: record.filePath }
     }
-  } else if (record.kind === 'untitled') {
-    if (typeof record.untitledId === 'string' && isRecoveryId(record.untitledId) && RECOVERY_UNTITLED_ID.test(record.untitledId)) {
-      id = record.untitledId
+    return null
+  }
+  if (record.kind === 'untitled') {
+    if (
+      typeof record.untitledId === 'string' &&
+      isRecoveryId(record.untitledId) &&
+      RECOVERY_UNTITLED_ID.test(record.untitledId)
+    ) {
+      return { kind: 'untitled', untitledId: record.untitledId }
     }
   }
-  if (id === null) return Promise.resolve()
+  return null
+}
+
+export function deleteRecoveryForWindow(payload: unknown, requester: RecoveryRequester): Promise<void> {
+  const target = parseDeleteTarget(payload)
+  if (target === null) return Promise.resolve()
+  return enqueue(async () => {
+    const entries = await loadIndex()
+    const ids = new Set<string>()
+    if (target.kind === 'file') {
+      const ownId = recoveryIdForFile(target.filePath, requester.ownerId)
+      const normalized = normalizeRecoveryFilePath(target.filePath)
+      for (const entry of entries) {
+        if (entry.kind !== 'file' || entry.filePath === null) continue
+        if (entry.id === ownId && isVisibleTo(entry, requester)) {
+          ids.add(entry.id)
+          continue
+        }
+        if (
+          requester.isPrimary &&
+          !requester.liveOwnerIds.has(entry.owner ?? '') &&
+          normalizeRecoveryFilePath(entry.filePath) === normalized
+        ) {
+          ids.add(entry.id)
+        }
+      }
+    } else {
+      const entry = entries.find((item) => item.id === target.untitledId)
+      if (entry && isVisibleTo(entry, requester)) ids.add(entry.id)
+    }
+    if (ids.size === 0) return
+    for (const id of ids) {
+      await unlinkQuiet(contentPath(id))
+      await unlinkQuiet(metaPath(id))
+    }
+    let next = entries
+    for (const id of ids) next = removeRecoveryEntry(next, id)
+    await writeIndex(next)
+  })
+}
+
+export function deleteRecovery(payload: unknown): Promise<void> {
+  const target = parseDeleteTarget(payload)
+  if (target === null) return Promise.resolve()
+  const id = target.kind === 'file' ? recoveryIdForFile(target.filePath) : target.untitledId
   return removeById(id)
 }
 
-export function listRecoveries(): Promise<RecoveryEntry[]> {
+function listAllRecoveries(): Promise<RecoveryEntry[]> {
   return enqueue(async () => {
     const entries = await loadIndex()
     const kept: RecoveryEntry[] = []
@@ -263,12 +341,19 @@ export function listRecoveries(): Promise<RecoveryEntry[]> {
   })
 }
 
-export function readRecovery(id: unknown): Promise<RecoveryContent | null> {
-  if (!isRecoveryId(id)) return Promise.resolve(null)
+export function listRecoveriesForWindow(requester: RecoveryRequester): Promise<RecoveryEntry[]> {
+  return listAllRecoveries().then((entries) => entries.filter((entry) => isVisibleTo(entry, requester)))
+}
+
+export function listRecoveries(): Promise<RecoveryEntry[]> {
+  return listAllRecoveries()
+}
+
+function readRecoveryById(id: string, requester?: RecoveryRequester): Promise<RecoveryContent | null> {
   return enqueue(async () => {
     const entries = await loadIndex()
     const entry = entries.find((item) => item.id === id)
-    if (!entry) return null
+    if (!entry || (requester !== undefined && !isVisibleTo(entry, requester))) return null
     try {
       const markdown = await readFile(contentPath(id), 'utf8')
       return { ...entry, markdown }
@@ -278,19 +363,60 @@ export function readRecovery(id: unknown): Promise<RecoveryContent | null> {
   })
 }
 
+export function readRecoveryForWindow(id: unknown, requester: RecoveryRequester): Promise<RecoveryContent | null> {
+  if (!isRecoveryId(id)) return Promise.resolve(null)
+  return readRecoveryById(id, requester)
+}
+
+export function readRecovery(id: unknown): Promise<RecoveryContent | null> {
+  if (!isRecoveryId(id)) return Promise.resolve(null)
+  return readRecoveryById(id)
+}
+
+export function discardRecoveryForWindow(id: unknown, requester: RecoveryRequester): Promise<void> {
+  if (!isRecoveryId(id)) return Promise.resolve()
+  return removeById(id, requester)
+}
+
 export function discardRecovery(id: unknown): Promise<void> {
   if (!isRecoveryId(id)) return Promise.resolve()
   return removeById(id)
 }
 
+function requesterFromSender(sender: WebContents): RecoveryRequester | null {
+  const context = getWindowContextByWebContents(sender)
+  if (!context) return null
+  return {
+    ownerId: context.ownerId,
+    isPrimary: context.isPrimary,
+    liveOwnerIds: getLiveWindowOwnerIds(),
+  }
+}
+
 export function registerRecoveryIpc(): void {
-  ipcMain.handle(IPC.writeRecovery, async (_event, payload: unknown): Promise<boolean> => writeRecovery(payload))
-  ipcMain.handle(IPC.deleteRecovery, async (_event, payload: unknown): Promise<void> => {
-    await deleteRecovery(payload)
+  ipcMain.handle(IPC.writeRecovery, async (event, payload: unknown): Promise<boolean> => {
+    const context = getWindowContextByWebContents(event.sender)
+    if (!context) return false
+    return writeRecovery(payload, context.ownerId)
   })
-  ipcMain.handle(IPC.listRecoveries, async (): Promise<RecoveryEntry[]> => listRecoveries())
-  ipcMain.handle(IPC.readRecovery, async (_event, id: unknown): Promise<RecoveryContent | null> => readRecovery(id))
-  ipcMain.handle(IPC.discardRecovery, async (_event, id: unknown): Promise<void> => {
-    await discardRecovery(id)
+  ipcMain.handle(IPC.deleteRecovery, async (event, payload: unknown): Promise<void> => {
+    const requester = requesterFromSender(event.sender)
+    if (!requester) return
+    await deleteRecoveryForWindow(payload, requester)
+  })
+  ipcMain.handle(IPC.listRecoveries, async (event): Promise<RecoveryEntry[]> => {
+    const requester = requesterFromSender(event.sender)
+    if (!requester) return []
+    return listRecoveriesForWindow(requester)
+  })
+  ipcMain.handle(IPC.readRecovery, async (event, id: unknown): Promise<RecoveryContent | null> => {
+    const requester = requesterFromSender(event.sender)
+    if (!requester) return null
+    return readRecoveryForWindow(id, requester)
+  })
+  ipcMain.handle(IPC.discardRecovery, async (event, id: unknown): Promise<void> => {
+    const requester = requesterFromSender(event.sender)
+    if (!requester) return
+    await discardRecoveryForWindow(id, requester)
   })
 }

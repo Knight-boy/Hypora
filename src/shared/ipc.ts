@@ -72,6 +72,7 @@ export type RecoveryEntry = {
   encoding: TextEncoding
   lineEnding: LineEnding
   updatedAt: number
+  owner?: string
 }
 export type RecoveryContent = RecoveryEntry & { markdown: string }
 export type RecoveryWritePayload = {
