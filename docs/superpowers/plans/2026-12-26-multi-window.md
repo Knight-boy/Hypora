@@ -377,7 +377,7 @@ git commit -m "feat: scope recovery copies per window"
 Run: `npm run build`；`npx vitest run`；`npx playwright test --reporter=line --global-timeout=1500000`；mirrors 下 `npm run dist`；`node scripts/packaged-smoke.mjs`。
 Expected: 全部通过；记录安装包大小/SHA256。
 
-- [ ] **Step 4: Commit docs and push**
+- [x] **Step 4: Commit docs and push**
 
 ```bash
 git add README.md docs/superpowers/plans/2026-12-26-multi-window.md
