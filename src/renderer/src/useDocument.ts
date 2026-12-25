@@ -2237,6 +2237,15 @@ export function useDocument(): UseDocument {
   }, [runMenuAction])
 
   useEffect(() => {
+    return window.hypora.onSettingsChanged((settings) => {
+      const autoSaveWasEnabled = settingsRef.current.autoSave
+      applySettings(settings)
+      if (!settings.autoSave) clearAutosaveTimer()
+      else if (!autoSaveWasEnabled) scheduleAutosave()
+    })
+  }, [applySettings, clearAutosaveTimer, scheduleAutosave])
+
+  useEffect(() => {
     return window.hypora.onVaultChanged(() => {
       void refreshVault()
     })

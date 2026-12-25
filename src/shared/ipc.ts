@@ -133,6 +133,7 @@ export const IPC = {
   newWindow: 'window:new',
   getSettings: 'settings:get',
   updateSettings: 'settings:update',
+  settingsChanged: 'settings:changed',
   exportDocument: 'export:document',
   exportDocx: 'export:docx',
   printDocument: 'export:print',

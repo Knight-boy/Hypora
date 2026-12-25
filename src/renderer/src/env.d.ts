@@ -66,6 +66,7 @@ declare global {
       onMenu(callback: (action: MenuAction) => void): () => void
       getSettings(): Promise<Settings>
       updateSettings(patch: Partial<Settings>): Promise<Settings>
+      onSettingsChanged(callback: (settings: Settings) => void): () => void
       exportDocument(
         format: ExportFormat,
         html: string,

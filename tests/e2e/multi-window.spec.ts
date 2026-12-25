@@ -1,8 +1,29 @@
 import { existsSync, promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { expect, test } from '@playwright/test'
+import type { Locator } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
 import { launchApp, launchAppWithUserData, tmpDir } from './helpers'
+
+async function setRange(locator: Locator, value: string): Promise<void> {
+  await locator.evaluate((element, next) => {
+    const input = element as HTMLInputElement
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+    setter?.call(input, next)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  }, value)
+}
+
+async function focusWindow(app: ElectronApplication, windowId: number): Promise<void> {
+  await app.evaluate(({ BrowserWindow }, id) => {
+    const target = BrowserWindow.getAllWindows().find((candidate) => candidate.id === id)
+    target?.show()
+    target?.focus()
+  }, windowId)
+  await expect
+    .poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow()?.id ?? null))
+    .toBe(windowId)
+}
 
 const PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
@@ -635,5 +656,211 @@ test('多窗口图片分别写入各自文档 assets，媒体根目录并集随�
   const remainingImg = primary.locator('#app .hypora-image-node img')
   await expect(remainingImg).toHaveCount(1)
   await expect.poll(() => remainingImg.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0)
+  await app.close()
+})
+
+test('共享设置在一个窗口修改后即时同步到其他窗口', async () => {
+  const userData = tmpDir()
+  const { folder } = await createVaultFolder()
+  const app = await launchAppWithUserData(userData)
+  const primary = await app.firstWindow()
+  await expect(primary.locator('#app')).toBeVisible()
+  const primaryId = await primaryWindowId(app)
+
+  await openFolder(app, primary, folder)
+  await expect(primary.locator('.vault-sidebar .vault-file', { hasText: 'A.md' })).toBeVisible()
+
+  const second = await createSecondWindow(app, () => primary.evaluate(() => window.hypora.newWindow()))
+  await expect.poll(() => app.windows().length).toBe(2)
+  const secondaryId = await secondaryWindowId(app, primaryId)
+  expect(secondaryId).not.toBeNull()
+  await expect(second.locator('.left-sidebar')).toBeVisible()
+
+  await focusWindow(app, primaryId)
+  await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('preferences')?.click())
+  const primaryDialog = primary.getByRole('dialog', { name: '首选项' })
+  await expect(primaryDialog).toBeVisible()
+
+  await primaryDialog.getByRole('radio', { name: '深色' }).check()
+  await primaryDialog.getByRole('button', { name: '增大字号' }).click()
+  await primaryDialog.getByRole('button', { name: '增大字号' }).click()
+  await setRange(primaryDialog.getByLabel('内容最大宽度'), '1200')
+  await setRange(primaryDialog.getByLabel('行距'), '2')
+  const codeFont = primaryDialog.getByLabel('代码字体')
+  await codeFont.fill('Cascadia Code')
+  await codeFont.blur()
+  await setRange(primaryDialog.getByLabel('侧边栏宽度'), '320')
+  await primaryDialog.getByRole('checkbox', { name: '自动保存' }).uncheck()
+
+  await expect.poll(() => second.evaluate(() => document.documentElement.dataset.theme)).toBe('dark')
+  await expect
+    .poll(() =>
+      second.evaluate(() => document.documentElement.style.getPropertyValue('--hypora-editor-font-size')),
+    )
+    .toBe('18px')
+  await expect
+    .poll(() =>
+      second.evaluate(() => document.documentElement.style.getPropertyValue('--hypora-editor-content-width')),
+    )
+    .toBe('1200px')
+  await expect
+    .poll(() =>
+      second.evaluate(() => document.documentElement.style.getPropertyValue('--hypora-editor-line-height')),
+    )
+    .toBe('2')
+  await expect
+    .poll(() => second.evaluate(() => document.documentElement.style.getPropertyValue('--hypora-code-font')))
+    .toBe('Cascadia Code')
+  await expect
+    .poll(() => second.locator('.left-sidebar').boundingBox().then((box) => Math.round(box?.width ?? 0)))
+    .toBe(320)
+  await expect
+    .poll(() => second.evaluate(() => window.hypora.getSettings().then((settings) => settings.autoSave)))
+    .toBe(false)
+
+  // 次级窗口打开首选项应看到同步后的值。
+  await focusWindow(app, secondaryId!)
+  await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('preferences')?.click())
+  const secondaryDialog = second.getByRole('dialog', { name: '首选项' })
+  await expect(secondaryDialog).toBeVisible()
+  await expect(secondaryDialog.getByRole('radio', { name: '深色' })).toBeChecked()
+  await expect(secondaryDialog.locator('.preferences-font-size')).toHaveText('18px')
+  await expect(secondaryDialog.getByLabel('内容最大宽度')).toHaveValue('1200')
+  await expect(secondaryDialog.getByLabel('行距')).toHaveValue('2')
+  await expect(secondaryDialog.getByLabel('代码字体')).toHaveValue('Cascadia Code')
+  await expect(secondaryDialog.getByLabel('侧边栏宽度')).toHaveValue('320')
+  await expect(secondaryDialog.getByRole('checkbox', { name: '自动保存' })).not.toBeChecked()
+
+  // 次级窗口修改设置同样广播到主窗口，且不影响次级窗口本地侧边栏状态。
+  await secondaryDialog.getByRole('radio', { name: '浅色' }).check()
+  await secondaryDialog.getByRole('button', { name: '增大字号' }).click()
+  await secondaryDialog.getByRole('checkbox', { name: '自动保存' }).check()
+  await expect.poll(() => primary.evaluate(() => document.documentElement.dataset.theme)).toBe('light')
+  await expect
+    .poll(() =>
+      primary.evaluate(() => document.documentElement.style.getPropertyValue('--hypora-editor-font-size')),
+    )
+    .toBe('19px')
+  await expect(primaryDialog.getByRole('checkbox', { name: '自动保存' })).toBeChecked()
+  await expect
+    .poll(() => primary.evaluate(() => window.hypora.getSettings().then((settings) => settings.sidebarVisible)))
+    .toBe(true)
+  await expect(second.locator('.left-sidebar')).toBeVisible()
+
+  await secondaryDialog.getByRole('button', { name: '完成' }).click()
+  await expect(secondaryDialog).toHaveCount(0)
+  await primaryDialog.getByRole('button', { name: '完成' }).click()
+  await expect(primaryDialog).toHaveCount(0)
+  await app.close()
+})
+
+test('聚焦窗口的快捷键与菜单只作用于聚焦窗口，次级侧边栏独立且全局仅记录主窗口状态', async () => {
+  const userData = tmpDir()
+  const { folder } = await createVaultFolder()
+  const app = await launchAppWithUserData(userData)
+  const primary = await app.firstWindow()
+  await expect(primary.locator('#app')).toBeVisible()
+  const primaryId = await primaryWindowId(app)
+
+  await openFolder(app, primary, folder)
+  await expect(primary.locator('.vault-sidebar .vault-file', { hasText: 'A.md' })).toBeVisible()
+
+  const second = await createSecondWindow(app, () =>
+    app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('new-window')?.click()),
+  )
+  await expect.poll(() => app.windows().length).toBe(2)
+  const secondaryId = await secondaryWindowId(app, primaryId)
+  expect(secondaryId).not.toBeNull()
+  await expect(second.locator('.left-sidebar')).toBeVisible()
+  await expect(second.locator('.vault-sidebar .vault-file', { hasText: 'A.md' })).toBeVisible()
+
+  // 聚焦次级窗口按 Ctrl+N 只在次级窗口新建标签。
+  await focusWindow(app, secondaryId!)
+  await second.keyboard.press('Control+N')
+  await expect(second.locator('.tab')).toHaveCount(1)
+  await expect(second.locator('#app .ProseMirror')).toBeVisible()
+  await expect(primary.locator('.tab')).toHaveCount(0)
+  await expect(primary.locator('.welcome-page')).toBeVisible()
+
+  // 聚焦主窗口按 Ctrl+N 只在主窗口新建标签。
+  await focusWindow(app, primaryId)
+  await primary.keyboard.press('Control+N')
+  await expect(primary.locator('.tab')).toHaveCount(1)
+  await expect(primary.locator('#app .ProseMirror')).toBeVisible()
+  await expect(second.locator('.tab')).toHaveCount(1)
+
+  // 聚焦次级窗口按 Ctrl+, 只在次级窗口打开首选项。
+  await focusWindow(app, secondaryId!)
+  await second.keyboard.press('Control+,')
+  const secondDialog = second.getByRole('dialog', { name: '首选项' })
+  await expect(secondDialog).toBeVisible()
+  await expect(primary.getByRole('dialog', { name: '首选项' })).toHaveCount(0)
+  await second.keyboard.press('Escape')
+  await expect(secondDialog).toHaveCount(0)
+
+  // 聚焦主窗口按 Ctrl+, 只在主窗口打开首选项。
+  await focusWindow(app, primaryId)
+  await primary.keyboard.press('Control+,')
+  const primaryDialog = primary.getByRole('dialog', { name: '首选项' })
+  await expect(primaryDialog).toBeVisible()
+  await expect(second.getByRole('dialog', { name: '首选项' })).toHaveCount(0)
+  await primary.keyboard.press('Escape')
+  await expect(primaryDialog).toHaveCount(0)
+
+  // 聚焦次级窗口点击菜单“显示侧边栏”只隐藏次级窗口侧边栏，主窗口与全局设置不受影响。
+  await focusWindow(app, secondaryId!)
+  await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('toggle-sidebar')?.click())
+  await expect(second.locator('.left-sidebar')).toHaveCount(0)
+  await expect(primary.locator('.left-sidebar')).toBeVisible()
+  await expect
+    .poll(() => primary.evaluate(() => window.hypora.getSettings().then((settings) => settings.sidebarVisible)))
+    .toBe(true)
+
+  // 主窗口隐藏侧边栏写回全局并广播，但次级窗口保持自己的本地隐藏状态。
+  await focusWindow(app, primaryId)
+  await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('toggle-sidebar')?.click())
+  await expect(primary.locator('.left-sidebar')).toHaveCount(0)
+  await expect
+    .poll(() => primary.evaluate(() => window.hypora.getSettings().then((settings) => settings.sidebarVisible)))
+    .toBe(false)
+  await second.waitForTimeout(150)
+  await expect(second.locator('.left-sidebar')).toHaveCount(0)
+
+  // 次级窗口再显示侧边栏仍只改本地，不把主窗口的全局状态从 false 改回 true。
+  await focusWindow(app, secondaryId!)
+  await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('toggle-sidebar')?.click())
+  await expect(second.locator('.left-sidebar')).toBeVisible()
+  await expect(second.locator('.vault-sidebar .vault-file', { hasText: 'A.md' })).toBeVisible()
+  await expect(primary.locator('.left-sidebar')).toHaveCount(0)
+  await expect
+    .poll(() => primary.evaluate(() => window.hypora.getSettings().then((settings) => settings.sidebarVisible)))
+    .toBe(false)
+
+  // 聚焦次级窗口点击菜单“自动保存”切换全局设置并同步到主窗口。
+  await focusWindow(app, secondaryId!)
+  await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('toggle-autosave')?.click())
+  await expect
+    .poll(() => primary.evaluate(() => window.hypora.getSettings().then((settings) => settings.autoSave)))
+    .toBe(false)
+  await expect
+    .poll(() => app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('toggle-autosave')?.checked ?? null))
+    .toBe(false)
+  await focusWindow(app, primaryId)
+  await primary.keyboard.press('Control+,')
+  await expect(primaryDialog).toBeVisible()
+  await expect(primaryDialog.getByRole('checkbox', { name: '自动保存' })).not.toBeChecked()
+  await primary.keyboard.press('Escape')
+  await expect(primaryDialog).toHaveCount(0)
+
+  // 聚焦主窗口点击菜单“自动保存”再切回开启。
+  await focusWindow(app, primaryId)
+  await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('toggle-autosave')?.click())
+  await expect
+    .poll(() => primary.evaluate(() => window.hypora.getSettings().then((settings) => settings.autoSave)))
+    .toBe(true)
+  await expect
+    .poll(() => app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('toggle-autosave')?.checked ?? null))
+    .toBe(true)
+
   await app.close()
 })

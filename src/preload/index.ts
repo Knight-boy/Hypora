@@ -92,6 +92,7 @@ function menuActionForKey(event: PreloadKeyboardEvent): MenuAction | null {
   if (key === 'p') return 'quickOpen'
   if (key === 'tab') return 'nextTab'
   if (key === '/') return 'toggleSourceMode'
+  if (key === ',') return 'preferences'
   return null
 }
 
@@ -201,6 +202,13 @@ contextBridge.exposeInMainWorld('hypora', {
   getSettings: (): Promise<Settings> => ipcRenderer.invoke(IPC.getSettings),
   updateSettings: (patch: Partial<Settings>): Promise<Settings> =>
     ipcRenderer.invoke(IPC.updateSettings, patch),
+  onSettingsChanged: (callback: (settings: Settings) => void): (() => void) => {
+    const listener = (_event: IpcRendererEvent, settings: Settings): void => callback(settings)
+    ipcRenderer.on(IPC.settingsChanged, listener)
+    return () => {
+      ipcRenderer.removeListener(IPC.settingsChanged, listener)
+    }
+  },
   exportDocument: (
     format: ExportFormat,
     html: string,
