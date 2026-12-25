@@ -35,6 +35,8 @@ declare global {
     hypora: {
       initialFile: string | null
       pendingAssetsDir: string | null
+      isPrimaryWindow: boolean
+      newWindow(): Promise<void>
       readDocument(filePath: string): Promise<ReadDocumentResult>
       writeDocument(
         filePath: string,

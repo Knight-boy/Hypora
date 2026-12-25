@@ -22,10 +22,11 @@ export function initialWindowBounds(): WindowBounds | null {
   return isBoundsVisible(bounds, workAreas) ? bounds : null
 }
 
-export function trackWindowBounds(win: BrowserWindow): void {
+export function trackWindowBounds(win: BrowserWindow, options?: { persist?: boolean }): void {
+  const persist = options?.persist ?? true
   let timer: ReturnType<typeof setTimeout> | null = null
   const save = (): void => {
-    if (win.isDestroyed()) return
+    if (!persist || win.isDestroyed()) return
     const rect = win.getNormalBounds()
     const bounds: WindowBounds = {
       x: rect.x,
@@ -44,14 +45,17 @@ export function trackWindowBounds(win: BrowserWindow): void {
       .catch(() => undefined)
   }
   const schedule = (): void => {
+    if (!persist) return
     if (timer !== null) clearTimeout(timer)
     timer = setTimeout(() => {
       timer = null
       save()
     }, DEBOUNCE_MS)
   }
-  win.on('resize', schedule)
-  win.on('move', schedule)
+  if (persist) {
+    win.on('resize', schedule)
+    win.on('move', schedule)
+  }
   win.on('close', () => {
     if (timer !== null) {
       clearTimeout(timer)

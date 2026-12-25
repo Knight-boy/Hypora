@@ -17,11 +17,16 @@ vi.mock('electron', () => ({
   },
   BrowserWindow: class {
     webContents = {
+      id: 1,
       on: vi.fn(),
       send: vi.fn(),
+      setWindowOpenHandler: vi.fn(),
     }
     loadFile = vi.fn(async () => undefined)
     loadURL = vi.fn(async () => undefined)
+    on = vi.fn()
+    isDestroyed = () => false
+    maximize = vi.fn()
     constructor() {
       state.windowsCreated += 1
     }
@@ -30,9 +35,14 @@ vi.mock('electron', () => ({
     static fromWebContents = () => null
   },
   dialog: { showMessageBoxSync: vi.fn() },
+  ipcMain: { handle: vi.fn() },
   Menu: {
     buildFromTemplate: () => [],
     setApplicationMenu: vi.fn(),
+  },
+  screen: {
+    getAllDisplays: () => [],
+    getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1080 } }),
   },
 }))
 

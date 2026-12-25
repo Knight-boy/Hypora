@@ -18,6 +18,7 @@ export type ExternalChange =
 
 export type MenuAction =
   | 'new'
+  | 'newWindow'
   | 'open'
   | 'openFolder'
   | 'save'
@@ -129,6 +130,7 @@ export const IPC = {
   deleteVaultEntry: 'vault:delete-entry',
   moveVaultEntry: 'vault:move-entry',
   menu: 'app:menu',
+  newWindow: 'window:new',
   getSettings: 'settings:get',
   updateSettings: 'settings:update',
   exportDocument: 'export:document',

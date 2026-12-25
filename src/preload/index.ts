@@ -3,6 +3,7 @@ import type { IpcRendererEvent } from 'electron'
 import type { DocxModel } from '../shared/docx'
 import { IPC } from '../shared/ipc'
 import type { Settings } from '../shared/settings'
+import { parseWindowRole } from '../shared/window'
 import type {
   ExportFormat,
   ExportResult,
@@ -74,6 +75,7 @@ function menuActionForKey(event: PreloadKeyboardEvent): MenuAction | null {
   if (!event.ctrlKey || event.altKey || event.metaKey) return null
   const key = event.key.toLowerCase()
   if (event.shiftKey) {
+    if (key === 'n') return 'newWindow'
     if (key === 'o') return 'openFolder'
     if (key === 'l') return 'toggleSidebar'
     if (key === 'tab') return 'prevTab'
@@ -138,6 +140,8 @@ preloadWindow.addEventListener(
 contextBridge.exposeInMainWorld('hypora', {
   initialFile: readInitialFile(),
   pendingAssetsDir: readPendingAssetsDir(),
+  isPrimaryWindow: parseWindowRole(process.argv) === 'primary',
+  newWindow: (): Promise<void> => ipcRenderer.invoke(IPC.newWindow),
   readDocument: (filePath: string): Promise<ReadDocumentResult> =>
     ipcRenderer.invoke(IPC.readDocument, filePath),
   writeDocument: (

@@ -236,6 +236,7 @@ export function useDocument(): UseDocument {
   const settingsGateRef = useRef(createSettingsGate())
 
   const activeTab = activeTabOf(state)
+  const isPrimaryWindow = window.hypora.isPrimaryWindow
 
   const apply = useCallback((action: TabsAction): TabsState => {
     const next = tabsReducer(stateRef.current, action)
@@ -360,24 +361,27 @@ export function useDocument(): UseDocument {
     [showNotice],
   )
 
-  const applySettings = useCallback((settings: Settings): void => {
-    settingsRef.current = settings
-    setRecentDocuments(settings.recentDocuments)
-    setTheme(settings.theme)
-    setFontSize(settings.fontSize)
-    setSidebarVisible(settings.sidebarVisible)
-    setSidebarWidth(settings.sidebarWidth)
-    setVaultExpandedByFolder(settings.vaultExpandedByFolder)
-    setAutoSaveEnabled(settings.autoSave)
-    setAutoSaveDelayMs(settings.autoSaveDelayMs)
-    setEditorContentWidth(settings.editorContentWidth)
-    setLineHeight(settings.lineHeight)
-    setCodeFontFamily(settings.codeFontFamily)
-    setExportDirectory(settings.exportDirectory)
-    setPrintTimeoutMs(settings.printTimeoutMs)
-    setBackgroundTabLimit(settings.backgroundTabLimit)
-    setEditorInstanceLimit(settings.backgroundTabLimit)
-  }, [])
+  const applySettings = useCallback(
+    (settings: Settings): void => {
+      settingsRef.current = settings
+      setRecentDocuments(settings.recentDocuments)
+      setTheme(settings.theme)
+      setFontSize(settings.fontSize)
+      if (isPrimaryWindow) setSidebarVisible(settings.sidebarVisible)
+      setSidebarWidth(settings.sidebarWidth)
+      setVaultExpandedByFolder(settings.vaultExpandedByFolder)
+      setAutoSaveEnabled(settings.autoSave)
+      setAutoSaveDelayMs(settings.autoSaveDelayMs)
+      setEditorContentWidth(settings.editorContentWidth)
+      setLineHeight(settings.lineHeight)
+      setCodeFontFamily(settings.codeFontFamily)
+      setExportDirectory(settings.exportDirectory)
+      setPrintTimeoutMs(settings.printTimeoutMs)
+      setBackgroundTabLimit(settings.backgroundTabLimit)
+      setEditorInstanceLimit(settings.backgroundTabLimit)
+    },
+    [isPrimaryWindow],
+  )
 
   const beginSettingsVersion = useCallback((): number => settingsGateRef.current.nextVersion(), [])
 
@@ -436,6 +440,7 @@ export function useDocument(): UseDocument {
   )
 
   const persistSessionNow = useCallback((): Promise<void> => {
+    if (!isPrimaryWindow) return Promise.resolve()
     return ensureSettingsLoaded()
       .then(() => {
         beginSettingsVersion()
@@ -445,15 +450,16 @@ export function useDocument(): UseDocument {
       .catch((error: unknown) => {
         console.error('[Hypora] 保存会话失败', error)
       })
-  }, [beginSettingsVersion, ensureSettingsLoaded])
+  }, [beginSettingsVersion, ensureSettingsLoaded, isPrimaryWindow])
 
   const schedulePersistSession = useCallback((): void => {
+    if (!isPrimaryWindow) return
     if (sessionTimerRef.current !== null) clearTimeout(sessionTimerRef.current)
     sessionTimerRef.current = setTimeout(() => {
       sessionTimerRef.current = null
       void persistSessionNow()
     }, 500)
-  }, [persistSessionNow])
+  }, [isPrimaryWindow, persistSessionNow])
 
   const clearAutosaveTimer = useCallback((): void => {
     if (autosaveTimerRef.current !== null) {
@@ -926,6 +932,10 @@ export function useDocument(): UseDocument {
   }, [attachTab, snapshotActive])
 
   const toggleSidebar = useCallback((): void => {
+    if (!isPrimaryWindow) {
+      setSidebarVisible((visible) => !visible)
+      return
+    }
     void ensureSettingsLoaded()
       .then(() => {
         const version = beginSettingsVersion()
@@ -939,7 +949,7 @@ export function useDocument(): UseDocument {
       .catch((error: unknown) => {
         console.error('[Hypora] 更新侧边栏设置失败', error)
       })
-  }, [applySettingsResponse, beginSettingsVersion, ensureSettingsLoaded])
+  }, [applySettingsResponse, beginSettingsVersion, ensureSettingsLoaded, isPrimaryWindow])
 
   const previewSidebarWidth = useCallback(
     (width: number): void => {
@@ -2140,7 +2150,12 @@ export function useDocument(): UseDocument {
         return
       }
       if (action === 'new') createNew()
-      else if (action === 'open') openDialog()
+      else if (action === 'newWindow') {
+        void window.hypora.newWindow().catch((error: unknown) => {
+          console.error('[Hypora] 新建窗口失败', error)
+          showNotice('无法新建窗口')
+        })
+      } else if (action === 'open') openDialog()
       else if (action === 'openFolder') openFolder()
       else if (action === 'save') void save()
       else if (action === 'closeTab') closeDocument()
@@ -2181,6 +2196,7 @@ export function useDocument(): UseDocument {
       printDocument,
       requestFind,
       save,
+      showNotice,
       toggleAutoSave,
       toggleSidebar,
       toggleSourceMode,
@@ -2284,6 +2300,17 @@ export function useDocument(): UseDocument {
   useEffect(() => {
     if (initialOpenRef.current) return
     initialOpenRef.current = true
+    if (!isPrimaryWindow) {
+      void ensureSettingsLoaded()
+        .then(() => refreshVault())
+        .then((listing) => {
+          if (listing !== null) setSidebarVisible(true)
+        })
+        .catch((error: unknown) => {
+          console.error('[Hypora] 初始化次级窗口失败', error)
+        })
+      return
+    }
     const file = window.hypora.initialFile
     if (file) {
       openPath(file)
@@ -2297,7 +2324,7 @@ export function useDocument(): UseDocument {
       return
     }
     void restoreSession()
-  }, [openPath, restoreLastFolder, restoreSession])
+  }, [ensureSettingsLoaded, isPrimaryWindow, openPath, refreshVault, restoreLastFolder, restoreSession])
 
   useEffect(() => {
     const handleBeforeUnload = (event: BeforeUnloadEvent): void => {

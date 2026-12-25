@@ -3,12 +3,13 @@ import type { MenuItemConstructorOptions } from 'electron'
 import { IPC } from '../shared/ipc'
 import type { MenuAction } from '../shared/ipc'
 
-function sendMenuAction(win: BrowserWindow, action: MenuAction): void {
-  const target = BrowserWindow.getFocusedWindow() ?? win
+function sendMenuAction(action: MenuAction): void {
+  const target = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+  if (!target || target.isDestroyed()) return
   target.webContents.send(IPC.menu, action)
 }
 
-export function installMenu(win: BrowserWindow): void {
+export function installApplicationMenu(): void {
   const template: MenuItemConstructorOptions[] = [
     {
       label: '文件',
@@ -16,54 +17,60 @@ export function installMenu(win: BrowserWindow): void {
         {
           label: '新建',
           accelerator: 'CommandOrControl+N',
-          click: () => sendMenuAction(win, 'new'),
+          click: () => sendMenuAction('new'),
+        },
+        {
+          label: '新建窗口',
+          id: 'new-window',
+          accelerator: 'CommandOrControl+Shift+N',
+          click: () => sendMenuAction('newWindow'),
         },
         {
           label: '打开',
           accelerator: 'CommandOrControl+O',
-          click: () => sendMenuAction(win, 'open'),
+          click: () => sendMenuAction('open'),
         },
         {
           label: '打开文件夹',
           accelerator: 'CommandOrControl+Shift+O',
-          click: () => sendMenuAction(win, 'openFolder'),
+          click: () => sendMenuAction('openFolder'),
         },
         {
           label: '快速打开…',
           accelerator: 'CommandOrControl+P',
-          click: () => sendMenuAction(win, 'quickOpen'),
+          click: () => sendMenuAction('quickOpen'),
         },
         {
           label: '保存',
           accelerator: 'CommandOrControl+S',
-          click: () => sendMenuAction(win, 'save'),
+          click: () => sendMenuAction('save'),
         },
         {
           label: '关闭标签页',
           accelerator: 'CommandOrControl+W',
-          click: () => sendMenuAction(win, 'closeTab'),
+          click: () => sendMenuAction('closeTab'),
         },
         { type: 'separator' },
         {
           label: '导出为 HTML…',
           id: 'export-html',
-          click: () => sendMenuAction(win, 'exportHtml'),
+          click: () => sendMenuAction('exportHtml'),
         },
         {
           label: '导出为 PDF…',
           id: 'export-pdf',
-          click: () => sendMenuAction(win, 'exportPdf'),
+          click: () => sendMenuAction('exportPdf'),
         },
         {
           label: '导出为 Word…',
           id: 'export-word',
-          click: () => sendMenuAction(win, 'exportWord'),
+          click: () => sendMenuAction('exportWord'),
         },
         {
           label: '打印…',
           id: 'print-document',
           accelerator: 'CommandOrControl+Shift+P',
-          click: () => sendMenuAction(win, 'printDocument'),
+          click: () => sendMenuAction('printDocument'),
         },
         { type: 'separator' },
         {
@@ -71,14 +78,14 @@ export function installMenu(win: BrowserWindow): void {
           id: 'toggle-autosave',
           type: 'checkbox',
           checked: true,
-          click: () => sendMenuAction(win, 'toggleAutoSave'),
+          click: () => sendMenuAction('toggleAutoSave'),
         },
         { type: 'separator' },
         {
           label: '首选项…',
           id: 'preferences',
           accelerator: 'CommandOrControl+,',
-          click: () => sendMenuAction(win, 'preferences'),
+          click: () => sendMenuAction('preferences'),
         },
       ],
     },
@@ -96,17 +103,17 @@ export function installMenu(win: BrowserWindow): void {
         {
           label: '查找',
           accelerator: 'CommandOrControl+F',
-          click: () => sendMenuAction(win, 'find'),
+          click: () => sendMenuAction('find'),
         },
         {
           label: '替换',
           accelerator: 'CommandOrControl+H',
-          click: () => sendMenuAction(win, 'replace'),
+          click: () => sendMenuAction('replace'),
         },
         {
           label: '在文件夹中搜索…',
           accelerator: 'CommandOrControl+Shift+F',
-          click: () => sendMenuAction(win, 'searchVault'),
+          click: () => sendMenuAction('searchVault'),
         },
       ],
     },
@@ -116,48 +123,48 @@ export function installMenu(win: BrowserWindow): void {
         {
           label: '段落',
           id: 'insert-paragraph',
-          click: () => sendMenuAction(win, 'insertParagraph'),
+          click: () => sendMenuAction('insertParagraph'),
         },
         {
           label: '代码块',
           id: 'insert-code-block',
-          click: () => sendMenuAction(win, 'insertCodeBlock'),
+          click: () => sendMenuAction('insertCodeBlock'),
         },
         {
           label: '引用',
           id: 'insert-blockquote',
-          click: () => sendMenuAction(win, 'insertBlockquote'),
+          click: () => sendMenuAction('insertBlockquote'),
         },
         {
           label: '无序列表',
           id: 'insert-bullet-list',
-          click: () => sendMenuAction(win, 'insertBulletList'),
+          click: () => sendMenuAction('insertBulletList'),
         },
         {
           label: '有序列表',
           id: 'insert-ordered-list',
-          click: () => sendMenuAction(win, 'insertOrderedList'),
+          click: () => sendMenuAction('insertOrderedList'),
         },
         {
           label: '任务列表',
           id: 'insert-task-list',
-          click: () => sendMenuAction(win, 'insertTaskList'),
+          click: () => sendMenuAction('insertTaskList'),
         },
         {
           label: '公式块',
           id: 'insert-math-block',
-          click: () => sendMenuAction(win, 'insertMathBlock'),
+          click: () => sendMenuAction('insertMathBlock'),
         },
         {
           label: '分隔线',
           id: 'insert-hr',
-          click: () => sendMenuAction(win, 'insertHr'),
+          click: () => sendMenuAction('insertHr'),
         },
         { type: 'separator' },
         {
           label: '表格…',
           id: 'insert-table',
-          click: () => sendMenuAction(win, 'insertTable'),
+          click: () => sendMenuAction('insertTable'),
         },
       ],
     },
@@ -170,7 +177,7 @@ export function installMenu(win: BrowserWindow): void {
           type: 'checkbox',
           checked: false,
           accelerator: 'CommandOrControl+/',
-          click: () => sendMenuAction(win, 'toggleSourceMode'),
+          click: () => sendMenuAction('toggleSourceMode'),
         },
         {
           label: '显示侧边栏',
@@ -178,7 +185,7 @@ export function installMenu(win: BrowserWindow): void {
           type: 'checkbox',
           checked: true,
           accelerator: 'CommandOrControl+Shift+L',
-          click: () => sendMenuAction(win, 'toggleSidebar'),
+          click: () => sendMenuAction('toggleSidebar'),
         },
         { type: 'separator' },
         {
@@ -188,19 +195,19 @@ export function installMenu(win: BrowserWindow): void {
               label: '浅色',
               type: 'radio',
               id: 'theme-light',
-              click: () => sendMenuAction(win, 'themeLight'),
+              click: () => sendMenuAction('themeLight'),
             },
             {
               label: '深色',
               type: 'radio',
               id: 'theme-dark',
-              click: () => sendMenuAction(win, 'themeDark'),
+              click: () => sendMenuAction('themeDark'),
             },
             {
               label: '跟随系统',
               type: 'radio',
               id: 'theme-system',
-              click: () => sendMenuAction(win, 'themeSystem'),
+              click: () => sendMenuAction('themeSystem'),
             },
           ],
         },
@@ -210,17 +217,17 @@ export function installMenu(win: BrowserWindow): void {
             {
               label: '增大字号',
               id: 'font-increase',
-              click: () => sendMenuAction(win, 'fontSizeIncrease'),
+              click: () => sendMenuAction('fontSizeIncrease'),
             },
             {
               label: '减小字号',
               id: 'font-decrease',
-              click: () => sendMenuAction(win, 'fontSizeDecrease'),
+              click: () => sendMenuAction('fontSizeDecrease'),
             },
             {
               label: '恢复默认字号',
               id: 'font-reset',
-              click: () => sendMenuAction(win, 'fontSizeReset'),
+              click: () => sendMenuAction('fontSizeReset'),
             },
           ],
         },
