@@ -6,6 +6,7 @@ import { windowRoleArg } from '../shared/window'
 import { getPendingAssetsDir } from './images'
 import { hardenWindowNavigation } from './links'
 import { cascadeWindowBounds } from './lib/windowPlacement'
+import { ensureVaultInitialized } from './vault'
 import { initialWindowBounds, trackWindowBounds } from './windowBounds'
 import { getWindowContextByWebContents, registerWindowContext } from './windowState'
 
@@ -96,11 +97,14 @@ export function createAppWindow(options: CreateWindowOptions = {}): BrowserWindo
 
 export function registerNewWindowIpc(): void {
   ipcMain.handle(IPC.newWindow, async (event) => {
+    const creatorWindow = BrowserWindow.fromWebContents(event.sender)
     const creator = getWindowContextByWebContents(event.sender)
+    if (creator) await ensureVaultInitialized(creator)
+    const initialFolder = creator?.folderPath ?? null
     createAppWindow({
       isPrimary: false,
-      cascadeFrom: BrowserWindow.fromWebContents(event.sender),
-      initialFolder: creator?.folderPath ?? null,
+      cascadeFrom: creatorWindow,
+      initialFolder: initialFolder !== null && initialFolder.length > 0 ? initialFolder : null,
     })
   })
 }

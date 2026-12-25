@@ -1,4 +1,4 @@
-import { promises as fs } from 'node:fs'
+import { existsSync, promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
@@ -8,6 +8,16 @@ async function createVaultFolder(): Promise<{ folder: string; file: string }> {
   const folder = tmpDir()
   const file = path.join(folder, 'A.md')
   await fs.writeFile(file, '# A\n\n主窗口文档内容\n', 'utf8')
+  return { folder, file }
+}
+
+async function createNoteFolder(
+  noteName: string,
+  content: string,
+): Promise<{ folder: string; file: string }> {
+  const folder = tmpDir()
+  const file = path.join(folder, noteName)
+  await fs.writeFile(file, content, 'utf8')
   return { folder, file }
 }
 
@@ -273,4 +283,160 @@ test('次级窗口级联打开且移动关闭不覆盖主窗口位置设置', as
     .poll(() => primary.evaluate(() => window.hypora.getSettings().then((settings) => settings.windowBounds)))
     .toEqual({ ...target, maximized: false })
   await app.close()
+})
+
+test('多窗口文件夹、文件树、文件操作与搜索相互隔离', async () => {
+  const userData = tmpDir()
+  const folderA = await createNoteFolder('A.md', '# A\n\n主窗口文档内容\n')
+  const folderB = await createNoteFolder('B.md', '# B\n\n次级窗口文档内容\n')
+  const app = await launchAppWithUserData(userData)
+  const primary = await app.firstWindow()
+  await expect(primary.locator('#app')).toBeVisible()
+  const primaryId = await primaryWindowId(app)
+
+  await openFolder(app, primary, folderA.folder)
+  await expect(primary.locator('.vault-sidebar .vault-file', { hasText: 'A.md' })).toBeVisible()
+
+  const second = await createSecondWindow(app, () => primary.keyboard.press('Control+Shift+N'))
+  await expect.poll(() => app.windows().length).toBe(2)
+  await expect(second.locator('.left-sidebar')).toBeVisible()
+  await expect(second.locator('.vault-sidebar .vault-file', { hasText: 'A.md' })).toBeVisible()
+
+  // 次级窗口打开文件夹 B，只替换自己的文件树，不改变主窗口与 lastFolder。
+  await openFolder(app, second, folderB.folder)
+  await expect(second.locator('.vault-sidebar .vault-file', { hasText: 'B.md' })).toBeVisible()
+  await expect(second.locator('.vault-sidebar .vault-file', { hasText: 'A.md' })).toHaveCount(0)
+  await expect(primary.locator('.vault-sidebar .vault-file', { hasText: 'A.md' })).toBeVisible()
+  await expect(primary.locator('.vault-sidebar .vault-file', { hasText: 'B.md' })).toHaveCount(0)
+  await expect
+    .poll(() => primary.evaluate(() => window.hypora.getSettings().then((settings) => settings.lastFolder)))
+    .toBe(folderA.folder)
+
+  // 两个窗口可各自打开所属文件夹中的文件。
+  await primary.locator('.vault-sidebar .vault-file', { hasText: 'A.md' }).click()
+  await expect(primary).toHaveTitle('A - Hypora')
+  await second.locator('.vault-sidebar .vault-file', { hasText: 'B.md' }).click()
+  await expect(second).toHaveTitle('B - Hypora')
+  await expect(primary).toHaveTitle('A - Hypora')
+
+  // 次级窗口新建笔记只写入文件夹 B。
+  await second.locator('.vault-tree').click({ button: 'right', position: { x: 40, y: 400 } })
+  await second.locator('.vault-menu').getByRole('menuitem', { name: '新建笔记' }).click()
+  const createInput = second.locator('.vault-edit-input')
+  await createInput.fill('B新笔记')
+  await createInput.press('Enter')
+  await expect(second).toHaveTitle('B新笔记 - Hypora')
+  await expect(second.locator('.vault-sidebar .vault-file', { hasText: 'B新笔记.md' })).toBeVisible()
+  expect(existsSync(path.join(folderB.folder, 'B新笔记.md'))).toBe(true)
+  expect(existsSync(path.join(folderA.folder, 'B新笔记.md'))).toBe(false)
+  await expect(primary.locator('.vault-sidebar .vault-file', { hasText: 'A.md' })).toBeVisible()
+  await expect(primary.locator('.vault-sidebar .vault-file', { hasText: 'B新笔记.md' })).toHaveCount(0)
+
+  // 次级窗口重命名只影响文件夹 B。
+  await second.locator('.vault-sidebar .vault-file', { hasText: 'B新笔记.md' }).click({ button: 'right' })
+  await second.locator('.vault-menu').getByRole('menuitem', { name: '重命名' }).click()
+  const renameInput = second.locator('.vault-edit-input')
+  await renameInput.fill('B改名')
+  await renameInput.press('Enter')
+  await expect(second).toHaveTitle('B改名 - Hypora')
+  await expect(second.locator('.vault-sidebar .vault-file', { hasText: 'B改名.md' })).toBeVisible()
+  await expect(second.locator('.vault-sidebar .vault-file', { hasText: 'B新笔记.md' })).toHaveCount(0)
+  expect(existsSync(path.join(folderB.folder, 'B改名.md'))).toBe(true)
+  expect(existsSync(path.join(folderB.folder, 'B新笔记.md'))).toBe(false)
+  expect(existsSync(path.join(folderA.folder, 'B改名.md'))).toBe(false)
+  await expect(primary.locator('.vault-sidebar .vault-file', { hasText: 'A.md' })).toBeVisible()
+  await expect(primary.locator('.vault-sidebar .vault-file', { hasText: 'B改名.md' })).toHaveCount(0)
+
+  // 次级窗口删除只影响文件夹 B。
+  await second.evaluate(() => {
+    window.confirm = () => true
+  })
+  await second.locator('.vault-sidebar .vault-file', { hasText: 'B改名.md' }).click({ button: 'right' })
+  await second.locator('.vault-menu').getByRole('menuitem', { name: '删除' }).click()
+  await expect(second.locator('.vault-sidebar .vault-file', { hasText: 'B改名.md' })).toHaveCount(0)
+  expect(existsSync(path.join(folderB.folder, 'B改名.md'))).toBe(false)
+  await expect(second.locator('.vault-sidebar .vault-file', { hasText: 'B.md' })).toBeVisible()
+  await expect(primary.locator('.vault-sidebar .vault-file', { hasText: 'A.md' })).toBeVisible()
+  await expect(primary).toHaveTitle('A - Hypora')
+  expect(existsSync(folderA.file)).toBe(true)
+
+  // 全库搜索只搜索各自窗口的文件夹。
+  await second.keyboard.press('Control+Shift+F')
+  const secondSearch = second.getByRole('dialog', { name: '全库搜索' })
+  await expect(secondSearch).toBeVisible()
+  const secondSearchInput = secondSearch.getByRole('textbox')
+  await secondSearchInput.fill('次级窗口')
+  await expect(secondSearch.locator('.vault-search-match')).toHaveCount(1)
+  await expect(secondSearch.locator('.vault-search-file')).toContainText('B.md')
+  await secondSearchInput.fill('主窗口')
+  await expect(secondSearch.locator('.vault-search-file')).toHaveCount(0)
+  await second.keyboard.press('Escape')
+  await expect(secondSearch).toHaveCount(0)
+
+  await primary.keyboard.press('Control+Shift+F')
+  const primarySearch = primary.getByRole('dialog', { name: '全库搜索' })
+  await expect(primarySearch).toBeVisible()
+  const primarySearchInput = primarySearch.getByRole('textbox')
+  await primarySearchInput.fill('主窗口')
+  await expect(primarySearch.locator('.vault-search-match')).toHaveCount(1)
+  await expect(primarySearch.locator('.vault-search-file')).toContainText('A.md')
+  await primarySearchInput.fill('次级窗口')
+  await expect(primarySearch.locator('.vault-search-file')).toHaveCount(0)
+  await primary.keyboard.press('Escape')
+  await expect(primarySearch).toHaveCount(0)
+
+  const secondaryId = await secondaryWindowId(app, primaryId)
+  expect(secondaryId).not.toBeNull()
+  await closeWindowById(app, secondaryId!)
+  await expect.poll(() => app.windows().length).toBe(1)
+  await expect(primary.locator('.vault-sidebar .vault-file', { hasText: 'A.md' })).toBeVisible()
+  await expect(primary).toHaveTitle('A - Hypora')
+  await app.close()
+})
+
+test('重启后主窗口恢复自己的文件夹，不被次级窗口文件夹覆盖', async () => {
+  const userData = tmpDir()
+  const folderA = await createNoteFolder('A.md', '# A\n\n主窗口文档内容\n')
+  const folderB = await createNoteFolder('B.md', '# B\n\n次级窗口文档内容\n')
+  const app = await launchAppWithUserData(userData)
+  const primary = await app.firstWindow()
+  await expect(primary.locator('#app')).toBeVisible()
+  const primaryId = await primaryWindowId(app)
+
+  await openFolder(app, primary, folderA.folder)
+  await expect(primary.locator('.vault-sidebar .vault-file', { hasText: 'A.md' })).toBeVisible()
+  await expect
+    .poll(() => primary.evaluate(() => window.hypora.getSettings().then((settings) => settings.lastFolder)))
+    .toBe(folderA.folder)
+
+  const second = await createSecondWindow(app, () => primary.evaluate(() => window.hypora.newWindow()))
+  await expect.poll(() => app.windows().length).toBe(2)
+  await expect(second.locator('.vault-sidebar .vault-file', { hasText: 'A.md' })).toBeVisible()
+
+  await openFolder(app, second, folderB.folder)
+  await expect(second.locator('.vault-sidebar .vault-file', { hasText: 'B.md' })).toBeVisible()
+  await expect(primary.locator('.vault-sidebar .vault-file', { hasText: 'A.md' })).toBeVisible()
+  await expect(primary.locator('.vault-sidebar .vault-file', { hasText: 'B.md' })).toHaveCount(0)
+  await expect
+    .poll(() => primary.evaluate(() => window.hypora.getSettings().then((settings) => settings.lastFolder)))
+    .toBe(folderA.folder)
+  await expect
+    .poll(() => second.evaluate(() => window.hypora.getSettings().then((settings) => settings.lastFolder)))
+    .toBe(folderA.folder)
+
+  const secondaryId = await secondaryWindowId(app, primaryId)
+  expect(secondaryId).not.toBeNull()
+  await closeWindowById(app, secondaryId!)
+  await expect.poll(() => app.windows().length).toBe(1)
+  await app.close()
+
+  const restarted = await launchAppWithUserData(userData)
+  const restored = await restarted.firstWindow()
+  await expect(restored.locator('#app')).toBeVisible()
+  await expect(restored.locator('.vault-sidebar .vault-file', { hasText: 'A.md' })).toBeVisible()
+  await expect(restored.locator('.vault-sidebar .vault-file', { hasText: 'B.md' })).toHaveCount(0)
+  await expect
+    .poll(() => restored.evaluate(() => window.hypora.getSettings().then((settings) => settings.lastFolder)))
+    .toBe(folderA.folder)
+  await restarted.close()
 })

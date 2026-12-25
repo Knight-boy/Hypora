@@ -14,6 +14,7 @@ import { readDocumentFile, writeDocumentFile } from './lib/documentFile'
 import { createDocumentWatchers } from './lib/externalChange'
 import { noteOpenedFile } from './vault'
 import { backupVersion } from './versions'
+import { getWindowContextByWebContents } from './windowState'
 
 const documentWatchers = createDocumentWatchers((change) => {
   for (const win of BrowserWindow.getAllWindows()) {
@@ -87,15 +88,15 @@ export function registerDocumentIpc(): void {
     documentWatchers.unwatch(filePath)
   })
 
-  ipcMain.handle(IPC.activateDocument, async (_event, filePath: unknown): Promise<void> => {
+  ipcMain.handle(IPC.activateDocument, async (event, filePath: unknown): Promise<void> => {
     if (filePath === null) {
       setActiveDocument(null)
       return
     }
     if (typeof filePath === 'string' && filePath.length > 0) {
       setActiveDocument(filePath)
-      // 以当前激活的标签为准记录该文件夹上次打开的文档（包括会话恢复和切换标签）。
-      await noteOpenedFile(filePath)
+      // 以当前激活的标签为准记录该窗口文件夹上次打开的文档（包括会话恢复和切换标签）。
+      await noteOpenedFile(filePath, getWindowContextByWebContents(event.sender))
     }
   })
 

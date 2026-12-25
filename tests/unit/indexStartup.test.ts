@@ -68,6 +68,7 @@ vi.mock('../../src/main/images', () => ({
 }))
 vi.mock('../../src/main/settings', () => ({ registerSettingsIpc: vi.fn() }))
 vi.mock('../../src/main/vault', () => ({
+  ensureVaultInitialized: vi.fn(async () => undefined),
   registerVaultIpc: () => {
     state.registerCalls += 1
     // 模拟启动恢复一直未完成（例如不可达的网络路径 stat 卡住）。

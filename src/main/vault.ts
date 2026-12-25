@@ -14,55 +14,59 @@ import {
 } from '../shared/ipc'
 import type { Settings } from '../shared/settings'
 import { isPathInside, normalizeNoteName, sameVaultPath, validateEntryName } from '../shared/vaultOperations'
-import { noteVaultRoot } from './images'
 import { readDocumentFile } from './lib/documentFile'
 import { buildVaultTree } from './lib/vaultTree'
 import { findMatchesInText } from './lib/vaultSearch'
-import { createVaultSearchIndex } from './lib/vaultSearchIndex'
+import { createVaultSearchIndex, type VaultSearchIndex } from './lib/vaultSearchIndex'
 import { loadSettings, updateSettings, updateSettingsWith } from './settings'
+import { getWindowContextByWebContents, onWindowContextDispose, type WindowContext } from './windowState'
 
 const WATCH_COALESCE_MS = 300
 const SEARCH_MAX_FILE_BYTES = 2 * 1024 * 1024
 const SEARCH_PER_FILE_LIMIT = 20
 const SEARCH_TOTAL_LIMIT = 200
 
-// 全库搜索的增量文本索引：目录与 mtime 每次核对，只有变化的文件才重新读取。
-const searchIndex = createVaultSearchIndex({
-  listFiles: async (folder) =>
-    (await collectRelativePaths(folder))
-      .filter((relativePath) => relativePath.toLowerCase().endsWith('.md'))
-      .map((relativePath) => join(folder, relativePath)),
-  statFile: (filePath) => stat(filePath),
-  readFile: async (filePath) => {
-    const read = await readDocumentFile(filePath)
-    return read.ok ? read.content : null
-  },
-  maxFileBytes: SEARCH_MAX_FILE_BYTES,
-})
+export type VaultWindowState = {
+  initialization: Promise<void>
+  watcher: FSWatcher | null
+  changeTimer: NodeJS.Timeout | null
+  searchIndex: VaultSearchIndex
+  disposed: boolean
+}
 
-let currentFolder: string | null = null
-let watcher: FSWatcher | null = null
-let changeTimer: NodeJS.Timeout | null = null
-// 启动恢复在后台进行；对话框与文件树 IPC 等待它完成，避免慢恢复覆盖用户刚选中的文件夹。
-let initialization: Promise<void> = Promise.resolve()
+const vaultStates = new Map<number, VaultWindowState>()
+
+function createSearchIndex(): VaultSearchIndex {
+  // 全库搜索的增量文本索引：目录与 mtime 每次核对，只有变化的文件才重新读取。
+  return createVaultSearchIndex({
+    listFiles: async (folder) =>
+      (await collectRelativePaths(folder))
+        .filter((relativePath) => relativePath.toLowerCase().endsWith('.md'))
+        .map((relativePath) => join(folder, relativePath)),
+    statFile: (filePath) => stat(filePath),
+    readFile: async (filePath) => {
+      const read = await readDocumentFile(filePath)
+      return read.ok ? read.content : null
+    },
+    maxFileBytes: SEARCH_MAX_FILE_BYTES,
+  })
+}
 
 function dialogParent(sender: WebContents): BrowserWindow | undefined {
   return BrowserWindow.getFocusedWindow() ?? BrowserWindow.fromWebContents(sender) ?? BrowserWindow.getAllWindows()[0]
 }
 
-function broadcastVaultChanged(folderPath: string): void {
-  for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) win.webContents.send(IPC.vaultChanged, folderPath)
-  }
+function broadcastVaultChanged(context: WindowContext, folderPath: string): void {
+  if (!context.window.isDestroyed()) context.window.webContents.send(IPC.vaultChanged, folderPath)
 }
 
-function stopWatching(): void {
-  if (changeTimer !== null) {
-    clearTimeout(changeTimer)
-    changeTimer = null
+function stopWatching(state: VaultWindowState): void {
+  if (state.changeTimer !== null) {
+    clearTimeout(state.changeTimer)
+    state.changeTimer = null
   }
-  const active = watcher
-  watcher = null
+  const active = state.watcher
+  state.watcher = null
   if (active !== null) {
     try {
       active.close()
@@ -72,32 +76,39 @@ function stopWatching(): void {
   }
 }
 
-function scheduleVaultChanged(folderPath: string): void {
-  if (changeTimer !== null) return
-  changeTimer = setTimeout(() => {
-    changeTimer = null
-    if (currentFolder === folderPath) broadcastVaultChanged(folderPath)
+function scheduleVaultChanged(
+  context: WindowContext,
+  state: VaultWindowState,
+  folderPath: string,
+): void {
+  if (state.changeTimer !== null) return
+  state.changeTimer = setTimeout(() => {
+    state.changeTimer = null
+    if (!state.disposed && context.folderPath === folderPath) {
+      broadcastVaultChanged(context, folderPath)
+    }
   }, WATCH_COALESCE_MS)
 }
 
-function startWatching(folderPath: string): void {
-  stopWatching()
+function startWatching(context: WindowContext, state: VaultWindowState, folderPath: string): void {
+  stopWatching(state)
+  if (state.disposed) return
   let next: FSWatcher
   try {
     next = watch(folderPath, { recursive: true }, () => {
-      if (watcher !== next) return
-      scheduleVaultChanged(folderPath)
+      if (state.watcher !== next || context.folderPath !== folderPath) return
+      scheduleVaultChanged(context, state, folderPath)
     })
   } catch (error) {
     console.error('[Hypora] 无法监听文件夹', error)
     return
   }
-  watcher = next
+  state.watcher = next
   next.on('error', () => {
-    if (watcher !== next) return
-    stopWatching()
-    if (currentFolder === folderPath) currentFolder = null
-    broadcastVaultChanged(folderPath)
+    if (state.watcher !== next) return
+    stopWatching(state)
+    if (context.folderPath === folderPath) context.folderPath = null
+    broadcastVaultChanged(context, folderPath)
   })
 }
 
@@ -176,13 +187,7 @@ async function collectRelativePaths(root: string): Promise<string[]> {
   return relativePaths
 }
 
-function openFolder(folderPath: string): void {
-  currentFolder = folderPath
-  noteVaultRoot(folderPath)
-  startWatching(folderPath)
-}
-
-async function restoreLastFolder(): Promise<void> {
+async function restoreLastFolder(context: WindowContext, state: VaultWindowState): Promise<void> {
   let settings: Settings
   try {
     settings = await loadSettings()
@@ -190,6 +195,7 @@ async function restoreLastFolder(): Promise<void> {
     console.error('[Hypora] 读取设置失败', error)
     return
   }
+  if (state.disposed) return
   const folderPath = settings.lastFolder
   if (folderPath === null) return
   if (!(await isDirectory(folderPath))) {
@@ -200,8 +206,9 @@ async function restoreLastFolder(): Promise<void> {
     }
     return
   }
-  if (currentFolder !== null) return
-  openFolder(folderPath)
+  if (context.folderPath !== null) return
+  context.folderPath = folderPath
+  startWatching(context, state, folderPath)
   const lastFile = settings.lastFileByFolder[folderPath]
   if (typeof lastFile === 'string' && lastFile.length > 0 && !(await isFile(lastFile))) {
     const lastFileByFolder = { ...settings.lastFileByFolder }
@@ -210,6 +217,64 @@ async function restoreLastFolder(): Promise<void> {
       await updateSettings({ lastFileByFolder })
     } catch (error) {
       console.error('[Hypora] 清除失效的文档记录失败', error)
+    }
+  }
+}
+
+export function getVaultState(context: WindowContext): VaultWindowState {
+  const existing = vaultStates.get(context.id)
+  if (existing) return existing
+  const state: VaultWindowState = {
+    initialization: Promise.resolve(),
+    watcher: null,
+    changeTimer: null,
+    searchIndex: createSearchIndex(),
+    disposed: false,
+  }
+  vaultStates.set(context.id, state)
+  onWindowContextDispose(context, () => {
+    state.disposed = true
+    stopWatching(state)
+    if (vaultStates.get(context.id) === state) vaultStates.delete(context.id)
+  })
+  if (context.isPrimary) {
+    const folderPath = context.folderPath
+    if (folderPath !== null && folderPath.length > 0) {
+      startWatching(context, state, folderPath)
+    }
+    // 启动恢复在后台进行；窗口的 IPC 调用等待它完成，避免慢恢复覆盖用户刚选中的文件夹。
+    state.initialization = restoreLastFolder(context, state).catch((error) => {
+      console.error('[Hypora] 恢复上次打开的文件夹失败', error)
+    })
+  } else {
+    const folderPath = context.folderPath
+    if (folderPath !== null && folderPath.length > 0) {
+      startWatching(context, state, folderPath)
+    }
+    state.initialization = Promise.resolve()
+  }
+  return state
+}
+
+export async function ensureVaultInitialized(context: WindowContext): Promise<void> {
+  await getVaultState(context).initialization
+}
+
+export async function openFolderForWindow(
+  context: WindowContext,
+  folderPath: string,
+  options: { persistLastFolder: boolean },
+): Promise<void> {
+  const state = getVaultState(context)
+  await state.initialization
+  if (state.disposed) return
+  context.folderPath = folderPath
+  startWatching(context, state, folderPath)
+  if (options.persistLastFolder) {
+    try {
+      await updateSettings({ lastFolder: folderPath })
+    } catch (error) {
+      console.error('[Hypora] 保存上次打开的文件夹失败', error)
     }
   }
 }
@@ -225,10 +290,14 @@ async function lastFileForFolder(folderPath: string): Promise<string | null> {
   return null
 }
 
-// 文档读取成功后调用：有打开的文件夹时记住该文件夹上次打开的文档。
-export async function noteOpenedFile(filePath: string): Promise<void> {
-  const folderPath = currentFolder
-  if (folderPath === null) return
+// 文档读取成功后调用：有打开的文件夹时记住该窗口文件夹上次打开的文档。
+export async function noteOpenedFile(filePath: string, context: WindowContext | null): Promise<void> {
+  if (context === null) return
+  const state = getVaultState(context)
+  await state.initialization
+  if (state.disposed) return
+  const folderPath = context.folderPath
+  if (folderPath === null || folderPath.length === 0) return
   try {
     // 在设置队列内基于最新值合并，避免并行打开多个文件时互相覆盖其它目录的记录。
     await updateSettingsWith((current) => ({
@@ -240,9 +309,20 @@ export async function noteOpenedFile(filePath: string): Promise<void> {
   }
 }
 
+async function readyWindowVault(
+  sender: WebContents,
+): Promise<{ context: WindowContext; state: VaultWindowState } | null> {
+  const context = getWindowContextByWebContents(sender)
+  if (!context) return null
+  const state = getVaultState(context)
+  await state.initialization
+  return { context, state }
+}
+
 export function registerVaultIpc(): void {
   ipcMain.handle(IPC.pickFolder, async (event): Promise<PickFolderResult> => {
-    await initialization
+    const ready = await readyWindowVault(event.sender)
+    if (!ready) return { canceled: true }
     const parent = dialogParent(event.sender)
     const options: OpenDialogOptions = {
       title: '打开文件夹',
@@ -251,29 +331,27 @@ export function registerVaultIpc(): void {
     const result = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
     const folderPath = result.filePaths[0]
     if (result.canceled || !folderPath) return { canceled: true }
-    openFolder(folderPath)
-    try {
-      await updateSettings({ lastFolder: folderPath })
-    } catch (error) {
-      console.error('[Hypora] 保存上次打开的文件夹失败', error)
-    }
+    await openFolderForWindow(ready.context, folderPath, { persistLastFolder: ready.context.isPrimary })
     const lastFile = await lastFileForFolder(folderPath)
     return { canceled: false, folderPath, lastFile }
   })
 
-  ipcMain.handle(IPC.listVault, async (): Promise<VaultListing | null> => {
-    await initialization
-    const folderPath = currentFolder
-    if (folderPath === null) return null
+  ipcMain.handle(IPC.listVault, async (event): Promise<VaultListing | null> => {
+    const ready = await readyWindowVault(event.sender)
+    if (!ready) return null
+    const folderPath = ready.context.folderPath
+    if (folderPath === null || folderPath.length === 0) return null
     const relativePaths = await collectRelativePaths(folderPath)
     return { folderPath, entries: buildVaultTree(folderPath, relativePaths) }
   })
 
-  ipcMain.handle(IPC.searchVault, async (_event, query: unknown): Promise<VaultSearchResult> => {
-    const folder = currentFolder
-    if (folder === null) return { ok: false, message: '请先打开一个文件夹' }
+  ipcMain.handle(IPC.searchVault, async (event, query: unknown): Promise<VaultSearchResult> => {
+    const ready = await readyWindowVault(event.sender)
+    if (!ready) return { ok: false, message: '请先打开一个文件夹' }
+    const folder = ready.context.folderPath
+    if (folder === null || folder.length === 0) return { ok: false, message: '请先打开一个文件夹' }
     if (typeof query !== 'string' || query.trim().length === 0) return { ok: true, files: [], truncated: false }
-    const indexed = await searchIndex.files(folder)
+    const indexed = await ready.state.searchIndex.files(folder)
     const filePaths = [...indexed.keys()].sort((a, b) => a.localeCompare(b))
     const files: VaultSearchFileResult[] = []
     let remaining = SEARCH_TOTAL_LIMIT
@@ -300,9 +378,11 @@ export function registerVaultIpc(): void {
 
   ipcMain.handle(
     IPC.createVaultNote,
-    async (_event, dirPath: unknown, rawName: unknown): Promise<VaultMutationResult> => {
-      const folder = currentFolder
-      if (folder === null) return { ok: false, message: '请先打开一个文件夹' }
+    async (event, dirPath: unknown, rawName: unknown): Promise<VaultMutationResult> => {
+      const ready = await readyWindowVault(event.sender)
+      if (!ready) return { ok: false, message: '请先打开一个文件夹' }
+      const folder = ready.context.folderPath
+      if (folder === null || folder.length === 0) return { ok: false, message: '请先打开一个文件夹' }
       if (typeof dirPath !== 'string' || typeof rawName !== 'string') {
         return { ok: false, message: '无效的参数' }
       }
@@ -323,16 +403,18 @@ export function registerVaultIpc(): void {
       } catch (error) {
         return { ok: false, message: mutationMessage(error) }
       }
-      broadcastVaultChanged(folder)
+      broadcastVaultChanged(ready.context, folder)
       return { ok: true, path: target }
     },
   )
 
   ipcMain.handle(
     IPC.renameVaultEntry,
-    async (_event, entryPath: unknown, rawName: unknown): Promise<VaultMutationResult> => {
-      const folder = currentFolder
-      if (folder === null) return { ok: false, message: '请先打开一个文件夹' }
+    async (event, entryPath: unknown, rawName: unknown): Promise<VaultMutationResult> => {
+      const ready = await readyWindowVault(event.sender)
+      if (!ready) return { ok: false, message: '请先打开一个文件夹' }
+      const folder = ready.context.folderPath
+      if (folder === null || folder.length === 0) return { ok: false, message: '请先打开一个文件夹' }
       if (typeof entryPath !== 'string' || typeof rawName !== 'string') {
         return { ok: false, message: '无效的参数' }
       }
@@ -358,16 +440,18 @@ export function registerVaultIpc(): void {
       } catch (error) {
         return { ok: false, message: mutationMessage(error) }
       }
-      broadcastVaultChanged(folder)
+      broadcastVaultChanged(ready.context, folder)
       return { ok: true, path: target }
     },
   )
 
   ipcMain.handle(
     IPC.moveVaultEntry,
-    async (_event, entryPath: unknown, dirPath: unknown): Promise<VaultMutationResult> => {
-      const folder = currentFolder
-      if (folder === null) return { ok: false, message: '请先打开一个文件夹' }
+    async (event, entryPath: unknown, dirPath: unknown): Promise<VaultMutationResult> => {
+      const ready = await readyWindowVault(event.sender)
+      if (!ready) return { ok: false, message: '请先打开一个文件夹' }
+      const folder = ready.context.folderPath
+      if (folder === null || folder.length === 0) return { ok: false, message: '请先打开一个文件夹' }
       if (typeof entryPath !== 'string' || typeof dirPath !== 'string') {
         return { ok: false, message: '无效的参数' }
       }
@@ -390,7 +474,7 @@ export function registerVaultIpc(): void {
         if (!isPathInside(folder, target)) return { ok: false, message: '路径不在当前笔记库内' }
         if (await entryExists(target)) return { ok: false, message: '目标目录已有同名文件或目录' }
         await rename(source, target)
-        broadcastVaultChanged(folder)
+        broadcastVaultChanged(ready.context, folder)
         return { ok: true, path: target }
       } catch (error) {
         return { ok: false, message: mutationMessage(error) }
@@ -398,9 +482,11 @@ export function registerVaultIpc(): void {
     },
   )
 
-  ipcMain.handle(IPC.deleteVaultEntry, async (_event, entryPath: unknown): Promise<VaultMutationResult> => {
-    const folder = currentFolder
-    if (folder === null) return { ok: false, message: '请先打开一个文件夹' }
+  ipcMain.handle(IPC.deleteVaultEntry, async (event, entryPath: unknown): Promise<VaultMutationResult> => {
+    const ready = await readyWindowVault(event.sender)
+    if (!ready) return { ok: false, message: '请先打开一个文件夹' }
+    const folder = ready.context.folderPath
+    if (folder === null || folder.length === 0) return { ok: false, message: '请先打开一个文件夹' }
     if (typeof entryPath !== 'string') return { ok: false, message: '无效的参数' }
     const source = resolve(entryPath)
     if (!isPathInside(folder, source)) return { ok: false, message: '路径不在当前笔记库内' }
@@ -409,11 +495,7 @@ export function registerVaultIpc(): void {
     } catch (error) {
       return { ok: false, message: mutationMessage(error) }
     }
-    broadcastVaultChanged(folder)
+    broadcastVaultChanged(ready.context, folder)
     return { ok: true, path: source }
-  })
-
-  initialization = restoreLastFolder().catch((error) => {
-    console.error('[Hypora] 恢复上次打开的文件夹失败', error)
   })
 }
