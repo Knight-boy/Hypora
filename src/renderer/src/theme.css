@@ -30,7 +30,8 @@
   --hypora-diagram-bg: #ffffff;
   --hypora-diagram-border: #e5e7eb;
   --hypora-editor-font-size: 16px;
-  --hypora-editor-max-width: clamp(860px, 76vw, 1600px);
+  --hypora-editor-content-width: 1600px;
+  --hypora-editor-max-width: clamp(860px, 76vw, var(--hypora-editor-content-width));
 }
 
 html[data-theme='dark'] {

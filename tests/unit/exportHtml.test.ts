@@ -153,6 +153,10 @@ test('独立 HTML 文档：标题转义、样式内嵌与打印分页规则', ()
   expect(html).toContain('.mermaid-diagram')
   expect(html).toContain('.plantuml-diagram')
   expect(html).toContain('.plantuml-error')
+  expect(html).toContain('clamp(860px, 76vw, 1600px)')
+  expect(buildStandaloneHtml({ title: 'x', bodyHtml: '<p>x</p>', contentMaxWidth: 1200 })).toContain(
+    'clamp(860px, 76vw, 1200px)',
+  )
   expect(html).toContain('@page')
   expect(escapeHtml(`<a href="x">&'`)).toBe('&lt;a href=&quot;x&quot;&gt;&amp;&#39;')
 })

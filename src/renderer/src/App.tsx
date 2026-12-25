@@ -229,6 +229,13 @@ function App(): React.JSX.Element {
   }, [doc.fontSize])
 
   useEffect(() => {
+    document.documentElement.style.setProperty(
+      '--hypora-editor-content-width',
+      `${doc.editorContentWidth}px`,
+    )
+  }, [doc.editorContentWidth])
+
+  useEffect(() => {
     const style = document.documentElement.style
     style.setProperty('--hypora-editor-line-height', String(doc.lineHeight))
     style.setProperty('--hypora-code-font', doc.codeFontFamily)
@@ -693,6 +700,7 @@ function App(): React.JSX.Element {
           values={{
             theme: doc.theme,
             fontSize: doc.fontSize,
+            editorContentWidth: doc.editorContentWidth,
             autoSave: doc.autoSaveEnabled,
             autoSaveDelayMs: doc.autoSaveDelayMs,
             lineHeight: doc.lineHeight,

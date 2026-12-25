@@ -9,6 +9,10 @@ import {
   SIDEBAR_WIDTH_DEFAULT,
   SIDEBAR_WIDTH_MAX,
   SIDEBAR_WIDTH_MIN,
+  EDITOR_CONTENT_WIDTH_DEFAULT,
+  EDITOR_CONTENT_WIDTH_MAX,
+  EDITOR_CONTENT_WIDTH_MIN,
+  clampEditorContentWidth,
   type Settings,
 } from '../../src/shared/settings'
 
@@ -85,6 +89,27 @@ test('合并设置校验 sidebarVisible', () => {
   expect(DEFAULT_SETTINGS.sidebarVisible).toBe(true)
   expect(mergeSettings(base, { sidebarVisible: false })).toMatchObject({ sidebarVisible: false })
   expect(mergeSettings(base, { sidebarVisible: 'no' })).toMatchObject({ sidebarVisible: true })
+})
+
+test('合并设置校验 editorContentWidth（860–2400，默认 1600）', () => {
+  const base = { ...DEFAULT_SETTINGS }
+  expect(EDITOR_CONTENT_WIDTH_MIN).toBe(860)
+  expect(EDITOR_CONTENT_WIDTH_MAX).toBe(2400)
+  expect(EDITOR_CONTENT_WIDTH_DEFAULT).toBe(1600)
+  expect(DEFAULT_SETTINGS.editorContentWidth).toBe(1600)
+  expect(mergeSettings(base, { editorContentWidth: 1200 })).toMatchObject({ editorContentWidth: 1200 })
+  expect(mergeSettings(base, { editorContentWidth: EDITOR_CONTENT_WIDTH_MIN })).toMatchObject({
+    editorContentWidth: EDITOR_CONTENT_WIDTH_MIN,
+  })
+  expect(mergeSettings(base, { editorContentWidth: EDITOR_CONTENT_WIDTH_MAX })).toMatchObject({
+    editorContentWidth: EDITOR_CONTENT_WIDTH_MAX,
+  })
+  expect(mergeSettings(base, { editorContentWidth: 859 })).toMatchObject({ editorContentWidth: 1600 })
+  expect(mergeSettings(base, { editorContentWidth: 2401 })).toMatchObject({ editorContentWidth: 1600 })
+  expect(mergeSettings(base, { editorContentWidth: 1200.5 })).toMatchObject({ editorContentWidth: 1600 })
+  expect(mergeSettings(base, { editorContentWidth: '1200' })).toMatchObject({ editorContentWidth: 1600 })
+  expect(clampEditorContentWidth(1000.4)).toBe(1000)
+  expect(clampEditorContentWidth(Number.NaN)).toBe(1600)
 })
 
 test('合并设置校验 sidebarWidth', () => {

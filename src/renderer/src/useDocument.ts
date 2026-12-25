@@ -15,6 +15,7 @@ import { rewritePendingImageRefs } from '../../shared/images'
 import type { LinkTarget } from '../../shared/links'
 import {
   addRecentDocument,
+  clampEditorContentWidth,
   clampSidebarWidth,
   DEFAULT_SETTINGS,
   FONT_SIZE_DEFAULT,
@@ -71,6 +72,7 @@ export type UseDocument = {
   updatePreferences: (patch: Partial<Settings>) => void
   autoSaveEnabled: boolean
   autoSaveDelayMs: number
+  editorContentWidth: number
   lineHeight: number
   codeFontFamily: string
   exportDirectory: string | null
@@ -197,6 +199,7 @@ export function useDocument(): UseDocument {
   const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SETTINGS.sidebarWidth)
   const [autoSaveEnabled, setAutoSaveEnabled] = useState(DEFAULT_SETTINGS.autoSave)
   const [autoSaveDelayMs, setAutoSaveDelayMs] = useState(DEFAULT_SETTINGS.autoSaveDelayMs)
+  const [editorContentWidth, setEditorContentWidth] = useState(DEFAULT_SETTINGS.editorContentWidth)
   const [lineHeight, setLineHeight] = useState(DEFAULT_SETTINGS.lineHeight)
   const [codeFontFamily, setCodeFontFamily] = useState(DEFAULT_SETTINGS.codeFontFamily)
   const [exportDirectory, setExportDirectory] = useState<string | null>(DEFAULT_SETTINGS.exportDirectory)
@@ -367,6 +370,7 @@ export function useDocument(): UseDocument {
     setVaultExpandedByFolder(settings.vaultExpandedByFolder)
     setAutoSaveEnabled(settings.autoSave)
     setAutoSaveDelayMs(settings.autoSaveDelayMs)
+    setEditorContentWidth(settings.editorContentWidth)
     setLineHeight(settings.lineHeight)
     setCodeFontFamily(settings.codeFontFamily)
     setExportDirectory(settings.exportDirectory)
@@ -1948,6 +1952,9 @@ export function useDocument(): UseDocument {
           if (patch.theme !== undefined) setTheme(patch.theme)
           if (patch.fontSize !== undefined) setFontSize(patch.fontSize)
           if (patch.sidebarWidth !== undefined) setSidebarWidth(clampSidebarWidth(patch.sidebarWidth))
+          if (patch.editorContentWidth !== undefined) {
+            setEditorContentWidth(clampEditorContentWidth(patch.editorContentWidth))
+          }
           if (patch.lineHeight !== undefined) setLineHeight(patch.lineHeight)
           if (patch.codeFontFamily !== undefined) setCodeFontFamily(patch.codeFontFamily)
           if (patch.exportDirectory !== undefined) setExportDirectory(patch.exportDirectory)
@@ -2033,6 +2040,7 @@ export function useDocument(): UseDocument {
           title,
           documentPath: filePath,
           pendingAssetsDir: window.hypora.pendingAssetsDir,
+          contentMaxWidth: settingsRef.current.editorContentWidth,
         })
         const result = await window.hypora.exportDocument(format, html, defaultName, directory)
         if ('canceled' in result) return
@@ -2087,6 +2095,7 @@ export function useDocument(): UseDocument {
         title,
         documentPath: filePath,
         pendingAssetsDir: window.hypora.pendingAssetsDir,
+        contentMaxWidth: settingsRef.current.editorContentWidth,
       })
       const result = await window.hypora.printDocument(html)
       if ('canceled' in result || result.ok) return
@@ -2328,6 +2337,7 @@ export function useDocument(): UseDocument {
     updatePreferences,
     autoSaveEnabled,
     autoSaveDelayMs,
+    editorContentWidth,
     lineHeight,
     codeFontFamily,
     exportDirectory,

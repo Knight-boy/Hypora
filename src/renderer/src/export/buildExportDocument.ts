@@ -12,6 +12,7 @@ export type BuildExportOptions = {
   title: string
   documentPath: string | null
   pendingAssetsDir: string | null
+  contentMaxWidth?: number
 }
 
 function blobToDataUrl(blob: Blob): Promise<string> {
@@ -45,7 +46,11 @@ async function buildExportBody(options: BuildExportOptions): Promise<string> {
 
 export async function buildExportDocument(options: BuildExportOptions): Promise<string> {
   const bodyHtml = await buildExportBody(options)
-  return buildStandaloneHtml({ title: options.title, bodyHtml })
+  return buildStandaloneHtml({
+    title: options.title,
+    bodyHtml,
+    contentMaxWidth: options.contentMaxWidth,
+  })
 }
 
 export async function buildDocxModel(options: BuildExportOptions): Promise<DocxModel> {

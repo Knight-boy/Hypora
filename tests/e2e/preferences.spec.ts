@@ -75,6 +75,18 @@ test('首选项面板可调整行距、代码字体、侧边栏宽度、自动�
     )
     .toBe('2')
 
+  await setRange(page, dialog.getByLabel('内容最大宽度'), '1200')
+  await expect
+    .poll(() => page.evaluate(() => window.hypora.getSettings().then((s) => s.editorContentWidth)))
+    .toBe(1200)
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        document.documentElement.style.getPropertyValue('--hypora-editor-content-width'),
+      ),
+    )
+    .toBe('1200px')
+
   const codeFont = dialog.getByLabel('代码字体')
   await codeFont.fill('Cascadia Code')
   await codeFont.blur()

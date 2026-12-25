@@ -4,6 +4,10 @@ export const FONT_SIZE_MIN = 12
 export const FONT_SIZE_MAX = 24
 export const FONT_SIZE_DEFAULT = 16
 
+export const EDITOR_CONTENT_WIDTH_MIN = 860
+export const EDITOR_CONTENT_WIDTH_MAX = 2400
+export const EDITOR_CONTENT_WIDTH_DEFAULT = 1600
+
 export const SIDEBAR_WIDTH_MIN = 160
 export const SIDEBAR_WIDTH_MAX = 480
 export const SIDEBAR_WIDTH_DEFAULT = 240
@@ -33,6 +37,11 @@ const MAX_EXPORT_DIRECTORY_CHARS = 4096
 export function clampSidebarWidth(value: number): number {
   if (!Number.isFinite(value)) return SIDEBAR_WIDTH_DEFAULT
   return Math.min(SIDEBAR_WIDTH_MAX, Math.max(SIDEBAR_WIDTH_MIN, Math.round(value)))
+}
+
+export function clampEditorContentWidth(value: number): number {
+  if (!Number.isFinite(value)) return EDITOR_CONTENT_WIDTH_DEFAULT
+  return Math.min(EDITOR_CONTENT_WIDTH_MAX, Math.max(EDITOR_CONTENT_WIDTH_MIN, Math.round(value)))
 }
 
 export type WindowBounds = {
@@ -75,6 +84,7 @@ export type Settings = {
   autoSaveDelayMs: number
   theme: ThemeSetting
   fontSize: number
+  editorContentWidth: number
   lineHeight: number
   codeFontFamily: string
   exportDirectory: string | null
@@ -95,6 +105,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoSaveDelayMs: AUTO_SAVE_DELAY_DEFAULT,
   theme: 'light',
   fontSize: FONT_SIZE_DEFAULT,
+  editorContentWidth: EDITOR_CONTENT_WIDTH_DEFAULT,
   lineHeight: LINE_HEIGHT_DEFAULT,
   codeFontFamily: CODE_FONT_DEFAULT,
   exportDirectory: null,
@@ -205,6 +216,7 @@ export function mergeSettings(base: Settings, patch: unknown): Settings {
     autoSaveDelayMs,
     theme,
     fontSize,
+    editorContentWidth,
     lineHeight,
     codeFontFamily,
     exportDirectory,
@@ -239,6 +251,14 @@ export function mergeSettings(base: Settings, patch: unknown): Settings {
   if (isThemeSetting(theme)) merged.theme = theme
   if (typeof fontSize === 'number' && Number.isInteger(fontSize) && fontSize >= FONT_SIZE_MIN && fontSize <= FONT_SIZE_MAX) {
     merged.fontSize = fontSize
+  }
+  if (
+    typeof editorContentWidth === 'number' &&
+    Number.isInteger(editorContentWidth) &&
+    editorContentWidth >= EDITOR_CONTENT_WIDTH_MIN &&
+    editorContentWidth <= EDITOR_CONTENT_WIDTH_MAX
+  ) {
+    merged.editorContentWidth = editorContentWidth
   }
   if (
     typeof lineHeight === 'number' &&

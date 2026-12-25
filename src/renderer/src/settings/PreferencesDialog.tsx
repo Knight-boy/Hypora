@@ -6,6 +6,8 @@ import {
   BACKGROUND_TAB_LIMIT_MAX,
   BACKGROUND_TAB_LIMIT_MIN,
   CODE_FONT_MAX_CHARS,
+  EDITOR_CONTENT_WIDTH_MAX,
+  EDITOR_CONTENT_WIDTH_MIN,
   FONT_SIZE_MAX,
   FONT_SIZE_MIN,
   LINE_HEIGHT_MAX,
@@ -20,6 +22,7 @@ import {
 export type PreferencesValues = {
   theme: ThemeSetting
   fontSize: number
+  editorContentWidth: number
   autoSave: boolean
   autoSaveDelayMs: number
   lineHeight: number
@@ -293,6 +296,15 @@ export function PreferencesDialog({
           step={0.1}
           display={values.lineHeight.toFixed(1)}
           onChange={(lineHeight) => onChange({ lineHeight })}
+        />
+        <RangeRow
+          label="内容最大宽度"
+          value={values.editorContentWidth}
+          min={EDITOR_CONTENT_WIDTH_MIN}
+          max={EDITOR_CONTENT_WIDTH_MAX}
+          step={10}
+          display={`${values.editorContentWidth}px`}
+          onChange={(editorContentWidth) => onChange({ editorContentWidth })}
         />
         <div style={rowStyle}>
           <span style={labelStyle}>侧边栏宽</span>

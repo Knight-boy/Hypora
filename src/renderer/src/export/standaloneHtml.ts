@@ -1,3 +1,8 @@
+import {
+  clampEditorContentWidth,
+  EDITOR_CONTENT_WIDTH_DEFAULT,
+} from '../../../shared/settings'
+
 export function escapeHtml(value: string): string {
   return value
     .replace(/&/g, '&amp;')
@@ -7,7 +12,7 @@ export function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;')
 }
 
-export const EXPORT_CSS = `
+const EXPORT_CSS_TEMPLATE = `
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; background: #ffffff; color: #24292f; }
   body {
@@ -16,7 +21,7 @@ export const EXPORT_CSS = `
     font-size: 16px;
     line-height: 1.75;
   }
-  .markdown-body { max-width: clamp(860px, 76vw, 1600px); margin: 0 auto; padding: 40px 24px; }
+  .markdown-body { max-width: clamp(860px, 76vw, __CONTENT_MAX_WIDTH__px); margin: 0 auto; padding: 40px 24px; }
   .markdown-body h1, .markdown-body h2, .markdown-body h3,
   .markdown-body h4, .markdown-body h5, .markdown-body h6 {
     margin: 1.4em 0 0.6em;
@@ -172,14 +177,25 @@ export const EXPORT_CSS = `
   }
 `
 
-export function buildStandaloneHtml(input: { title: string; bodyHtml: string }): string {
+export function buildExportCss(contentMaxWidth: number = EDITOR_CONTENT_WIDTH_DEFAULT): string {
+  const width = clampEditorContentWidth(contentMaxWidth)
+  return EXPORT_CSS_TEMPLATE.replace('__CONTENT_MAX_WIDTH__', String(width))
+}
+
+export const EXPORT_CSS = buildExportCss()
+
+export function buildStandaloneHtml(input: {
+  title: string
+  bodyHtml: string
+  contentMaxWidth?: number
+}): string {
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(input.title)}</title>
-<style>${EXPORT_CSS}</style>
+<style>${buildExportCss(input.contentMaxWidth)}</style>
 </head>
 <body>
 <article class="markdown-body">
