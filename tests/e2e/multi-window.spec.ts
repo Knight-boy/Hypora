@@ -114,6 +114,47 @@ async function closeWindowById(app: ElectronApplication, windowId: number): Prom
   }, windowId)
 }
 
+type CloseDialogCall = {
+  windowId: number | null
+  message: string
+  detail: string
+}
+
+async function installCloseDialogRecorder(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ dialog }) => {
+    const g = globalThis as unknown as {
+      __closeDialogCalls: Array<{ windowId: number | null; message: string; detail: string }>
+      __closeDialogChoice: number
+    }
+    g.__closeDialogCalls = []
+    g.__closeDialogChoice = 0
+    dialog.showMessageBoxSync = ((win: unknown, options?: unknown) => {
+      const hasWindow = options !== undefined
+      const target = hasWindow ? (win as { id?: number } | null) : null
+      const opts = (hasWindow ? options : win) as { message?: string; detail?: string }
+      g.__closeDialogCalls.push({
+        windowId: typeof target?.id === 'number' ? target.id : null,
+        message: opts?.message ?? '',
+        detail: opts?.detail ?? '',
+      })
+      return g.__closeDialogChoice
+    }) as typeof dialog.showMessageBoxSync
+  })
+}
+
+async function setCloseDialogChoice(app: ElectronApplication, choice: 0 | 1): Promise<void> {
+  await app.evaluate((_electron, value) => {
+    ;(globalThis as unknown as { __closeDialogChoice: number }).__closeDialogChoice = value
+  }, choice)
+}
+
+async function getCloseDialogCalls(app: ElectronApplication): Promise<CloseDialogCall[]> {
+  return app.evaluate(() => {
+    const g = globalThis as unknown as { __closeDialogCalls?: CloseDialogCall[] }
+    return g.__closeDialogCalls ?? []
+  })
+}
+
 test('新建窗口显示欢迎页并常驻当前文件夹，主窗口保持原状态', async () => {
   const userData = tmpDir()
   const { folder } = await createVaultFolder()
@@ -1192,4 +1233,246 @@ test('重启后遗留恢复副本仅主窗口可见，次级窗口不可见也�
     .toBe(0)
   expect(await second.evaluate(() => window.hypora.listRecoveries())).toEqual([])
   await app2.close()
+})
+
+test('有未保存修改的窗口关闭时逐个确认，取消保留、确认关闭不影响其他窗口', async () => {
+  const userData = tmpDir()
+  const noteA = await createNoteFolder('A.md', '# A\n\n主窗口文档内容\n')
+  const noteB = await createNoteFolder('B.md', '# B\n\n次级窗口文档内容\n')
+  const app = await launchAppWithUserData(userData, noteA.file)
+  const primary = await app.firstWindow()
+  await expect(primary).toHaveTitle('A - Hypora')
+  // 关闭自动保存，确保关闭窗口前文档保持未保存状态。
+  await primary.evaluate(() => window.hypora.updateSettings({ autoSave: false }))
+  await primary.reload()
+  await expect(primary).toHaveTitle('A - Hypora')
+  await expect(primary.locator('#app .ProseMirror')).toContainText('主窗口文档内容')
+  const primaryId = await primaryWindowId(app)
+
+  const second = await createSecondWindow(app, () => primary.evaluate(() => window.hypora.newWindow()))
+  await expect.poll(() => app.windows().length).toBe(2)
+  const secondaryId = await secondaryWindowId(app, primaryId)
+  expect(secondaryId).not.toBeNull()
+  await app.evaluate(({ dialog }, target) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [target] })
+  }, noteB.file)
+  await second.keyboard.press('Control+O')
+  await expect(second).toHaveTitle('B - Hypora')
+  await expect(second.locator('#app .ProseMirror')).toContainText('次级窗口文档内容')
+  await installCloseDialogRecorder(app)
+
+  // 次级窗口有未保存修改：取消关闭后窗口保留，主窗口不受影响。
+  await second.locator('#app .ProseMirror').click()
+  await second.keyboard.press('Control+End')
+  await second.keyboard.insertText('次级窗口未保存修改')
+  await expect(second).toHaveTitle('B * - Hypora')
+  await setCloseDialogChoice(app, 0)
+  await closeWindowById(app, secondaryId!)
+  await expect.poll(async () => (await getCloseDialogCalls(app)).length).toBe(1)
+  let calls = await getCloseDialogCalls(app)
+  expect(calls[0].windowId).toBe(secondaryId)
+  expect(calls[0].message).toContain('尚未保存')
+  await expect.poll(() => app.windows().length).toBe(2)
+  await expect(second.locator('#app .ProseMirror')).toBeVisible()
+  await expect(second).toHaveTitle('B * - Hypora')
+  await expect(second.locator('#app .ProseMirror')).toContainText('次级窗口未保存修改')
+  await expect(primary).toHaveTitle('A - Hypora')
+  await expect(primary.locator('#app .ProseMirror')).toContainText('主窗口文档内容')
+  expect(await fs.readFile(noteB.file, 'utf8')).not.toContain('次级窗口未保存修改')
+
+  // 确认关闭只关闭次级窗口，主窗口保持原文档与状态。
+  await setCloseDialogChoice(app, 1)
+  await closeWindowById(app, secondaryId!)
+  await expect.poll(() => app.windows().length).toBe(1)
+  calls = await getCloseDialogCalls(app)
+  expect(calls).toHaveLength(2)
+  expect(calls[1].windowId).toBe(secondaryId)
+  await expect(primary).toHaveTitle('A - Hypora')
+  await expect(primary.locator('.tab')).toHaveCount(1)
+  await expect(primary.locator('.tab')).toContainText('A')
+  await expect(primary.locator('#app .ProseMirror')).toContainText('主窗口文档内容')
+  expect(await fs.readFile(noteA.file, 'utf8')).toContain('主窗口文档内容')
+
+  // 主窗口有未保存修改时关闭仍会提示；取消后保留窗口与修改。
+  await primary.locator('#app .ProseMirror').click()
+  await primary.keyboard.press('Control+End')
+  await primary.keyboard.insertText('主窗口未保存修改')
+  await expect(primary).toHaveTitle('A * - Hypora')
+  await setCloseDialogChoice(app, 0)
+  await closeWindowById(app, primaryId)
+  await expect.poll(async () => (await getCloseDialogCalls(app)).length).toBe(3)
+  calls = await getCloseDialogCalls(app)
+  expect(calls[2].windowId).toBe(primaryId)
+  expect(calls[2].message).toContain('尚未保存')
+  await expect.poll(() => app.windows().length).toBe(1)
+  await expect(primary.locator('#app .ProseMirror')).toBeVisible()
+  await expect(primary).toHaveTitle('A * - Hypora')
+  await expect(primary.locator('#app .ProseMirror')).toContainText('主窗口未保存修改')
+
+  // 保存主窗口修改后再正常关闭。
+  await primary.locator('#app .ProseMirror').click()
+  await primary.keyboard.press('Control+S')
+  await expect(primary).toHaveTitle('A - Hypora')
+  expect(await fs.readFile(noteA.file, 'utf8')).toContain('主窗口未保存修改')
+  await setCloseDialogChoice(app, 1)
+  await app.close()
+})
+
+test('关闭主窗口后次级窗口仍可继续使用与保存，全部窗口关闭应用退出', async () => {
+  const userData = tmpDir()
+  const noteA = await createNoteFolder('A.md', '# A\n\n主窗口文档内容\n')
+  const noteB = await createNoteFolder('B.md', '# B\n\n次级窗口文档内容\n')
+  const app = await launchAppWithUserData(userData, noteA.file)
+  const primary = await app.firstWindow()
+  await expect(primary).toHaveTitle('A - Hypora')
+  await primary.evaluate(() => window.hypora.updateSettings({ autoSave: false }))
+  await primary.reload()
+  await expect(primary).toHaveTitle('A - Hypora')
+  const primaryId = await primaryWindowId(app)
+
+  const second = await createSecondWindow(app, () => primary.evaluate(() => window.hypora.newWindow()))
+  await expect.poll(() => app.windows().length).toBe(2)
+  const secondaryId = await secondaryWindowId(app, primaryId)
+  expect(secondaryId).not.toBeNull()
+  await app.evaluate(({ dialog }, target) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [target] })
+  }, noteB.file)
+  await second.keyboard.press('Control+O')
+  await expect(second).toHaveTitle('B - Hypora')
+
+  // 关闭主窗口后应用不退出，次级窗口仍可编辑并保存。
+  await closeWindowById(app, primaryId)
+  await expect.poll(() => app.windows().length).toBe(1)
+  await expect(second.locator('#app .ProseMirror')).toBeVisible()
+  await expect(second).toHaveTitle('B - Hypora')
+  await second.locator('#app .ProseMirror').click()
+  await second.keyboard.press('Control+End')
+  await second.keyboard.insertText('主窗口关闭后保存')
+  await expect(second).toHaveTitle('B * - Hypora')
+  await second.keyboard.press('Control+S')
+  await expect(second).toHaveTitle('B - Hypora')
+  expect(await fs.readFile(noteB.file, 'utf8')).toContain('主窗口关闭后保存')
+  await expect
+    .poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length))
+    .toBe(1)
+
+  // 关闭最后一个窗口后应用进程退出。
+  const appClosed = app.waitForEvent('close')
+  await closeWindowById(app, secondaryId!)
+  await appClosed
+  await app.close().catch(() => undefined)
+})
+
+test('重启只恢复主窗口标签会话，不恢复次级窗口标签且只有一个窗口', async () => {
+  const userData = tmpDir()
+  const noteA = await createNoteFolder('A.md', '# A\n\n主窗口文档内容\n')
+  const noteB = await createNoteFolder('B.md', '# B\n\n次级窗口文档内容\n')
+  const app = await launchAppWithUserData(userData, noteA.file)
+  const primary = await app.firstWindow()
+  await expect(primary).toHaveTitle('A - Hypora')
+  await expect(primary.locator('.tab')).toHaveCount(1)
+  await expect
+    .poll(() => primary.evaluate(() => window.hypora.getSettings().then((settings) => settings.session)))
+    .toEqual({ files: [noteA.file], activeFile: noteA.file, pinnedFiles: [] })
+  const primaryId = await primaryWindowId(app)
+
+  const second = await createSecondWindow(app, () => primary.evaluate(() => window.hypora.newWindow()))
+  await expect.poll(() => app.windows().length).toBe(2)
+  const secondaryId = await secondaryWindowId(app, primaryId)
+  expect(secondaryId).not.toBeNull()
+  await app.evaluate(({ dialog }, target) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [target] })
+  }, noteB.file)
+  await second.keyboard.press('Control+O')
+  await expect(second).toHaveTitle('B - Hypora')
+  await expect(second.locator('.tab')).toHaveCount(1)
+  await expect(second.locator('#app .ProseMirror')).toContainText('次级窗口文档内容')
+
+  // 次级窗口打开并激活自己的标签，也不改写主窗口会话。
+  await second.waitForTimeout(800)
+  await expect
+    .poll(() => primary.evaluate(() => window.hypora.getSettings().then((settings) => settings.session)))
+    .toEqual({ files: [noteA.file], activeFile: noteA.file, pinnedFiles: [] })
+  await expect(primary).toHaveTitle('A - Hypora')
+  await expect(primary.locator('.tab')).toHaveCount(1)
+
+  await closeWindowById(app, secondaryId!)
+  await expect.poll(() => app.windows().length).toBe(1)
+  await app.close()
+
+  const restarted = await launchAppWithUserData(userData)
+  const restored = await restarted.firstWindow()
+  await expect(restored.locator('#app')).toBeVisible()
+  await expect.poll(() => restarted.windows().length).toBe(1)
+  await expect(restored).toHaveTitle('A - Hypora')
+  await expect(restored.locator('.tab')).toHaveCount(1)
+  await expect(restored.locator('.tab')).toContainText('A')
+  await expect(restored.locator('#app .ProseMirror')).toContainText('主窗口文档内容')
+  await restored.waitForTimeout(800)
+  await expect.poll(() => restarted.windows().length).toBe(1)
+  await expect(restored.locator('.tab')).toHaveCount(1)
+  await expect(restored.locator('.tab')).not.toContainText('B')
+  await expect
+    .poll(() => restored.evaluate(() => window.hypora.getSettings().then((settings) => settings.session)))
+    .toEqual({ files: [noteA.file], activeFile: noteA.file, pinnedFiles: [] })
+  await restarted.close()
+})
+
+test('主窗口位置与大小跨重启保持，次级窗口移动缩放不覆盖保存值', async () => {
+  const userData = tmpDir()
+  const target = { x: 60, y: 60, width: 800, height: 560 }
+  const secondaryTarget = { x: 220, y: 160, width: 700, height: 500 }
+  const app = await launchAppWithUserData(userData)
+  const primary = await app.firstWindow()
+  await expect(primary.locator('#app')).toBeVisible()
+  const primaryId = await primaryWindowId(app)
+  await app.evaluate(({ BrowserWindow }, rect) => {
+    const win = BrowserWindow.getAllWindows()[0]
+    win.unmaximize()
+    win.setBounds(rect)
+  }, target)
+  await expect
+    .poll(() => primary.evaluate(() => window.hypora.getSettings().then((settings) => settings.windowBounds)))
+    .toEqual({ ...target, maximized: false })
+
+  const second = await createSecondWindow(app, () => primary.evaluate(() => window.hypora.newWindow()))
+  await expect.poll(() => app.windows().length).toBe(2)
+  const secondaryId = await secondaryWindowId(app, primaryId)
+  expect(secondaryId).not.toBeNull()
+
+  // 移动并缩放次级窗口，等待超过窗口位置防抖时间后仍不覆盖主窗口保存值。
+  await app.evaluate(({ BrowserWindow }, { id, rect }) => {
+    BrowserWindow.getAllWindows().find((candidate) => candidate.id !== id)?.setBounds(rect)
+  }, { id: primaryId, rect: secondaryTarget })
+  await expect
+    .poll(() =>
+      app.evaluate(({ BrowserWindow }, id) => {
+        const secondary = BrowserWindow.getAllWindows().find((candidate) => candidate.id !== id)
+        return secondary?.getNormalBounds() ?? null
+      }, primaryId),
+    )
+    .toMatchObject(secondaryTarget)
+  await second.waitForTimeout(700)
+  await expect
+    .poll(() => primary.evaluate(() => window.hypora.getSettings().then((settings) => settings.windowBounds)))
+    .toEqual({ ...target, maximized: false })
+
+  await closeWindowById(app, secondaryId!)
+  await expect.poll(() => app.windows().length).toBe(1)
+  await expect
+    .poll(() => primary.evaluate(() => window.hypora.getSettings().then((settings) => settings.windowBounds)))
+    .toEqual({ ...target, maximized: false })
+  await app.close()
+
+  const restarted = await launchAppWithUserData(userData)
+  const restored = await restarted.firstWindow()
+  await expect(restored.locator('#app')).toBeVisible()
+  const restoredBounds = await restarted.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0].getNormalBounds(),
+  )
+  expect(restoredBounds).toMatchObject(target)
+  await expect
+    .poll(() => restored.evaluate(() => window.hypora.getSettings().then((settings) => settings.windowBounds)))
+    .toEqual({ ...target, maximized: false })
+  await restarted.close()
 })
