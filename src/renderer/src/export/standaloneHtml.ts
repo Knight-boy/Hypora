@@ -16,7 +16,7 @@ export const EXPORT_CSS = `
     font-size: 16px;
     line-height: 1.75;
   }
-  .markdown-body { max-width: 860px; margin: 0 auto; padding: 40px 24px; }
+  .markdown-body { max-width: clamp(860px, 76vw, 1600px); margin: 0 auto; padding: 40px 24px; }
   .markdown-body h1, .markdown-body h2, .markdown-body h3,
   .markdown-body h4, .markdown-body h5, .markdown-body h6 {
     margin: 1.4em 0 0.6em;

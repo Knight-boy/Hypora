@@ -8,7 +8,7 @@
   display: block;
   box-sizing: border-box;
   width: calc(100% - 112px);
-  max-width: 860px;
+  max-width: var(--hypora-editor-max-width);
   height: 100%;
   margin: 0 auto;
   padding: 48px 56px 96px;
