@@ -192,7 +192,8 @@ async function removeById(id: string, requester?: RecoveryRequester): Promise<vo
 export function writeRecovery(payload: unknown, owner: string | null = null): Promise<boolean> {
   const parsed = parseRecoveryWritePayload(payload)
   if (parsed === null) return Promise.resolve(false)
-  const entryOwner = owner !== null && isValidRecoveryOwner(owner) ? owner : undefined
+  if (owner !== null && !isValidRecoveryOwner(owner)) return Promise.resolve(false)
+  const entryOwner = owner === null ? undefined : owner
   const id =
     parsed.kind === 'file'
       ? recoveryIdForFile(parsed.filePath as string, entryOwner)
@@ -297,7 +298,7 @@ export function deleteRecovery(payload: unknown): Promise<void> {
   return removeById(id)
 }
 
-function listAllRecoveries(): Promise<RecoveryEntry[]> {
+function listAllRecoveries(requester?: RecoveryRequester): Promise<RecoveryEntry[]> {
   return enqueue(async () => {
     const entries = await loadIndex()
     const kept: RecoveryEntry[] = []
@@ -314,7 +315,10 @@ function listAllRecoveries(): Promise<RecoveryEntry[]> {
         await unlinkQuiet(metaPath(entry.id))
         continue
       }
-      if (entry.kind === 'file' && typeof entry.filePath === 'string') {
+      // 带 owner 的条目不能按磁盘 mtime 判过期：另一窗口保存同一文件会让磁盘比本窗口快照更新，
+      // 但本窗口仍有未保存修改。仅保留旧版无 owner 条目的过期清理，且只清理对请求方可见的条目。
+      const visible = requester === undefined || isVisibleTo(entry, requester)
+      if (visible && entry.owner === undefined && entry.kind === 'file' && typeof entry.filePath === 'string') {
         let diskMtime: number | null = null
         try {
           diskMtime = (await stat(entry.filePath)).mtimeMs
@@ -337,12 +341,14 @@ function listAllRecoveries(): Promise<RecoveryEntry[]> {
         console.error('[Hypora] 清理恢复副本索引失败', error)
       }
     }
-    return [...kept].sort((a, b) => b.updatedAt - a.updatedAt)
+    const visibleEntries =
+      requester === undefined ? kept : kept.filter((entry) => isVisibleTo(entry, requester))
+    return [...visibleEntries].sort((a, b) => b.updatedAt - a.updatedAt)
   })
 }
 
 export function listRecoveriesForWindow(requester: RecoveryRequester): Promise<RecoveryEntry[]> {
-  return listAllRecoveries().then((entries) => entries.filter((entry) => isVisibleTo(entry, requester)))
+  return listAllRecoveries(requester)
 }
 
 export function listRecoveries(): Promise<RecoveryEntry[]> {
