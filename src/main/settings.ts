@@ -61,6 +61,7 @@ const settingsStore = createSettingsStore<Settings>({
 
 function syncFocusedWindowMenu(win: BrowserWindow): void {
   const sync = (settings: Settings): void => {
+    if (win.isDestroyed() || win.webContents.isDestroyed()) return
     syncAutoSaveMenuItem(settings.autoSave)
     syncAppearance(settings)
     // 次级窗口的侧边栏显隐是窗口本地状态，不能被全局设置覆盖菜单勾选。

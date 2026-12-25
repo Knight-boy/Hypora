@@ -816,7 +816,15 @@ test('聚焦窗口的快捷键与菜单只作用于聚焦窗口，次级侧边�
     .poll(() => primary.evaluate(() => window.hypora.getSettings().then((settings) => settings.sidebarVisible)))
     .toBe(true)
 
-  // 主窗口隐藏侧边栏写回全局并广播，但次级窗口保持自己的本地隐藏状态。
+  // 次级窗口重新显示侧边栏，随后主窗口隐藏侧边栏：全局更新并广播，但次级窗口本地可见状态不被覆盖。
+  await focusWindow(app, secondaryId!)
+  await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('toggle-sidebar')?.click())
+  await expect(second.locator('.left-sidebar')).toBeVisible()
+  await expect(second.locator('.vault-sidebar .vault-file', { hasText: 'A.md' })).toBeVisible()
+  await expect
+    .poll(() => second.evaluate(() => window.hypora.getSettings().then((settings) => settings.sidebarVisible)))
+    .toBe(true)
+
   await focusWindow(app, primaryId)
   await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('toggle-sidebar')?.click())
   await expect(primary.locator('.left-sidebar')).toHaveCount(0)
@@ -824,13 +832,16 @@ test('聚焦窗口的快捷键与菜单只作用于聚焦窗口，次级侧边�
     .poll(() => primary.evaluate(() => window.hypora.getSettings().then((settings) => settings.sidebarVisible)))
     .toBe(false)
   await second.waitForTimeout(150)
-  await expect(second.locator('.left-sidebar')).toHaveCount(0)
-
-  // 次级窗口再显示侧边栏仍只改本地，不把主窗口的全局状态从 false 改回 true。
-  await focusWindow(app, secondaryId!)
-  await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('toggle-sidebar')?.click())
   await expect(second.locator('.left-sidebar')).toBeVisible()
   await expect(second.locator('.vault-sidebar .vault-file', { hasText: 'A.md' })).toBeVisible()
+  await expect
+    .poll(() => second.evaluate(() => window.hypora.getSettings().then((settings) => settings.sidebarVisible)))
+    .toBe(false)
+
+  // 次级窗口隐藏侧边栏仍只改本地，不把主窗口已保存的全局状态从 false 改回 true。
+  await focusWindow(app, secondaryId!)
+  await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('toggle-sidebar')?.click())
+  await expect(second.locator('.left-sidebar')).toHaveCount(0)
   await expect(primary.locator('.left-sidebar')).toHaveCount(0)
   await expect
     .poll(() => primary.evaluate(() => window.hypora.getSettings().then((settings) => settings.sidebarVisible)))
@@ -845,7 +856,15 @@ test('聚焦窗口的快捷键与菜单只作用于聚焦窗口，次级侧边�
   await expect
     .poll(() => app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('toggle-autosave')?.checked ?? null))
     .toBe(false)
+  // 窗口获得焦点时会按最新全局设置同步菜单勾选状态。
+  await app.evaluate(({ Menu }) => {
+    const item = Menu.getApplicationMenu()?.getMenuItemById('toggle-autosave')
+    if (item) item.checked = true
+  })
   await focusWindow(app, primaryId)
+  await expect
+    .poll(() => app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('toggle-autosave')?.checked ?? null))
+    .toBe(false)
   await primary.keyboard.press('Control+,')
   await expect(primaryDialog).toBeVisible()
   await expect(primaryDialog.getByRole('checkbox', { name: '自动保存' })).not.toBeChecked()
