@@ -14,6 +14,7 @@ import {
 } from '../shared/ipc'
 import type { Settings } from '../shared/settings'
 import { isPathInside, normalizeNoteName, sameVaultPath, validateEntryName } from '../shared/vaultOperations'
+import { noteVaultRoot } from './images'
 import { readDocumentFile } from './lib/documentFile'
 import { buildVaultTree } from './lib/vaultTree'
 import { findMatchesInText } from './lib/vaultSearch'
@@ -93,6 +94,8 @@ function scheduleVaultChanged(
 function startWatching(context: WindowContext, state: VaultWindowState, folderPath: string): void {
   stopWatching(state)
   if (state.disposed) return
+  // 该窗口当前打开的文件夹也是媒体协议允许读取的根目录（切换文件夹时立即替换）。
+  noteVaultRoot(context, folderPath)
   let next: FSWatcher
   try {
     next = watch(folderPath, { recursive: true }, () => {
@@ -107,7 +110,10 @@ function startWatching(context: WindowContext, state: VaultWindowState, folderPa
   next.on('error', () => {
     if (state.watcher !== next) return
     stopWatching(state)
-    if (context.folderPath === folderPath) context.folderPath = null
+    if (context.folderPath === folderPath) {
+      context.folderPath = null
+      noteVaultRoot(context, null)
+    }
     broadcastVaultChanged(context, folderPath)
   })
 }

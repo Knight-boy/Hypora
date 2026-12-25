@@ -2,7 +2,7 @@ import { app, ipcMain, protocol } from 'electron'
 import { randomBytes } from 'node:crypto'
 import { constants as fsConstants, createReadStream } from 'node:fs'
 import { access, copyFile, mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
-import { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
+import { dirname, extname, isAbsolute, join, resolve } from 'node:path'
 import { Readable } from 'node:stream'
 import { IPC, type ImageSaveResult } from '../shared/ipc'
 import {
@@ -10,16 +10,29 @@ import {
   PENDING_ASSETS_PREFIX,
   mediaMimeType,
   normalizeImageExtension,
-  normalizeMediaExtension,
-  normalizeRootRelativeImagePath,
   rewritePendingImageRefs,
 } from '../shared/images'
 import { imageFileName } from './lib/imageFiles'
+import {
+  hasDocumentOrVaultRoots,
+  isAllowedMediaPath as isAllowedMediaPathInRoots,
+  isWithinRoot,
+  mediaRootCandidates as mediaRootCandidatesInRoots,
+  MediaRootRegistry,
+  normalizeAllowedMediaRelativePath,
+  type MediaRootView,
+} from './lib/mediaRoots'
+import {
+  getWindowContextByWebContents,
+  onWindowContextDispose,
+  type WindowContext,
+} from './windowState'
 
 const SCHEME = 'hypora-file'
 
-let documentDirectory: string | null = null
-let vaultDirectory: string | null = null
+const mediaRoots = new MediaRootRegistry()
+// 记录当前根目录状态属于哪些窗口上下文，避免 webContents id 复用或重复注册 disposer。
+const mediaRootContexts = new Map<number, WindowContext>()
 let pendingDirectory: string | null = null
 
 function errorMessage(error: unknown): string {
@@ -35,31 +48,69 @@ function pendingAssetsDir(): string {
   return pendingDirectory
 }
 
-function isWithinRoot(root: string, candidate: string): boolean {
-  const rel = relative(root, candidate)
-  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
+function ensureMediaRootContext(context: WindowContext): boolean {
+  const existing = mediaRootContexts.get(context.id)
+  if (existing === context) return true
+  if (existing !== undefined) {
+    mediaRootContexts.delete(context.id)
+    mediaRoots.removeWindow(context.id)
+  }
+  mediaRootContexts.set(context.id, context)
+  mediaRoots.setDocumentDirectory(context.id, null)
+  mediaRoots.setVaultDirectory(context.id, null)
+  onWindowContextDispose(context, () => {
+    if (mediaRootContexts.get(context.id) !== context) return
+    mediaRootContexts.delete(context.id)
+    mediaRoots.removeWindow(context.id)
+  })
+  // 上下文在调用时已经销毁的情况下 disposer 会同步执行。
+  return mediaRootContexts.get(context.id) === context
+}
+
+function currentMediaRootView(): MediaRootView {
+  return mediaRoots.view(pendingAssetsDir())
 }
 
 function isAllowedMediaPath(candidate: string): boolean {
-  const resolved = resolve(candidate)
-  const roots = [documentDirectory, vaultDirectory, pendingAssetsDir()]
-  if (roots.some((root) => root !== null && isWithinRoot(root, resolved))) return true
-  // 文档中的相对路径可以用 ../ 指向文档目录之外；只放行图片/音视频扩展名，避免把协议变成任意文件读取接口。
-  return documentDirectory !== null && normalizeMediaExtension(extname(resolved)) !== null
+  return isAllowedMediaPathInRoots(candidate, currentMediaRootView())
 }
 
-// 由主进程根据已成功的文档读写更新允许读取的目录，渲染进程无法指定。
-export function noteDocumentRoot(filePath: string): void {
-  documentDirectory = dirname(resolve(filePath))
+// 由主进程根据已成功的文档读写更新该窗口允许读取的目录，渲染进程无法指定。
+export function noteDocumentRoot(context: WindowContext, filePath: string): void {
+  if (!ensureMediaRootContext(context)) return
+  mediaRoots.setDocumentDirectory(context.id, dirname(resolve(filePath)))
+  context.activeDocumentPath = filePath
 }
 
-// 渲染进程在标签激活时通知当前文档路径，决定新图片写入哪个 assets 目录。
-export function setActiveDocument(filePath: string | null): void {
-  documentDirectory = filePath === null ? null : dirname(resolve(filePath))
+// 渲染进程在标签激活时通知该窗口当前文档路径，决定新图片写入哪个 assets 目录。
+export function setActiveDocument(context: WindowContext, filePath: string | null): void {
+  if (!ensureMediaRootContext(context)) return
+  mediaRoots.setDocumentDirectory(context.id, filePath === null ? null : dirname(resolve(filePath)))
+  context.activeDocumentPath = filePath
 }
 
-export function noteVaultRoot(folderPath: string): void {
-  vaultDirectory = resolve(folderPath)
+// 只清空指定窗口的当前文档路径，不影响其他窗口或该窗口已打开的文件夹。
+export function clearDocumentRoot(context: WindowContext): void {
+  if (mediaRootContexts.get(context.id) === context) {
+    mediaRoots.setDocumentDirectory(context.id, null)
+  }
+  context.activeDocumentPath = null
+}
+
+export function noteVaultRoot(context: WindowContext, folderPath: string | null): void {
+  if (folderPath === null) {
+    if (mediaRootContexts.get(context.id) === context) {
+      mediaRoots.setVaultDirectory(context.id, null)
+    }
+    return
+  }
+  if (!ensureMediaRootContext(context)) return
+  mediaRoots.setVaultDirectory(context.id, resolve(folderPath))
+}
+
+function documentDirectoryFor(context: WindowContext): string | null {
+  if (mediaRootContexts.get(context.id) !== context) return null
+  return mediaRoots.documentDirectory(context.id)
 }
 
 export function registerImageScheme(): void {
@@ -77,11 +128,16 @@ function toBytes(data: unknown): Buffer | null {
   return null
 }
 
-async function writeImageBytes(bytes: Buffer, extension: string): Promise<ImageSaveResult> {
+async function writeImageBytes(
+  context: WindowContext,
+  bytes: Buffer,
+  extension: string,
+): Promise<ImageSaveResult> {
   const normalized = normalizeImageExtension(extension)
   if (normalized === null) return { ok: false, message: '不支持的图片格式' }
   if (bytes.length === 0) return { ok: false, message: '图片内容为空' }
 
+  const documentDirectory = documentDirectoryFor(context)
   let targetDirectory: string
   let relativePrefix: string
   if (documentDirectory === null) {
@@ -186,25 +242,6 @@ function protocolError(status: number): Response {
   return new Response(null, { status, headers: PROTOCOL_HEADERS })
 }
 
-function mediaRootCandidates(base: string | null): string[] {
-  const roots: string[] = []
-  const addChain = (start: string | null): void => {
-    if (start === null || start === '') return
-    let current = resolve(start)
-    while (true) {
-      const key = current.toLowerCase()
-      if (!roots.some((root) => root.toLowerCase() === key)) roots.push(current)
-      const parent = dirname(current)
-      if (parent === current) break
-      current = parent
-    }
-  }
-  addChain(base)
-  addChain(documentDirectory)
-  addChain(vaultDirectory)
-  return roots
-}
-
 function parseRangeHeader(header: string, size: number): { start: number; end: number } | 'unsatisfiable' | null {
   const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim())
   if (match === null) return null
@@ -258,8 +295,13 @@ function requestedBase(url: URL): string | null {
   return baseParam !== null && baseParam.length > 0 && isAbsolute(baseParam) ? baseParam : null
 }
 
-async function findMediaInRoots(base: string | null, relativePath: string, request: Request): Promise<Response | null> {
-  for (const root of mediaRootCandidates(base)) {
+async function findMediaInRoots(
+  base: string | null,
+  relativePath: string,
+  request: Request,
+  view: MediaRootView,
+): Promise<Response | null> {
+  for (const root of mediaRootCandidatesInRoots(base, view)) {
     const candidate = resolve(root, relativePath)
     if (!isWithinRoot(root, candidate)) continue
     try {
@@ -271,12 +313,13 @@ async function findMediaInRoots(base: string | null, relativePath: string, reque
   return null
 }
 
-// 根相对引用（如 /assets/x.png）从文档目录开始逐级向上查找，兼容博客等仓库根目录存放 assets 的结构。
+// 根相对引用（如 /assets/x.png）从文档或活跃窗口根目录开始逐级向上查找，兼容博客等仓库根目录存放 assets 的结构。
 async function handleRootRelativeMediaRequest(url: URL, decoded: string, request: Request): Promise<Response> {
-  if (documentDirectory === null && vaultDirectory === null) return protocolError(403)
-  const relativePath = normalizeRootRelativeImagePath(decoded)
-  if (relativePath === null || normalizeMediaExtension(extname(relativePath)) === null) return protocolError(403)
-  const response = await findMediaInRoots(requestedBase(url), relativePath, request)
+  const view = currentMediaRootView()
+  if (!hasDocumentOrVaultRoots(view)) return protocolError(403)
+  const relativePath = normalizeAllowedMediaRelativePath(decoded)
+  if (relativePath === null) return protocolError(403)
+  const response = await findMediaInRoots(requestedBase(url), relativePath, request, view)
   return response ?? protocolError(404)
 }
 
@@ -289,10 +332,11 @@ async function handleLocalMediaRequest(url: URL, decoded: string, request: Reque
   }
   const fallbackParam = url.searchParams.get('fallback')
   if (fallbackParam === null || fallbackParam.length === 0) return protocolError(404)
-  if (documentDirectory === null && vaultDirectory === null) return protocolError(404)
-  const relativePath = normalizeRootRelativeImagePath(fallbackParam)
-  if (relativePath === null || normalizeMediaExtension(extname(relativePath)) === null) return protocolError(404)
-  const response = await findMediaInRoots(requestedBase(url), relativePath, request)
+  const view = currentMediaRootView()
+  if (!hasDocumentOrVaultRoots(view)) return protocolError(404)
+  const relativePath = normalizeAllowedMediaRelativePath(fallbackParam)
+  if (relativePath === null) return protocolError(404)
+  const response = await findMediaInRoots(requestedBase(url), relativePath, request, view)
   return response ?? protocolError(404)
 }
 
@@ -317,7 +361,9 @@ export function registerImageIpc(): void {
 
   protocol.handle(SCHEME, handleProtocolRequest)
 
-  ipcMain.handle(IPC.saveImage, async (_event, payload: unknown): Promise<ImageSaveResult> => {
+  ipcMain.handle(IPC.saveImage, async (event, payload: unknown): Promise<ImageSaveResult> => {
+    const context = getWindowContextByWebContents(event.sender)
+    if (context === null) return { ok: false, message: '窗口不可用' }
     if (typeof payload !== 'object' || payload === null) {
       return { ok: false, message: '无效的图片参数' }
     }
@@ -325,10 +371,12 @@ export function registerImageIpc(): void {
     if (typeof extension !== 'string') return { ok: false, message: '缺少图片扩展名' }
     const bytes = toBytes(data)
     if (bytes === null) return { ok: false, message: '无效的图片数据' }
-    return writeImageBytes(bytes, extension)
+    return writeImageBytes(context, bytes, extension)
   })
 
-  ipcMain.handle(IPC.importImage, async (_event, payload: unknown): Promise<ImageSaveResult> => {
+  ipcMain.handle(IPC.importImage, async (event, payload: unknown): Promise<ImageSaveResult> => {
+    const context = getWindowContextByWebContents(event.sender)
+    if (context === null) return { ok: false, message: '窗口不可用' }
     if (typeof payload !== 'object' || payload === null) {
       return { ok: false, message: '无效的图片参数' }
     }
@@ -340,13 +388,15 @@ export function registerImageIpc(): void {
     if (extension === null) return { ok: false, message: '不是支持的图片文件' }
     try {
       const bytes = await readFile(filePath)
-      return writeImageBytes(bytes, extension)
+      return writeImageBytes(context, bytes, extension)
     } catch (error) {
       return { ok: false, message: errorMessage(error) }
     }
   })
 
-  ipcMain.handle(IPC.clearCurrentDocument, async (): Promise<void> => {
-    documentDirectory = null
+  ipcMain.handle(IPC.clearCurrentDocument, async (event): Promise<void> => {
+    const context = getWindowContextByWebContents(event.sender)
+    if (context === null) return
+    clearDocumentRoot(context)
   })
 }

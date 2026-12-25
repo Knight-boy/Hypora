@@ -2,7 +2,22 @@ import { existsSync, promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
-import { launchAppWithUserData, tmpDir } from './helpers'
+import { launchApp, launchAppWithUserData, tmpDir } from './helpers'
+
+const PNG_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+
+async function pasteImage(page: Page): Promise<void> {
+  await page.locator('#app .ProseMirror').click()
+  await page.evaluate((b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+    const dt = new DataTransfer()
+    dt.items.add(new File([bytes], 'shot.png', { type: 'image/png' }))
+    const ev = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(ev, 'clipboardData', { value: dt })
+    document.querySelector('.ProseMirror')!.dispatchEvent(ev)
+  }, PNG_BASE64)
+}
 
 async function createVaultFolder(): Promise<{ folder: string; file: string }> {
   const folder = tmpDir()
@@ -439,4 +454,186 @@ test('重启后主窗口恢复自己的文件夹，不被次级窗口文件夹�
     .poll(() => restored.evaluate(() => window.hypora.getSettings().then((settings) => settings.lastFolder)))
     .toBe(folderA.folder)
   await restarted.close()
+})
+
+test('两个窗口打开同一文件时外部修改同步且关闭窗口不影响另一方监听', async () => {
+  const { file } = await createNoteFolder('shared.md', '# 共享文档\n\n初始内容\n')
+  const app = await launchApp(file)
+  const primary = await app.firstWindow()
+  await expect(primary).toHaveTitle('shared - Hypora')
+  const primaryId = await primaryWindowId(app)
+
+  // 关闭自动保存，确保脏文档冲突提示是确定性的；重新载入让渲染进程读取到该设置。
+  await primary.evaluate(() => window.hypora.updateSettings({ autoSave: false }))
+  await primary.reload()
+  await expect(primary).toHaveTitle('shared - Hypora')
+
+  const second = await createSecondWindow(app, () => primary.evaluate(() => window.hypora.newWindow()))
+  await expect.poll(() => app.windows().length).toBe(2)
+  await app.evaluate(({ dialog }, path) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
+  }, file)
+  await second.keyboard.press('Control+O')
+  await expect(second).toHaveTitle('shared - Hypora')
+  await expect(second.locator('#app .ProseMirror')).toContainText('初始内容')
+
+  // A 修改并保存，B（干净）自动重新载入新内容，不显示冲突提示。
+  await primary.locator('#app .ProseMirror').click()
+  await primary.keyboard.press('Control+End')
+  await primary.keyboard.insertText('A保存内容')
+  await expect(primary).toHaveTitle('shared * - Hypora')
+  await primary.keyboard.press('Control+S')
+  await expect(primary).toHaveTitle('shared - Hypora')
+  expect(await fs.readFile(file, 'utf8')).toContain('A保存内容')
+  await expect(second.locator('#app .ProseMirror')).toContainText('A保存内容')
+  await expect(second).toHaveTitle('shared - Hypora')
+  await expect(second.getByText('文件已被其他程序修改')).toHaveCount(0)
+
+  // B 修改但不保存，A 再次保存后 B 提示外部修改冲突且本地内容未丢。
+  await second.locator('#app .ProseMirror').click()
+  await second.keyboard.press('Control+End')
+  await second.keyboard.insertText('B未保存内容')
+  await expect(second).toHaveTitle('shared * - Hypora')
+  await primary.locator('#app .ProseMirror').click()
+  await primary.keyboard.press('Control+End')
+  await primary.keyboard.insertText('A再次保存')
+  await expect(primary).toHaveTitle('shared * - Hypora')
+  await primary.keyboard.press('Control+S')
+  await expect(primary).toHaveTitle('shared - Hypora')
+  expect(await fs.readFile(file, 'utf8')).toContain('A再次保存')
+
+  await expect(second.getByText('文件已被其他程序修改')).toBeVisible()
+  await expect(second.locator('#app .ProseMirror')).toContainText('B未保存内容')
+  await second.getByRole('button', { name: '保留我的版本' }).click()
+  await expect(second.getByText('文件已被其他程序修改')).toHaveCount(0)
+  await expect(second.locator('#app .ProseMirror')).toContainText('B未保存内容')
+
+  // 关闭 B 后 A 仍可编辑保存，且 A 的文件监听仍然有效。
+  const secondaryId = await secondaryWindowId(app, primaryId)
+  expect(secondaryId).not.toBeNull()
+  await closeWindowById(app, secondaryId!)
+  await expect.poll(() => app.windows().length).toBe(1)
+  await expect(primary).toHaveTitle('shared - Hypora')
+
+  await primary.locator('#app .ProseMirror').click()
+  await primary.keyboard.press('Control+End')
+  await primary.keyboard.insertText('关闭B后保存')
+  await expect(primary).toHaveTitle('shared * - Hypora')
+  await primary.keyboard.press('Control+S')
+  await expect(primary).toHaveTitle('shared - Hypora')
+  expect(await fs.readFile(file, 'utf8')).toContain('关闭B后保存')
+
+  await fs.writeFile(file, '# 关闭后外部写入\n', 'utf8')
+  await expect(primary.locator('#app h1')).toHaveText('关闭后外部写入')
+  await app.close()
+})
+
+test('多窗口图片分别写入各自文档 assets，媒体根目录并集随窗口关闭收回', async () => {
+  const userData = tmpDir()
+  const folderA = await createNoteFolder(
+    'A.md',
+    '# A\n\n主窗口文档内容\n\n![outside](C:/Windows/win.ini)\n',
+  )
+  const folderB = await createNoteFolder('B.md', '# B\n\n次级窗口文档内容\n')
+  const keepA = path.join(folderA.folder, 'keep.txt')
+  const secretB = path.join(folderB.folder, 'secret.txt')
+  await fs.writeFile(keepA, 'from-a', 'utf8')
+  await fs.writeFile(secretB, 'from-b', 'utf8')
+  const outsideDir = tmpDir()
+  const outsideFile = path.join(outsideDir, 'outside.txt')
+  await fs.writeFile(outsideFile, 'outside', 'utf8')
+
+  const app = await launchAppWithUserData(userData)
+  const primary = await app.firstWindow()
+  await expect(primary.locator('#app')).toBeVisible()
+  const primaryId = await primaryWindowId(app)
+
+  await openFolder(app, primary, folderA.folder)
+  await expect(primary.locator('.vault-sidebar .vault-file', { hasText: 'A.md' })).toBeVisible()
+  await primary.locator('.vault-sidebar .vault-file', { hasText: 'A.md' }).click()
+  await expect(primary).toHaveTitle('A - Hypora')
+  // 所有活动根目录之外的绝对路径图片显示占位与路径文本。
+  await expect(primary.locator('#app .hypora-image-placeholder')).toHaveText('C:/Windows/win.ini')
+
+  const second = await createSecondWindow(app, () => primary.keyboard.press('Control+Shift+N'))
+  await expect.poll(() => app.windows().length).toBe(2)
+  await openFolder(app, second, folderB.folder)
+  await expect(second.locator('.vault-sidebar .vault-file', { hasText: 'B.md' })).toBeVisible()
+  await second.locator('.vault-sidebar .vault-file', { hasText: 'B.md' }).click()
+  await expect(second).toHaveTitle('B - Hypora')
+
+  // 两个窗口各自粘贴图片，分别落到自己文档目录的 assets/。
+  await pasteImage(primary)
+  await pasteImage(second)
+  await expect
+    .poll(async () => (await fs.readdir(path.join(folderA.folder, 'assets')).catch(() => [])).length)
+    .toBe(1)
+  await expect
+    .poll(async () => (await fs.readdir(path.join(folderB.folder, 'assets')).catch(() => [])).length)
+    .toBe(1)
+  const assetsA = await fs.readdir(path.join(folderA.folder, 'assets'))
+  const assetsB = await fs.readdir(path.join(folderB.folder, 'assets'))
+  expect(assetsA[0]).toMatch(/\.png$/)
+  expect(assetsB[0]).toMatch(/\.png$/)
+
+  // 各自文档引用本窗口 assets 下的相对路径图片并正常显示。
+  for (const [page, asset] of [
+    [primary, assetsA[0]],
+    [second, assetsB[0]],
+  ] as const) {
+    await expect
+      .poll(() => page.evaluate(() => (window as any).__editor.getMarkdown() as string))
+      .toContain(`assets/${asset}`)
+    const markdown = await page.evaluate(() => (window as any).__editor.getMarkdown() as string)
+    expect(markdown).not.toContain('pending-assets/')
+    const img = page.locator('#app .hypora-image-node img')
+    await expect(img).toHaveCount(1)
+    await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0)
+  }
+  await primary.keyboard.press('Control+S')
+  await expect(primary).toHaveTitle('A - Hypora')
+  await second.keyboard.press('Control+S')
+  await expect(second).toHaveTitle('B - Hypora')
+  expect(await fs.readFile(folderA.file, 'utf8')).toContain(`assets/${assetsA[0]}`)
+  expect(await fs.readFile(folderB.file, 'utf8')).toContain(`assets/${assetsB[0]}`)
+
+  // 媒体协议允许所有活跃窗口根目录的并集：A 可读取 B 文件夹根目录内的文件，但拒绝所有根目录之外的路径。
+  const protocolUrls = {
+    keepA: 'hypora-file://local/' + encodeURIComponent(keepA),
+    secretB: 'hypora-file://local/' + encodeURIComponent(secretB),
+    outside: 'hypora-file://local/' + encodeURIComponent(outsideFile),
+    traversal: 'hypora-file://local-root/' + encodeURIComponent('../../Windows/win.png'),
+  }
+  const fetchStatuses = (page: Page) =>
+    page.evaluate(async (urls) => {
+      const status = async (url: string) => (await fetch(url)).status
+      return {
+        keepA: await status(urls.keepA),
+        secretB: await status(urls.secretB),
+        outside: await status(urls.outside),
+        traversal: await status(urls.traversal),
+      }
+    }, protocolUrls)
+  expect(await fetchStatuses(primary)).toEqual({
+    keepA: 200,
+    secretB: 200,
+    outside: 403,
+    traversal: 403,
+  })
+
+  // 关闭次级窗口后，它的根目录立即从协议允许集合中收回，主窗口根目录仍可用。
+  const secondaryId = await secondaryWindowId(app, primaryId)
+  expect(secondaryId).not.toBeNull()
+  await closeWindowById(app, secondaryId!)
+  await expect.poll(() => app.windows().length).toBe(1)
+  expect(await fetchStatuses(primary)).toEqual({
+    keepA: 200,
+    secretB: 403,
+    outside: 403,
+    traversal: 403,
+  })
+  const remainingImg = primary.locator('#app .hypora-image-node img')
+  await expect(remainingImg).toHaveCount(1)
+  await expect.poll(() => remainingImg.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0)
+  await app.close()
 })

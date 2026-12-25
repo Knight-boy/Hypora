@@ -88,3 +88,17 @@ test('重新 arm 同一文件会重置基线且不产生重复监听', async () 
   expect(events.filter((event) => event.filePath === a)).toHaveLength(1)
   watchers.unwatch(a)
 })
+
+test('dispose 停止所有文件监听并清理定时器', async () => {
+  const { a, b } = setup()
+  const events: ExternalChange[] = []
+  const watchers = createDocumentWatchers((change) => events.push(change))
+  watchers.arm(a, 'A1')
+  watchers.arm(b, 'B1')
+
+  watchers.dispose()
+  writeFileSync(a, 'A2', 'utf8')
+  writeFileSync(b, 'B2', 'utf8')
+  await new Promise((resolve) => setTimeout(resolve, 400))
+  expect(events).toEqual([])
+})

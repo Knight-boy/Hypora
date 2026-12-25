@@ -10,6 +10,7 @@ export type ExternalChangeListener = (change: ExternalChange) => void
 export interface DocumentWatchers {
   arm(filePath: string, baselineContent: string): void
   unwatch(filePath: string): void
+  dispose(): void
 }
 
 interface WatchState {
@@ -155,5 +156,10 @@ export function createDocumentWatchers(listener: ExternalChangeListener): Docume
     scheduleCheck(state, 0)
   }
 
-  return { arm, unwatch }
+  function dispose(): void {
+    for (const state of states.values()) stopState(state)
+    states.clear()
+  }
+
+  return { arm, unwatch, dispose }
 }
