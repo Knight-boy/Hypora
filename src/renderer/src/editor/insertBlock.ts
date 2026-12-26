@@ -4,6 +4,12 @@ import { TextSelection, type Command, type Transaction } from '@milkdown/kit/pro
 
 export type InsertBlockKind =
   | 'paragraph'
+  | 'heading1'
+  | 'heading2'
+  | 'heading3'
+  | 'heading4'
+  | 'heading5'
+  | 'heading6'
   | 'codeBlock'
   | 'blockquote'
   | 'bulletList'
@@ -22,10 +28,23 @@ function insertAfterBlock(state: Parameters<Command>[0], create: () => import('@
   return tr.scrollIntoView()
 }
 
+const HEADING_LEVELS: Partial<Record<InsertBlockKind, number>> = {
+  heading1: 1,
+  heading2: 2,
+  heading3: 3,
+  heading4: 4,
+  heading5: 5,
+  heading6: 6,
+}
+
 export const insertBlockCommand =
   (kind: InsertBlockKind): Command =>
   (state, dispatch) => {
     const { schema } = state
+    const headingLevel = HEADING_LEVELS[kind]
+    if (headingLevel !== undefined) {
+      return setBlockType(schema.nodes.heading, { level: headingLevel })(state, dispatch)
+    }
     switch (kind) {
       case 'paragraph': {
         const tr = insertAfterBlock(state, () => schema.nodes.paragraph.create())

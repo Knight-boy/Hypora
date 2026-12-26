@@ -338,6 +338,12 @@ test('合并与拆分单元格，保存为 Markdown 时展开且不丢内容', a
 
 const insertMenuCases: { id: string; name: string; selector: string; count: number }[] = [
   { id: 'insert-paragraph', name: '段落', selector: 'p', count: 2 },
+  { id: 'insert-heading-1', name: '一级标题', selector: 'h1', count: 1 },
+  { id: 'insert-heading-2', name: '二级标题', selector: 'h2', count: 1 },
+  { id: 'insert-heading-3', name: '三级标题', selector: 'h3', count: 1 },
+  { id: 'insert-heading-4', name: '四级标题', selector: 'h4', count: 1 },
+  { id: 'insert-heading-5', name: '五级标题', selector: 'h5', count: 1 },
+  { id: 'insert-heading-6', name: '六级标题', selector: 'h6', count: 1 },
   { id: 'insert-code-block', name: '代码块', selector: 'pre', count: 1 },
   { id: 'insert-blockquote', name: '引用', selector: 'blockquote', count: 1 },
   { id: 'insert-bullet-list', name: '无序列表', selector: 'ul', count: 1 },

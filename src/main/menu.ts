@@ -126,6 +126,36 @@ export function installApplicationMenu(): void {
           click: () => sendMenuAction('insertParagraph'),
         },
         {
+          label: '一级标题',
+          id: 'insert-heading-1',
+          click: () => sendMenuAction('insertHeading1'),
+        },
+        {
+          label: '二级标题',
+          id: 'insert-heading-2',
+          click: () => sendMenuAction('insertHeading2'),
+        },
+        {
+          label: '三级标题',
+          id: 'insert-heading-3',
+          click: () => sendMenuAction('insertHeading3'),
+        },
+        {
+          label: '四级标题',
+          id: 'insert-heading-4',
+          click: () => sendMenuAction('insertHeading4'),
+        },
+        {
+          label: '五级标题',
+          id: 'insert-heading-5',
+          click: () => sendMenuAction('insertHeading5'),
+        },
+        {
+          label: '六级标题',
+          id: 'insert-heading-6',
+          click: () => sendMenuAction('insertHeading6'),
+        },
+        {
           label: '代码块',
           id: 'insert-code-block',
           click: () => sendMenuAction('insertCodeBlock'),

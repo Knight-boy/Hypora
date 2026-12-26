@@ -141,6 +141,12 @@ const RECOVERY_DEBOUNCE_MS = 1000
 
 const INSERT_BLOCK_ACTIONS: Partial<Record<MenuAction, InsertBlockKind>> = {
   insertParagraph: 'paragraph',
+  insertHeading1: 'heading1',
+  insertHeading2: 'heading2',
+  insertHeading3: 'heading3',
+  insertHeading4: 'heading4',
+  insertHeading5: 'heading5',
+  insertHeading6: 'heading6',
   insertCodeBlock: 'codeBlock',
   insertBlockquote: 'blockquote',
   insertBulletList: 'bulletList',
