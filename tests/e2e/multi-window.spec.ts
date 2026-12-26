@@ -1471,6 +1471,133 @@ test('主窗口连续恢复同路径多个遗留副本不会互相覆盖，保�
   await app4.close()
 })
 
+test('保存进行中先后恢复两个遗留来源再恢复原来源时不会删除该来源', async () => {
+  const userData = tmpDir()
+  const { file } = await createNoteFolder('shared.md', '# 共享文档\n\n初始内容\n')
+  const app1 = await launchAppWithUserData(userData, file)
+  const primary = await app1.firstWindow()
+  await expect(primary).toHaveTitle('shared - Hypora')
+  await primary.evaluate(() => window.hypora.updateSettings({ autoSave: false }))
+  await primary.reload()
+  await expect(primary).toHaveTitle('shared - Hypora')
+  await expect(primary.locator('#app .ProseMirror')).toContainText('初始内容')
+  const second = await createSecondWindow(app1, () => primary.evaluate(() => window.hypora.newWindow()))
+  await expect.poll(() => app1.windows().length).toBe(2)
+  await app1.evaluate(({ dialog }, target) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [target] })
+  }, file)
+  await second.keyboard.press('Control+O')
+  await expect(second).toHaveTitle('shared - Hypora')
+  await expect(second.locator('#app .ProseMirror')).toContainText('初始内容')
+
+  await primary.locator('#app .ProseMirror').click()
+  await primary.keyboard.press('Control+End')
+  await primary.keyboard.insertText('旧主窗口来源A')
+  await expect(primary).toHaveTitle('shared * - Hypora')
+  await second.locator('#app .ProseMirror').click()
+  await second.keyboard.press('Control+End')
+  await second.keyboard.insertText('旧次级窗口来源B')
+  await expect(second).toHaveTitle('shared * - Hypora')
+  await expect
+    .poll(() => primary.evaluate(() => window.hypora.listRecoveries().then((list) => list.length)), { timeout: 15000 })
+    .toBe(1)
+  await expect
+    .poll(() => second.evaluate(() => window.hypora.listRecoveries().then((list) => list.length)), { timeout: 15000 })
+    .toBe(1)
+  app1.process().kill()
+  await app1.close().catch(() => undefined)
+
+  const app2 = await launchAppWithUserData(userData, file)
+  const restarted = await app2.firstWindow()
+  await expect(restarted).toHaveTitle('shared - Hypora')
+  await expect(restarted.locator('#app .ProseMirror')).toContainText('初始内容')
+  await expect
+    .poll(() => restarted.evaluate(() => window.hypora.listRecoveries().then((list) => list.length)))
+    .toBe(2)
+  const orphans = await restarted.evaluate(() => window.hypora.listRecoveries())
+  const markerOf = async (id: string): Promise<string> => {
+    const content = await restarted.evaluate((target) => window.hypora.readRecovery(target), id)
+    return content?.markdown ?? ''
+  }
+  const markers = new Map<string, string>()
+  for (const entry of orphans) markers.set(entry.id, await markerOf(entry.id))
+  await expect(restarted.locator('.recovery-item')).toHaveCount(2)
+  await restarted.locator('.recovery-item button', { hasText: '恢复' }).first().click()
+  await expect(restarted.locator('#app .status-dirty')).toBeVisible()
+  await expect(restarted.locator('#app .ProseMirror')).toContainText(/旧主窗口来源A|旧次级窗口来源B/)
+  const firstText = await restarted.locator('#app .ProseMirror').innerText()
+  const markerA = firstText.includes('旧主窗口来源A') ? '旧主窗口来源A' : '旧次级窗口来源B'
+  const markerB = markerA === '旧主窗口来源A' ? '旧次级窗口来源B' : '旧主窗口来源A'
+  const sourceA = orphans.find((entry) => markers.get(entry.id)?.includes(markerA))
+  expect(sourceA).toBeDefined()
+
+  await restarted.locator('#app .ProseMirror').click()
+  await restarted.keyboard.press('Control+End')
+  await restarted.keyboard.insertText('_已编辑')
+  await expect(restarted.locator('#app .ProseMirror')).toContainText(`${markerA}_已编辑`)
+  await app2.evaluate(({ ipcMain }) => {
+    const g = globalThis as unknown as {
+      __writeStarted: boolean
+      __releaseWrite: (() => void) | null
+    }
+    g.__writeStarted = false
+    g.__releaseWrite = null
+    ipcMain.removeHandler('document:write')
+    ipcMain.handle('document:write', async (_event, filePath: string, content: string) => {
+      g.__writeStarted = true
+      await new Promise<void>((resolve) => {
+        g.__releaseWrite = resolve
+      })
+      const fs = process.getBuiltinModule('node:fs') as typeof import('node:fs')
+      fs.writeFileSync(filePath, content, 'utf8')
+      return { ok: true, content }
+    })
+  })
+  await restarted.keyboard.press('Control+S')
+  await expect
+    .poll(() => app2.evaluate(() => (globalThis as unknown as { __writeStarted?: boolean }).__writeStarted === true))
+    .toBe(true)
+
+  // 保存写入挂起期间先恢复另一条遗留副本，再恢复回原来源 A。
+  await restarted.locator('.recovery-item button', { hasText: '恢复' }).click()
+  await expect(restarted.locator('#app .ProseMirror')).toContainText(markerB)
+  await expect(restarted.locator('.recovery-item')).toHaveCount(1)
+  await restarted.locator('.recovery-item button', { hasText: '恢复' }).click()
+  await expect(restarted.locator('#app .ProseMirror')).toContainText(markerA)
+  await expect(restarted.locator('#app .ProseMirror')).not.toContainText(markerB)
+
+  await app2.evaluate(() => {
+    ;(globalThis as unknown as { __releaseWrite?: (() => void) | null }).__releaseWrite?.()
+  })
+  await expect.poll(() => fs.readFile(file, 'utf8'), { timeout: 5000 }).toContain(`${markerA}_已编辑`)
+  await expect(restarted.locator('#app .status-dirty')).toBeVisible()
+  await expect
+    .poll(
+      () =>
+        restarted.evaluate(
+          (id) => window.hypora.readRecovery(id).then((content) => content?.markdown ?? ''),
+          sourceA!.id,
+        ),
+    )
+    .toContain(markerA)
+  expect(await markerOf(sourceA!.id)).not.toContain('_已编辑')
+
+  app2.process().kill()
+  await app2.close().catch(() => undefined)
+  const app3 = await launchAppWithUserData(userData, file)
+  const page3 = await app3.firstWindow()
+  await expect(page3).toHaveTitle('shared - Hypora')
+  await expect
+    .poll(() =>
+      page3.evaluate(
+        (id) => window.hypora.readRecovery(id).then((content) => content?.markdown ?? ''),
+        sourceA!.id,
+      ),
+    )
+    .toContain(markerA)
+  await app3.close()
+})
+
 test('主窗口存在当前窗口未保存快照时恢复遗留副本，两者都保留直到保存', async () => {
   const userData = tmpDir()
   const { file } = await createNoteFolder('shared.md', '# 共享文档\n\n初始内容\n')

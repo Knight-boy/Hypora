@@ -330,6 +330,69 @@ test('恢复读取进行中隐藏待恢复条目，恢复来源保持可恢复',
   await app3.close()
 })
 
+test('未命名保存期间生成的恢复副本在保存完成后清除', async () => {
+  const userData = tmpDir()
+  const target = join(tmpDir(), '未命名保存.md')
+  const app = await launchAppWithUserData(userData)
+  const page = await app.firstWindow()
+  await expect(page.locator('#app')).toBeVisible()
+  await page.evaluate(() => window.hypora.updateSettings({ autoSave: false }))
+  await page.reload()
+  await expect(page.locator('#app')).toBeVisible()
+  await page.keyboard.press('Control+N')
+  await expect(page.locator('#app .ProseMirror')).toBeVisible()
+  await page.locator('#app .ProseMirror').click()
+  await page.keyboard.insertText('未命名保存期间快照')
+  await expect(page).toHaveTitle('未命名 * - Hypora')
+  await app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath })
+  }, target)
+  await app.evaluate(({ ipcMain }) => {
+    const g = globalThis as unknown as {
+      __writeStarted: boolean
+      __releaseWrite: (() => void) | null
+    }
+    g.__writeStarted = false
+    g.__releaseWrite = null
+    ipcMain.removeHandler('document:write')
+    ipcMain.handle('document:write', async (_event, filePath: string, content: string) => {
+      g.__writeStarted = true
+      await new Promise<void>((resolve) => {
+        g.__releaseWrite = resolve
+      })
+      const fs = process.getBuiltinModule('node:fs') as typeof import('node:fs')
+      fs.writeFileSync(filePath, content, 'utf8')
+      return { ok: true, content }
+    })
+  })
+  await page.keyboard.press('Control+S')
+  await expect
+    .poll(() => app.evaluate(() => (globalThis as unknown as { __writeStarted?: boolean }).__writeStarted === true))
+    .toBe(true)
+  await expect
+    .poll(() => page.evaluate(() => window.hypora.listRecoveries().then((list) => list.length)), { timeout: 5000 })
+    .toBe(1)
+  const [entry] = await page.evaluate(() => window.hypora.listRecoveries())
+  expect(entry.kind).toBe('untitled')
+  await app.evaluate(() => {
+    ;(globalThis as unknown as { __releaseWrite?: (() => void) | null }).__releaseWrite?.()
+  })
+  await expect.poll(() => existsSync(target)).toBe(true)
+  expect(readFileSync(target, 'utf8')).toContain('未命名保存期间快照')
+  await expect
+    .poll(() => page.evaluate(() => window.hypora.listRecoveries().then((list) => list.length)))
+    .toBe(0)
+  await expect(page.locator('.recovery-item')).toHaveCount(0)
+  app.process().kill()
+  await app.close().catch(() => undefined)
+
+  const restarted = await launchAppWithUserData(userData)
+  const page2 = await restarted.firstWindow()
+  await expect(page2.locator('#app')).toBeVisible()
+  await expect(page2.locator('.recovery-item')).toHaveCount(0)
+  await restarted.close()
+})
+
 test('保存进行中恢复同路径遗留副本不会删除新恢复来源', async () => {
   const userData = tmpDir()
   const file = await copyFixture('basic.md')

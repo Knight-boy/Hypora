@@ -18,6 +18,8 @@ export type Tab = {
   untitledRecoveryId: string | null
   // 从恢复横幅载入的文件恢复副本 ID：保存/关闭/另存为/重命名/加载磁盘版本时按 ID 精确清理。
   fileRecoverySourceId: string | null
+  // 每次恢复来源赋值/清空都递增，用于识别保存期间 A→B→A 这类来源变化。
+  fileRecoverySourceRevision: number
   pinned: boolean
 }
 
@@ -38,6 +40,7 @@ export type TabsAction =
       markdown: string
       keepContent?: boolean
       savedFileRecoverySourceId: string | null
+      savedFileRecoverySourceRevision: number
     }
   | { type: 'saveFailed'; id: string; message: string }
   | {
@@ -131,6 +134,10 @@ export function tabsReducer(state: TabsState, action: TabsAction): TabsState {
     case 'saveSucceeded':
       return updateTab(state, action.id, (tab) => {
         const keepNewerContent = action.keepContent === true && tab.markdown !== action.markdown
+        // 写入期间若标签已切换（含 A→B→A 后回到同一 ID）到新的恢复来源，旧保存完成不能清掉来源跟踪。
+        const sourceUnchanged =
+          tab.fileRecoverySourceId === action.savedFileRecoverySourceId &&
+          tab.fileRecoverySourceRevision === action.savedFileRecoverySourceRevision
         return {
           ...tab,
           filePath: action.filePath,
@@ -141,11 +148,10 @@ export function tabsReducer(state: TabsState, action: TabsAction): TabsState {
           markdown: keepNewerContent ? tab.markdown : action.markdown,
           savedMarkdown: action.markdown,
           diskBaseline: action.markdown,
-          // 写入期间若标签已切换到新的恢复来源，旧保存完成不能清掉新来源跟踪。
-          fileRecoverySourceId:
-            tab.fileRecoverySourceId === action.savedFileRecoverySourceId
-              ? null
-              : tab.fileRecoverySourceId,
+          fileRecoverySourceId: sourceUnchanged ? null : tab.fileRecoverySourceId,
+          fileRecoverySourceRevision: sourceUnchanged
+            ? tab.fileRecoverySourceRevision + 1
+            : tab.fileRecoverySourceRevision,
         }
       })
     case 'saveFailed':
@@ -171,7 +177,10 @@ export function tabsReducer(state: TabsState, action: TabsAction): TabsState {
         externalChange: null,
         saveError: null,
         ...(action.fileRecoverySourceId !== undefined
-          ? { fileRecoverySourceId: action.fileRecoverySourceId }
+          ? {
+              fileRecoverySourceId: action.fileRecoverySourceId,
+              fileRecoverySourceRevision: tab.fileRecoverySourceRevision + 1,
+            }
           : {}),
       }))
     case 'keepLocal':
@@ -185,6 +194,7 @@ export function tabsReducer(state: TabsState, action: TabsAction): TabsState {
         ...tab,
         filePath: action.filePath,
         fileRecoverySourceId: null,
+        fileRecoverySourceRevision: tab.fileRecoverySourceRevision + 1,
       }))
     case 'setExternal':
       return updateTab(state, action.id, (tab) => ({ ...tab, externalChange: action.change }))
