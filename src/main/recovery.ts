@@ -175,17 +175,24 @@ async function loadIndex(): Promise<RecoveryEntry[]> {
   return entries
 }
 
-async function removeById(id: string, requester?: RecoveryRequester): Promise<void> {
-  await enqueue(async () => {
-    const entries = await loadIndex()
-    if (requester !== undefined) {
-      const entry = entries.find((item) => item.id === id)
-      if (!entry || !isVisibleTo(entry, requester)) return
-    }
-    // 先删内容与 sidecar，再更新索引：中途崩溃时残留索引条目会因内容不存在被过滤，不会复活。
+async function removeEntries(entries: RecoveryEntry[], ids: ReadonlySet<string>): Promise<void> {
+  if (ids.size === 0) return
+  // 先删内容与 sidecar，再更新索引：中途崩溃时残留索引条目会因内容不存在被过滤，不会复活。
+  for (const id of ids) {
     await unlinkQuiet(contentPath(id))
     await unlinkQuiet(metaPath(id))
-    await writeIndex(removeRecoveryEntry(entries, id))
+  }
+  let next = entries
+  for (const id of ids) next = removeRecoveryEntry(next, id)
+  await writeIndex(next)
+}
+
+async function removeById(id: string, requester: RecoveryRequester): Promise<void> {
+  await enqueue(async () => {
+    const entries = await loadIndex()
+    const entry = entries.find((item) => item.id === id)
+    if (!entry || !isVisibleTo(entry, requester)) return
+    await removeEntries(entries, new Set([id]))
   })
 }
 
@@ -268,9 +275,10 @@ export function deleteRecoveryForWindow(payload: unknown, requester: RecoveryReq
           ids.add(entry.id)
           continue
         }
+        // 其他窗口（含已崩溃窗口）的恢复副本不能按路径批量清理，只能由主窗口按条目 ID 逐条丢弃。
         if (
           requester.isPrimary &&
-          !requester.liveOwnerIds.has(entry.owner ?? '') &&
+          entry.owner === undefined &&
           normalizeRecoveryFilePath(entry.filePath) === normalized
         ) {
           ids.add(entry.id)
@@ -280,25 +288,11 @@ export function deleteRecoveryForWindow(payload: unknown, requester: RecoveryReq
       const entry = entries.find((item) => item.id === target.untitledId)
       if (entry && isVisibleTo(entry, requester)) ids.add(entry.id)
     }
-    if (ids.size === 0) return
-    for (const id of ids) {
-      await unlinkQuiet(contentPath(id))
-      await unlinkQuiet(metaPath(id))
-    }
-    let next = entries
-    for (const id of ids) next = removeRecoveryEntry(next, id)
-    await writeIndex(next)
+    await removeEntries(entries, ids)
   })
 }
 
-export function deleteRecovery(payload: unknown): Promise<void> {
-  const target = parseDeleteTarget(payload)
-  if (target === null) return Promise.resolve()
-  const id = target.kind === 'file' ? recoveryIdForFile(target.filePath) : target.untitledId
-  return removeById(id)
-}
-
-function listAllRecoveries(requester?: RecoveryRequester): Promise<RecoveryEntry[]> {
+function listAllRecoveries(requester: RecoveryRequester): Promise<RecoveryEntry[]> {
   return enqueue(async () => {
     const entries = await loadIndex()
     const kept: RecoveryEntry[] = []
@@ -317,7 +311,7 @@ function listAllRecoveries(requester?: RecoveryRequester): Promise<RecoveryEntry
       }
       // 带 owner 的条目不能按磁盘 mtime 判过期：另一窗口保存同一文件会让磁盘比本窗口快照更新，
       // 但本窗口仍有未保存修改。仅保留旧版无 owner 条目的过期清理，且只清理对请求方可见的条目。
-      const visible = requester === undefined || isVisibleTo(entry, requester)
+      const visible = isVisibleTo(entry, requester)
       if (visible && entry.owner === undefined && entry.kind === 'file' && typeof entry.filePath === 'string') {
         let diskMtime: number | null = null
         try {
@@ -341,8 +335,7 @@ function listAllRecoveries(requester?: RecoveryRequester): Promise<RecoveryEntry
         console.error('[Hypora] 清理恢复副本索引失败', error)
       }
     }
-    const visibleEntries =
-      requester === undefined ? kept : kept.filter((entry) => isVisibleTo(entry, requester))
+    const visibleEntries = kept.filter((entry) => isVisibleTo(entry, requester))
     return [...visibleEntries].sort((a, b) => b.updatedAt - a.updatedAt)
   })
 }
@@ -351,15 +344,11 @@ export function listRecoveriesForWindow(requester: RecoveryRequester): Promise<R
   return listAllRecoveries(requester)
 }
 
-export function listRecoveries(): Promise<RecoveryEntry[]> {
-  return listAllRecoveries()
-}
-
-function readRecoveryById(id: string, requester?: RecoveryRequester): Promise<RecoveryContent | null> {
+function readRecoveryById(id: string, requester: RecoveryRequester): Promise<RecoveryContent | null> {
   return enqueue(async () => {
     const entries = await loadIndex()
     const entry = entries.find((item) => item.id === id)
-    if (!entry || (requester !== undefined && !isVisibleTo(entry, requester))) return null
+    if (!entry || !isVisibleTo(entry, requester)) return null
     try {
       const markdown = await readFile(contentPath(id), 'utf8')
       return { ...entry, markdown }
@@ -374,19 +363,9 @@ export function readRecoveryForWindow(id: unknown, requester: RecoveryRequester)
   return readRecoveryById(id, requester)
 }
 
-export function readRecovery(id: unknown): Promise<RecoveryContent | null> {
-  if (!isRecoveryId(id)) return Promise.resolve(null)
-  return readRecoveryById(id)
-}
-
 export function discardRecoveryForWindow(id: unknown, requester: RecoveryRequester): Promise<void> {
   if (!isRecoveryId(id)) return Promise.resolve()
   return removeById(id, requester)
-}
-
-export function discardRecovery(id: unknown): Promise<void> {
-  if (!isRecoveryId(id)) return Promise.resolve()
-  return removeById(id)
 }
 
 function requesterFromSender(sender: WebContents): RecoveryRequester | null {

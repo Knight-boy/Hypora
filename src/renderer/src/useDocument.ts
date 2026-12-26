@@ -468,20 +468,31 @@ export function useDocument(): UseDocument {
     }
   }, [])
 
+  const refreshRecoveries = useCallback((): void => {
+    void window.hypora
+      .listRecoveries()
+      .then((entries) => setRecoveries(entries))
+      .catch((error: unknown) => {
+        console.error('[Hypora] 读取恢复副本列表失败', error)
+      })
+  }, [])
+
+  const deleteFileRecovery = useCallback(
+    (filePath: string, failureMessage: string): void => {
+      void window.hypora
+        .deleteRecovery({ kind: 'file', filePath })
+        .catch((error: unknown) => console.error(failureMessage, error))
+        .then(() => refreshRecoveries())
+    },
+    [refreshRecoveries],
+  )
+
   const clearRecoveryForTab = useCallback(
     (tab: Tab): void => {
       recoveryTrackerRef.current.forget(tab.id)
       const filePath = tab.filePath
       if (filePath !== null) {
-        void window.hypora
-          .deleteRecovery({ kind: 'file', filePath })
-          .catch((error: unknown) => console.error('[Hypora] 清理恢复副本失败', error))
-        setRecoveries((list) =>
-          list.filter(
-            (item) =>
-              !(item.kind === 'file' && item.filePath !== null && samePath(item.filePath, filePath)),
-          ),
-        )
+        deleteFileRecovery(filePath, '[Hypora] 清理恢复副本失败')
       }
       const untitledId = tab.untitledRecoveryId
       if (untitledId !== null) {
@@ -492,7 +503,7 @@ export function useDocument(): UseDocument {
         setRecoveries((list) => list.filter((item) => item.id !== untitledId))
       }
     },
-    [apply],
+    [apply, deleteFileRecovery],
   )
 
   const writeRecoverySnapshot = useCallback((): void => {
@@ -728,9 +739,7 @@ export function useDocument(): UseDocument {
             console.error('[Hypora] 停止文件监听失败', error)
           })
           // 另存为后旧路径不再对应任何标签，清掉它的恢复副本，避免下次启动提示恢复并写回旧文件。
-          void window.hypora
-            .deleteRecovery({ kind: 'file', filePath: latest.filePath })
-            .catch((error: unknown) => console.error('[Hypora] 清理旧路径恢复副本失败', error))
+          deleteFileRecovery(latest.filePath, '[Hypora] 清理旧路径恢复副本失败')
         }
         setNotice(null)
         recordRecentDocument(filePath)
@@ -740,25 +749,13 @@ export function useDocument(): UseDocument {
           apply({ type: 'setUntitledRecoveryId', id: targetId, untitledRecoveryId: null })
         }
         recoveryTrackerRef.current.forget(targetId)
-        void window.hypora
-          .deleteRecovery({ kind: 'file', filePath })
-          .catch((error: unknown) => console.error('[Hypora] 清理恢复副本失败', error))
+        deleteFileRecovery(filePath, '[Hypora] 清理恢复副本失败')
         if (clearedUntitledId !== null) {
           void window.hypora
             .deleteRecovery({ kind: 'untitled', untitledId: clearedUntitledId })
             .catch((error: unknown) => console.error('[Hypora] 清理恢复副本失败', error))
+            .then(() => refreshRecoveries())
         }
-        setRecoveries((list) =>
-          list.filter(
-            (item) =>
-              !(
-                item.kind === 'file' &&
-                item.filePath !== null &&
-                (samePath(item.filePath, filePath) ||
-                  (latest.filePath !== null && samePath(item.filePath, latest.filePath)))
-              ) && item.id !== clearedUntitledId,
-          ),
-        )
         const activeAfter = activeTabOf(stateRef.current)
         if (activeAfter !== null && activeAfter.id !== targetId) {
           // 后台保存可能让主进程把图片目录切到该文件；恢复为当前标签的目录。
@@ -810,8 +807,10 @@ export function useDocument(): UseDocument {
     [
       apply,
       clearAutosaveTimer,
+      deleteFileRecovery,
       readCurrentMarkdown,
       recordRecentDocument,
+      refreshRecoveries,
       scheduleAutosave,
       schedulePersistSession,
       showNotice,
@@ -1469,14 +1468,7 @@ export function useDocument(): UseDocument {
       void window.hypora.unwatchDocument(previousPath).catch((error: unknown) => {
         console.error('[Hypora] 停止文件监听失败', error)
       })
-      void window.hypora
-        .deleteRecovery({ kind: 'file', filePath: previousPath })
-        .catch((error: unknown) => console.error('[Hypora] 清理旧路径恢复副本失败', error))
-      setRecoveries((list) =>
-        list.filter(
-          (item) => !(item.kind === 'file' && item.filePath !== null && samePath(item.filePath, previousPath)),
-        ),
-      )
+      deleteFileRecovery(previousPath, '[Hypora] 清理旧路径恢复副本失败')
       // 重新读取以把 watcher 挂到新路径；标签是干净的，磁盘内容与标签一致。
       void window.hypora.readDocument(newPath).catch((error: unknown) => {
         console.error('[Hypora] 重新监听文件失败', error)
@@ -1489,7 +1481,7 @@ export function useDocument(): UseDocument {
       recordRecentDocument(newPath)
       schedulePersistSession()
     },
-    [apply, recordRecentDocument, schedulePersistSession],
+    [apply, deleteFileRecovery, recordRecentDocument, schedulePersistSession],
   )
 
   const mutateVaultEntry = useCallback(
@@ -1768,15 +1760,7 @@ export function useDocument(): UseDocument {
     (tabId: string, change: Extract<ExternalChange, { kind: 'content' }>): void => {
       clearAutosaveTimer()
       recoveryTrackerRef.current.forget(tabId)
-      void window.hypora
-        .deleteRecovery({ kind: 'file', filePath: change.filePath })
-        .catch((error: unknown) => console.error('[Hypora] 清理恢复副本失败', error))
-      setRecoveries((list) =>
-        list.filter(
-          (item) =>
-            !(item.kind === 'file' && item.filePath !== null && samePath(item.filePath, change.filePath)),
-        ),
-      )
+      deleteFileRecovery(change.filePath, '[Hypora] 清理恢复副本失败')
       const key = nextEditorKeyRef.current
       nextEditorKeyRef.current += 1
       apply({
@@ -1793,7 +1777,7 @@ export function useDocument(): UseDocument {
       mountTab(change.content, key)
       setOpenError(null)
     },
-    [apply, clearAutosaveTimer, mountTab],
+    [apply, clearAutosaveTimer, deleteFileRecovery, mountTab],
   )
 
   const loadDiskVersion = useCallback((): void => {
