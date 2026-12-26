@@ -621,6 +621,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       runtimeRef.current = runtime
       runtime.callbacks.onChange = onChange
       runtime.callbacks.onFindStatusChange = onFindStatusChange
+      runtime.callbacks.onSelectionStatsChange = onSelectionStatsChange
       runtime.documentPathRef.current = documentPath
       editorRef.current = editor
 
