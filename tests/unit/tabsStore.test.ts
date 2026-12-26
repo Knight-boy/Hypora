@@ -27,6 +27,7 @@ function makeTab(overrides: Partial<Tab> = {}): Tab {
     selection: null,
     externalChange: null,
     untitledRecoveryId: null,
+    fileRecoverySourceId: null,
     pinned: false,
     ...overrides,
   }
@@ -260,6 +261,49 @@ test('setExternal、setUntitledRecoveryId、setSaveError 更新指定标签', ()
   expect(activeTabOf(tabsReducer(state, { type: 'setSaveError', id: 'missing', message: 'x' }))).toBe(
     activeTabOf(state),
   )
+})
+
+test('文件恢复来源 ID 随 replaceContent 设置，保存与重命名后清空', () => {
+  let state = opened(makeTab({ id: 't1', dirty: true }))
+  state = tabsReducer(state, {
+    type: 'replaceContent',
+    id: 't1',
+    markdown: 'RECOVERED',
+    encoding: 'utf8',
+    lineEnding: 'lf',
+    dirty: true,
+    editorKey: 2,
+    savedMarkdown: 'OLD',
+    diskBaseline: 'OLD',
+    fileRecoverySourceId: 'recovery-a',
+  })
+  expect(activeTabOf(state)?.fileRecoverySourceId).toBe('recovery-a')
+
+  const preserved = tabsReducer(state, {
+    type: 'replaceContent',
+    id: 't1',
+    markdown: 'VERSION',
+    encoding: 'utf8',
+    lineEnding: 'lf',
+    dirty: true,
+    editorKey: 3,
+    savedMarkdown: 'OLD',
+    diskBaseline: 'OLD',
+  })
+  expect(activeTabOf(preserved)?.fileRecoverySourceId).toBe('recovery-a')
+
+  const saved = tabsReducer(state, {
+    type: 'saveSucceeded',
+    id: 't1',
+    filePath: 'D:\\notes\\a.md',
+    encoding: 'utf8',
+    lineEnding: 'lf',
+    markdown: 'RECOVERED',
+  })
+  expect(activeTabOf(saved)?.fileRecoverySourceId).toBeNull()
+
+  const relocated = tabsReducer(state, { type: 'relocate', id: 't1', filePath: 'D:\\notes\\b.md' })
+  expect(activeTabOf(relocated)?.fileRecoverySourceId).toBeNull()
 })
 
 test('tabForPath 忽略大小写，未找到返回 null', () => {

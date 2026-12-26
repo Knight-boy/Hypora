@@ -16,6 +16,8 @@ export type Tab = {
   selection: EditorSelection | null
   externalChange: ExternalChange | null
   untitledRecoveryId: string | null
+  // 从恢复横幅载入的文件恢复副本 ID：保存/关闭/另存为/重命名/加载磁盘版本时按 ID 精确清理。
+  fileRecoverySourceId: string | null
   pinned: boolean
 }
 
@@ -54,6 +56,7 @@ export type TabsAction =
       editorKey: number
       savedMarkdown: string
       diskBaseline: string
+      fileRecoverySourceId?: string | null
     }
   | { type: 'keepLocal'; id: string; diskBaseline: string }
   | { type: 'relocate'; id: string; filePath: string }
@@ -61,6 +64,7 @@ export type TabsAction =
   | { type: 'move'; id: string; toIndex: number }
   | { type: 'setPinned'; id: string; pinned: boolean }
   | { type: 'setUntitledRecoveryId'; id: string; untitledRecoveryId: string | null }
+  | { type: 'setFileRecoverySourceId'; id: string; fileRecoverySourceId: string | null }
   | { type: 'setEditorKey'; id: string; editorKey: number }
   | { type: 'setSaveError'; id: string; message: string | null }
 
@@ -137,6 +141,7 @@ export function tabsReducer(state: TabsState, action: TabsAction): TabsState {
           markdown: keepNewerContent ? tab.markdown : action.markdown,
           savedMarkdown: action.markdown,
           diskBaseline: action.markdown,
+          fileRecoverySourceId: null,
         }
       })
     case 'saveFailed':
@@ -161,6 +166,9 @@ export function tabsReducer(state: TabsState, action: TabsAction): TabsState {
         diskBaseline: action.diskBaseline,
         externalChange: null,
         saveError: null,
+        ...(action.fileRecoverySourceId !== undefined
+          ? { fileRecoverySourceId: action.fileRecoverySourceId }
+          : {}),
       }))
     case 'keepLocal':
       return updateTab(state, action.id, (tab) => ({
@@ -169,7 +177,11 @@ export function tabsReducer(state: TabsState, action: TabsAction): TabsState {
         externalChange: null,
       }))
     case 'relocate':
-      return updateTab(state, action.id, (tab) => ({ ...tab, filePath: action.filePath }))
+      return updateTab(state, action.id, (tab) => ({
+        ...tab,
+        filePath: action.filePath,
+        fileRecoverySourceId: null,
+      }))
     case 'setExternal':
       return updateTab(state, action.id, (tab) => ({ ...tab, externalChange: action.change }))
     case 'move': {
@@ -195,6 +207,11 @@ export function tabsReducer(state: TabsState, action: TabsAction): TabsState {
       return updateTab(state, action.id, (tab) => ({
         ...tab,
         untitledRecoveryId: action.untitledRecoveryId,
+      }))
+    case 'setFileRecoverySourceId':
+      return updateTab(state, action.id, (tab) => ({
+        ...tab,
+        fileRecoverySourceId: action.fileRecoverySourceId,
       }))
     case 'setEditorKey':
       return updateTab(state, action.id, (tab) => ({ ...tab, editorKey: action.editorKey }))
