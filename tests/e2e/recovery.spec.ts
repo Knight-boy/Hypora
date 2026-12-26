@@ -276,6 +276,60 @@ test('恢复文件副本后未保存再次崩溃仍可恢复，保存后清除',
   await app3.close()
 })
 
+test('恢复读取进行中隐藏待恢复条目，恢复来源保持可恢复', async () => {
+  const userData = tmpDir()
+  const file = await copyFixture('basic.md')
+  const app1 = await launchAppWithUserData(userData, file)
+  const page1 = await app1.firstWindow()
+  await expect(page1.locator('#app .ProseMirror table')).toBeVisible()
+  await page1.evaluate(() => window.hypora.updateSettings({ autoSave: false }))
+  await page1.reload()
+  await expect(page1.locator('#app .ProseMirror table')).toBeVisible()
+  await page1.locator('#app .ProseMirror').click()
+  await page1.keyboard.press('Control+End')
+  await page1.keyboard.insertText('恢复期间防丢弃内容')
+  await expect
+    .poll(() => page1.evaluate(() => window.hypora.listRecoveries().then((list) => list.length)), { timeout: 15000 })
+    .toBe(1)
+  const [orphan] = await page1.evaluate(() => window.hypora.listRecoveries())
+  app1.process().kill()
+  await app1.close().catch(() => undefined)
+
+  const app2 = await launchAppWithUserData(userData)
+  const page2 = await app2.firstWindow()
+  await expect(page2.locator('.recovery-item')).toHaveCount(1)
+  await app2.evaluate(
+    ({ ipcMain }, args) => {
+      const fs = process.getBuiltinModule('node:fs') as typeof import('node:fs')
+      ipcMain.removeHandler('recovery:read')
+      ipcMain.handle('recovery:read', async (_event, id: unknown) => {
+        await new Promise((resolve) => setTimeout(resolve, 1000))
+        if (id !== args.entry.id) return null
+        return { ...args.entry, markdown: fs.readFileSync(args.contentPath, 'utf8') }
+      })
+    },
+    { entry: orphan, contentPath: join(userData, 'recovery', `${orphan.id}.md`) },
+  )
+  await page2.locator('.recovery-item button', { hasText: '恢复' }).click()
+  // 读取尚未返回时条目必须从横幅隐藏，避免同一条目被并发丢弃。
+  await page2.waitForTimeout(150)
+  expect(await page2.locator('.recovery-item').count()).toBe(0)
+  await expect(page2.locator('#app .ProseMirror')).toContainText('恢复期间防丢弃内容')
+  await expect(page2.locator('#app .status-dirty')).toBeVisible()
+  expect(
+    await page2.evaluate((id) => window.hypora.readRecovery(id).then((content) => content?.markdown ?? ''), orphan.id),
+  ).toContain('恢复期间防丢弃内容')
+  app2.process().kill()
+  await app2.close().catch(() => undefined)
+
+  const app3 = await launchAppWithUserData(userData)
+  const page3 = await app3.firstWindow()
+  await expect(page3.locator('.recovery-item')).toHaveCount(1)
+  await page3.locator('.recovery-item button', { hasText: '恢复' }).click()
+  await expect(page3.locator('#app .ProseMirror')).toContainText('恢复期间防丢弃内容')
+  await app3.close()
+})
+
 test('保存进行中恢复同路径遗留副本不会删除新恢复来源', async () => {
   const userData = tmpDir()
   const file = await copyFixture('basic.md')
