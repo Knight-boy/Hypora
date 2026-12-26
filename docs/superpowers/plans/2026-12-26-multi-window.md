@@ -372,7 +372,7 @@ git commit -m "feat: scope recovery copies per window"
 
 更新 README 多窗口说明、快捷键表、已知限制（次级窗口不跨重启恢复、同文件冲突/恢复副本归属等）；保持原有 PlantUML/宽度/导出文档准确。
 
-- [ ] **Step 3: Run full validation and package**
+- [x] **Step 3: Run full validation and package**
 
 Run: `npm run build`；`npx vitest run`；`npx playwright test --reporter=line --global-timeout=1500000`；mirrors 下 `npm run dist`；`node scripts/packaged-smoke.mjs`。
 Expected: 全部通过；记录安装包大小/SHA256。
