@@ -37,6 +37,7 @@ export type TabsAction =
       lineEnding: LineEnding
       markdown: string
       keepContent?: boolean
+      savedFileRecoverySourceId: string | null
     }
   | { type: 'saveFailed'; id: string; message: string }
   | {
@@ -64,7 +65,6 @@ export type TabsAction =
   | { type: 'move'; id: string; toIndex: number }
   | { type: 'setPinned'; id: string; pinned: boolean }
   | { type: 'setUntitledRecoveryId'; id: string; untitledRecoveryId: string | null }
-  | { type: 'setFileRecoverySourceId'; id: string; fileRecoverySourceId: string | null }
   | { type: 'setEditorKey'; id: string; editorKey: number }
   | { type: 'setSaveError'; id: string; message: string | null }
 
@@ -141,7 +141,11 @@ export function tabsReducer(state: TabsState, action: TabsAction): TabsState {
           markdown: keepNewerContent ? tab.markdown : action.markdown,
           savedMarkdown: action.markdown,
           diskBaseline: action.markdown,
-          fileRecoverySourceId: null,
+          // 写入期间若标签已切换到新的恢复来源，旧保存完成不能清掉新来源跟踪。
+          fileRecoverySourceId:
+            tab.fileRecoverySourceId === action.savedFileRecoverySourceId
+              ? null
+              : tab.fileRecoverySourceId,
         }
       })
     case 'saveFailed':
@@ -207,11 +211,6 @@ export function tabsReducer(state: TabsState, action: TabsAction): TabsState {
       return updateTab(state, action.id, (tab) => ({
         ...tab,
         untitledRecoveryId: action.untitledRecoveryId,
-      }))
-    case 'setFileRecoverySourceId':
-      return updateTab(state, action.id, (tab) => ({
-        ...tab,
-        fileRecoverySourceId: action.fileRecoverySourceId,
       }))
     case 'setEditorKey':
       return updateTab(state, action.id, (tab) => ({ ...tab, editorKey: action.editorKey }))

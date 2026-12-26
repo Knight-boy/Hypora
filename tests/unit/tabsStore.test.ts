@@ -124,6 +124,7 @@ test('edit 标脏当前标签，saveFailed 记录错误且保持脏，saveSuccee
     encoding: 'utf8-bom',
     lineEnding: 'crlf',
     markdown: 'NEW',
+    savedFileRecoverySourceId: null,
   })
   expect(activeTabOf(saved)).toMatchObject({
     id: 't1',
@@ -149,6 +150,7 @@ test('saveSucceeded 带 keepContent 时保留写入期间的新内容并保持�
     lineEnding: 'lf',
     markdown: 'WRITTEN',
     keepContent: true,
+    savedFileRecoverySourceId: null,
   })
   expect(activeTabOf(saved)).toMatchObject({
     dirty: true,
@@ -164,6 +166,7 @@ test('saveSucceeded 带 keepContent 时保留写入期间的新内容并保持�
     lineEnding: 'lf',
     markdown: 'NEWER',
     keepContent: true,
+    savedFileRecoverySourceId: null,
   })
   expect(activeTabOf(settled)?.dirty).toBe(false)
 })
@@ -299,11 +302,26 @@ test('文件恢复来源 ID 随 replaceContent 设置，保存与重命名后清
     encoding: 'utf8',
     lineEnding: 'lf',
     markdown: 'RECOVERED',
+    savedFileRecoverySourceId: 'recovery-a',
   })
   expect(activeTabOf(saved)?.fileRecoverySourceId).toBeNull()
 
   const relocated = tabsReducer(state, { type: 'relocate', id: 't1', filePath: 'D:\\notes\\b.md' })
   expect(activeTabOf(relocated)?.fileRecoverySourceId).toBeNull()
+})
+
+test('保存完成时标签已切换到新的恢复来源，旧保存不会清掉新来源跟踪', () => {
+  const state = opened(makeTab({ id: 't1', dirty: true, fileRecoverySourceId: 'recovery-new' }))
+  const completed = tabsReducer(state, {
+    type: 'saveSucceeded',
+    id: 't1',
+    filePath: 'D:\\notes\\a.md',
+    encoding: 'utf8',
+    lineEnding: 'lf',
+    markdown: 'PREVIOUS_SAVE',
+    savedFileRecoverySourceId: null,
+  })
+  expect(activeTabOf(completed)?.fileRecoverySourceId).toBe('recovery-new')
 })
 
 test('tabForPath 忽略大小写，未找到返回 null', () => {

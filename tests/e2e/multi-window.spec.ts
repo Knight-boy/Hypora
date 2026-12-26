@@ -1302,6 +1302,7 @@ test('主窗口恢复遗留副本后保存只清理该条目，其他遗留副�
   }
   await expect(restarted.locator('.recovery-item')).toHaveCount(2)
   await restarted.locator('.recovery-item button', { hasText: '恢复' }).first().click()
+  await expect(restarted.locator('#app .ProseMirror')).toContainText(/旧主窗口未保存内容|旧次级窗口未保存内容/)
   const editorText = await restarted.locator('#app .ProseMirror').innerText()
   const restoredMarker = editorText.includes('旧主窗口未保存内容')
     ? '旧主窗口未保存内容'
@@ -1390,13 +1391,14 @@ test('主窗口连续恢复同路径多个遗留副本不会互相覆盖，保�
     .poll(() => restarted.evaluate(() => window.hypora.listRecoveries().then((list) => list.length)))
     .toBe(2)
   const orphans = await restarted.evaluate(() => window.hypora.listRecoveries())
-  const markerOf = async (id: string): Promise<string> => {
-    const content = await restarted.evaluate((target) => window.hypora.readRecovery(target), id)
+  expect(orphans).toHaveLength(2)
+  expect(orphans.every((entry) => typeof entry.owner === 'string' && entry.owner.length > 0)).toBe(true)
+  expect(new Set(orphans.map((entry) => entry.owner)).size).toBe(2)
+  const markerOf = async (page: Page, id: string): Promise<string> => {
+    const content = await page.evaluate((target) => window.hypora.readRecovery(target), id)
     return content?.markdown ?? ''
   }
-  const primaryOrphan = orphans.find((entry) => entry.owner !== undefined)
-  expect(orphans).toHaveLength(2)
-  const markers = await Promise.all(orphans.map((entry) => markerOf(entry.id)))
+  const markers = await Promise.all(orphans.map((entry) => markerOf(restarted, entry.id)))
   const indexOfPrimary = markers.findIndex((markdown) => markdown.includes('旧主窗口恢复内容'))
   const indexOfSecond = markers.findIndex((markdown) => markdown.includes('旧次级窗口恢复内容'))
   expect(indexOfPrimary).toBeGreaterThanOrEqual(0)
@@ -1404,50 +1406,69 @@ test('主窗口连续恢复同路径多个遗留副本不会互相覆盖，保�
   expect(indexOfPrimary).not.toBe(indexOfSecond)
   const primaryEntry = orphans[indexOfPrimary]
   const secondEntry = orphans[indexOfSecond]
-  expect(primaryOrphan).toBeDefined()
+  const markerFor = (entry: typeof primaryEntry): string =>
+    entry.id === primaryEntry.id ? '旧主窗口恢复内容' : '旧次级窗口恢复内容'
 
   // 恢复第一条后条目仍在磁盘上；再恢复同路径第二条时第一条也不能被覆盖或删除。
   await expect(restarted.locator('.recovery-item')).toHaveCount(2)
   await restarted.locator('.recovery-item button', { hasText: '恢复' }).first().click()
   await expect(restarted.locator('#app .status-dirty')).toBeVisible()
+  await expect(restarted.locator('#app .ProseMirror')).toContainText(/旧主窗口恢复内容|旧次级窗口恢复内容/)
   const firstRestored = await restarted.locator('#app .ProseMirror').innerText()
   const firstEntry = firstRestored.includes('旧主窗口恢复内容') ? primaryEntry : secondEntry
   const secondRestoreEntry = firstEntry.id === primaryEntry.id ? secondEntry : primaryEntry
-  expect(await markerOf(primaryEntry.id)).toContain('旧主窗口恢复内容')
-  expect(await markerOf(secondEntry.id)).toContain('旧次级窗口恢复内容')
+  expect(await markerOf(restarted, primaryEntry.id)).toContain('旧主窗口恢复内容')
+  expect(await markerOf(restarted, secondEntry.id)).toContain('旧次级窗口恢复内容')
   await expect(restarted.locator('.recovery-item')).toHaveCount(1)
 
   await restarted.locator('.recovery-item button', { hasText: '恢复' }).click()
-  await expect(restarted.locator('#app .ProseMirror')).toContainText(
-    secondRestoreEntry.id === primaryEntry.id ? '旧主窗口恢复内容' : '旧次级窗口恢复内容',
-  )
-  expect(await markerOf(primaryEntry.id)).toContain('旧主窗口恢复内容')
-  expect(await markerOf(secondEntry.id)).toContain('旧次级窗口恢复内容')
+  await expect(restarted.locator('#app .ProseMirror')).toContainText(markerFor(secondRestoreEntry))
+  expect(await markerOf(restarted, primaryEntry.id)).toContain('旧主窗口恢复内容')
+  expect(await markerOf(restarted, secondEntry.id)).toContain('旧次级窗口恢复内容')
   await expect(restarted.locator('.recovery-item')).toHaveCount(1)
 
-  await restarted.keyboard.press('Control+S')
-  await expect(restarted).toHaveTitle('shared - Hypora')
+  // 恢复两条后、保存前崩溃：两条遗留副本都必须仍可恢复。
+  app2.process().kill()
+  await app2.close().catch(() => undefined)
+  const app3 = await launchAppWithUserData(userData, file)
+  const restarted3 = await app3.firstWindow()
+  await expect(restarted3).toHaveTitle('shared - Hypora')
+  await expect(restarted3.locator('#app .ProseMirror')).toContainText('初始内容')
   await expect
-    .poll(() => restarted.evaluate(() => window.hypora.listRecoveries().then((list) => list.length)))
-    .toBe(1)
-  const remaining = await restarted.evaluate(() => window.hypora.listRecoveries())
-  expect(remaining[0].id).toBe(firstEntry.id)
-  expect(await markerOf(firstEntry.id)).toContain(
-    firstEntry.id === primaryEntry.id ? '旧主窗口恢复内容' : '旧次级窗口恢复内容',
-  )
-  expect(await fs.readFile(file, 'utf8')).toContain(
-    secondRestoreEntry.id === primaryEntry.id ? '旧主窗口恢复内容' : '旧次级窗口恢复内容',
-  )
-  await expect(restarted.locator('.recovery-item')).toHaveCount(1)
-  await app2.close()
+    .poll(() =>
+      restarted3
+        .evaluate(() => window.hypora.listRecoveries().then((list) => list.map((entry) => entry.id).sort())),
+    )
+    .toEqual([primaryEntry.id, secondEntry.id].sort())
+  expect(await markerOf(restarted3, primaryEntry.id)).toContain('旧主窗口恢复内容')
+  expect(await markerOf(restarted3, secondEntry.id)).toContain('旧次级窗口恢复内容')
+  await expect(restarted3.locator('.recovery-item')).toHaveCount(2)
 
-  const app3 = await launchAppWithUserData(userData)
-  const page3 = await app3.firstWindow()
-  await expect(page3.locator('.recovery-item')).toHaveCount(1)
-  expect(
-    await page3.evaluate(() => window.hypora.listRecoveries().then((list) => list.map((entry) => entry.id))),
-  ).toEqual([firstEntry.id])
+  await restarted3.locator('.recovery-item button', { hasText: '恢复' }).first().click()
+  await expect(restarted3.locator('#app .status-dirty')).toBeVisible()
+  await expect(restarted3.locator('#app .ProseMirror')).toContainText(/旧主窗口恢复内容|旧次级窗口恢复内容/)
+  const restored3Text = await restarted3.locator('#app .ProseMirror').innerText()
+  const restored3Entry = restored3Text.includes('旧主窗口恢复内容') ? primaryEntry : secondEntry
+  const remaining3Entry = restored3Entry.id === primaryEntry.id ? secondEntry : primaryEntry
+  await expect(restarted3.locator('.recovery-item')).toHaveCount(1)
+
+  await restarted3.keyboard.press('Control+S')
+  await expect(restarted3).toHaveTitle('shared - Hypora')
+  await expect
+    .poll(() => restarted3.evaluate(() => window.hypora.listRecoveries().then((list) => list.map((entry) => entry.id))))
+    .toEqual([remaining3Entry.id])
+  expect(await markerOf(restarted3, remaining3Entry.id)).toContain(markerFor(remaining3Entry))
+  expect(await fs.readFile(file, 'utf8')).toContain(markerFor(restored3Entry))
+  await expect(restarted3.locator('.recovery-item')).toHaveCount(1)
   await app3.close()
+
+  const app4 = await launchAppWithUserData(userData)
+  const page4 = await app4.firstWindow()
+  await expect(page4.locator('.recovery-item')).toHaveCount(1)
+  expect(
+    await page4.evaluate(() => window.hypora.listRecoveries().then((list) => list.map((entry) => entry.id))),
+  ).toEqual([remaining3Entry.id])
+  await app4.close()
 })
 
 test('主窗口存在当前窗口未保存快照时恢复遗留副本，两者都保留直到保存', async () => {

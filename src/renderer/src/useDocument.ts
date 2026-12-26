@@ -189,6 +189,7 @@ export function useDocument(): UseDocument {
   })
   const [notice, setNotice] = useState<string | null>(null)
   const [recoveries, setRecoveries] = useState<RecoveryEntry[]>([])
+  const [restoringRecoveryIds, setRestoringRecoveryIds] = useState<ReadonlySet<string>>(new Set())
   const [tableDialogOpen, setTableDialogOpen] = useState(false)
   const [preferencesOpen, setPreferencesOpen] = useState(false)
   const [findRequest, setFindRequest] = useState<{ replace: boolean; seq: number } | null>(null)
@@ -228,6 +229,7 @@ export function useDocument(): UseDocument {
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const recoveryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const recoveryTrackerRef = useRef(createRecoveryTracker())
+  const restoringRecoveryIdsRef = useRef(new Set<string>())
   const sessionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const autosaveFnRef = useRef<() => Promise<void>>(() => Promise.resolve())
   const savingWaitersRef = useRef<Array<() => void>>([])
@@ -532,75 +534,80 @@ export function useDocument(): UseDocument {
     [cleanupRecoveries],
   )
 
-  const writeRecoverySnapshot = useCallback((): void => {
-    const current = stateRef.current
-    if (current.kind === 'empty') return
-    const tracker = recoveryTrackerRef.current
-    const activeId = current.activeId
-    const dirtyIds = new Set<string>()
-    for (const tab of current.tabs) {
-      if (tab.dirty) dirtyIds.add(tab.id)
-    }
-    tracker.retain(dirtyIds)
-    const dispatch = (tabId: string, snapshot: RecoverySnapshot, payload: RecoveryWritePayload): void => {
-      tracker.markAttempt(tabId, snapshot)
-      void window.hypora
-        .writeRecovery(payload)
-        .then((ok) => {
-          if (!ok) tracker.markFailed(tabId, snapshot)
-        })
-        .catch((error: unknown) => {
-          tracker.markFailed(tabId, snapshot)
-          console.error('[Hypora] 写入恢复副本失败', error)
-        })
-    }
-    for (const tab of current.tabs) {
-      if (!tab.dirty) continue
-      const markdown =
-        tab.id === activeId
-          ? (readCurrentMarkdown() ?? tab.markdown)
-          : tab.markdown
-      if (tab.filePath !== null) {
+  const writeRecoverySnapshot = useCallback(
+    (forcedSnapshot?: { tabId: string; markdown: string }): void => {
+      const current = stateRef.current
+      if (current.kind === 'empty') return
+      const tracker = recoveryTrackerRef.current
+      const activeId = current.activeId
+      const dirtyIds = new Set<string>()
+      for (const tab of current.tabs) {
+        if (tab.dirty) dirtyIds.add(tab.id)
+      }
+      tracker.retain(dirtyIds)
+      const dispatch = (tabId: string, snapshot: RecoverySnapshot, payload: RecoveryWritePayload): void => {
+        tracker.markAttempt(tabId, snapshot)
+        void window.hypora
+          .writeRecovery(payload)
+          .then((ok) => {
+            if (!ok) tracker.markFailed(tabId, snapshot)
+          })
+          .catch((error: unknown) => {
+            tracker.markFailed(tabId, snapshot)
+            console.error('[Hypora] 写入恢复副本失败', error)
+          })
+      }
+      for (const tab of current.tabs) {
+        if (!tab.dirty) continue
+        const markdown =
+          forcedSnapshot !== undefined && forcedSnapshot.tabId === tab.id
+            ? forcedSnapshot.markdown
+            : tab.id === activeId
+              ? (readCurrentMarkdown() ?? tab.markdown)
+              : tab.markdown
+        if (tab.filePath !== null) {
+          const snapshot: RecoverySnapshot = {
+            target: tab.filePath,
+            encoding: tab.encoding,
+            lineEnding: tab.lineEnding,
+            markdown,
+          }
+          if (!tracker.shouldWrite(tab.id, snapshot)) continue
+          dispatch(tab.id, snapshot, {
+            kind: 'file',
+            filePath: tab.filePath,
+            title: baseNameOf(tab.filePath),
+            markdown,
+            encoding: tab.encoding,
+            lineEnding: tab.lineEnding,
+          })
+          continue
+        }
+        let untitledId = tab.untitledRecoveryId
+        if (untitledId === null) {
+          untitledId = `untitled-${crypto.randomUUID()}`
+          apply({ type: 'setUntitledRecoveryId', id: tab.id, untitledRecoveryId: untitledId })
+        }
         const snapshot: RecoverySnapshot = {
-          target: tab.filePath,
+          target: untitledId,
           encoding: tab.encoding,
           lineEnding: tab.lineEnding,
           markdown,
         }
         if (!tracker.shouldWrite(tab.id, snapshot)) continue
         dispatch(tab.id, snapshot, {
-          kind: 'file',
-          filePath: tab.filePath,
-          title: baseNameOf(tab.filePath),
+          kind: 'untitled',
+          filePath: null,
+          untitledId,
+          title: '未命名',
           markdown,
           encoding: tab.encoding,
           lineEnding: tab.lineEnding,
         })
-        continue
       }
-      let untitledId = tab.untitledRecoveryId
-      if (untitledId === null) {
-        untitledId = `untitled-${crypto.randomUUID()}`
-        apply({ type: 'setUntitledRecoveryId', id: tab.id, untitledRecoveryId: untitledId })
-      }
-      const snapshot: RecoverySnapshot = {
-        target: untitledId,
-        encoding: tab.encoding,
-        lineEnding: tab.lineEnding,
-        markdown,
-      }
-      if (!tracker.shouldWrite(tab.id, snapshot)) continue
-      dispatch(tab.id, snapshot, {
-        kind: 'untitled',
-        filePath: null,
-        untitledId,
-        title: '未命名',
-        markdown,
-        encoding: tab.encoding,
-        lineEnding: tab.lineEnding,
-      })
-    }
-  }, [apply, readCurrentMarkdown])
+    },
+    [apply, readCurrentMarkdown],
+  )
 
   const scheduleRecoverySnapshot = useCallback((): void => {
     if (recoveryTimerRef.current !== null) clearTimeout(recoveryTimerRef.current)
@@ -615,16 +622,46 @@ export function useDocument(): UseDocument {
     if (current.kind === 'empty') return
     for (const tab of current.tabs) {
       if (entry.kind === 'file') {
-        if (tab.filePath !== null && entry.filePath !== null && samePath(tab.filePath, entry.filePath)) {
+        if (
+          (tab.filePath !== null && entry.filePath !== null && samePath(tab.filePath, entry.filePath)) ||
+          tab.fileRecoverySourceId === entry.id
+        ) {
           recoveryTrackerRef.current.forget(tab.id)
         }
       } else if (tab.untitledRecoveryId === entry.id) {
         recoveryTrackerRef.current.forget(tab.id)
-      } else if (tab.fileRecoverySourceId === entry.id) {
-        recoveryTrackerRef.current.forget(tab.id)
       }
     }
   }, [])
+
+  const trackRestoredFileSnapshot = useCallback(
+    (
+      tabId: string,
+      filePath: string,
+      encoding: TextEncoding,
+      lineEnding: LineEnding,
+      markdown: string,
+      sourceId: string,
+    ): void => {
+      recoveryTrackerRef.current.markAttempt(tabId, { target: filePath, encoding, lineEnding, markdown })
+      const backupIfSourceUnavailable = (): void => {
+        const current = tabOf(tabId)
+        if (current === null || !current.dirty || current.fileRecoverySourceId !== sourceId) return
+        recoveryTrackerRef.current.forget(tabId)
+        writeRecoverySnapshot({ tabId, markdown })
+      }
+      void window.hypora
+        .readRecovery(sourceId)
+        .then((content) => {
+          if (content === null || content.markdown !== markdown) backupIfSourceUnavailable()
+        })
+        .catch((error: unknown) => {
+          console.error('[Hypora] 校验恢复来源失败', error)
+          backupIfSourceUnavailable()
+        })
+    },
+    [tabOf, writeRecoverySnapshot],
+  )
 
   // 自动保存只作用于当前已落盘标签，未命名文档仍需走保存对话框。
   const scheduleAutosave = useCallback((): void => {
@@ -696,6 +733,8 @@ export function useDocument(): UseDocument {
         } else {
           markdown = tabNow.markdown
         }
+        const writeSourceRecoveryId = tabNow.fileRecoverySourceId
+        const writeUntitledRecoveryId = tabNow.untitledRecoveryId
         const expectedContent =
           forcePicker || initialTab.filePath === null ? undefined : tabNow.diskBaseline
         const result = await window.hypora.writeDocument(
@@ -728,7 +767,7 @@ export function useDocument(): UseDocument {
         saved = true
         const finalMarkdown = result.content
         const previousFilePath = latest.filePath
-        const sourceRecoveryId = latest.fileRecoverySourceId
+        const sourceChangedDuringSave = latest.fileRecoverySourceId !== writeSourceRecoveryId
         // 写入期间用户可能已经切到别的标签；这时编辑器里是另一个标签的内容，不能读取或改写它。
         const stillActive = activeTabOf(stateRef.current)?.id === targetId
         if (isActiveNow && stillActive && finalMarkdown !== markdown) {
@@ -759,6 +798,7 @@ export function useDocument(): UseDocument {
           lineEnding,
           markdown: finalMarkdown,
           keepContent: newerInactive,
+          savedFileRecoverySourceId: writeSourceRecoveryId,
         })
         // 自动保存在写入期间若收到外部修改，不要把用户还没处理的提示横幅关掉；手动保存仍正常清除提示。
         if (source === 'user' || !hadPendingExternal) {
@@ -772,13 +812,19 @@ export function useDocument(): UseDocument {
         setNotice(null)
         recordRecentDocument(filePath)
         schedulePersistSession()
-        const clearedUntitledId = previousFilePath === null ? latest.untitledRecoveryId : null
+        const clearedUntitledId = previousFilePath === null ? writeUntitledRecoveryId : null
         if (clearedUntitledId !== null) {
           apply({ type: 'setUntitledRecoveryId', id: targetId, untitledRecoveryId: null })
         }
-        recoveryTrackerRef.current.forget(targetId)
-        // 另存为后旧路径不再对应任何标签，清掉旧路径恢复副本；恢复来源条目只按 ID 清理。
-        void cleanupRecoveries([previousFilePath, filePath], sourceRecoveryId, clearedUntitledId)
+        if (!sourceChangedDuringSave) recoveryTrackerRef.current.forget(targetId)
+        if (sourceChangedDuringSave) {
+          // 写入期间标签已载入新的恢复来源：只能按 ID 清理本次实际保存的旧来源，
+          // 不能按路径清理（会误删同路径的新来源或当前窗口快照）。
+          void cleanupRecoveries([], writeSourceRecoveryId, clearedUntitledId)
+        } else {
+          // 另存为后旧路径不再对应任何标签，清掉旧路径恢复副本；恢复来源条目只按 ID 清理。
+          void cleanupRecoveries([previousFilePath, filePath], writeSourceRecoveryId, clearedUntitledId)
+        }
         const activeAfter = activeTabOf(stateRef.current)
         if (activeAfter !== null && activeAfter.id !== targetId) {
           // 后台保存可能让主进程把图片目录切到该文件；恢复为当前标签的目录。
@@ -1819,6 +1865,7 @@ export function useDocument(): UseDocument {
   }, [apply])
 
   const discardRecovery = useCallback(async (entry: RecoveryEntry): Promise<void> => {
+    if (restoringRecoveryIdsRef.current.has(entry.id)) return
     forgetRecoveryForEntry(entry)
     await window.hypora.discardRecovery(entry.id).catch((error: unknown) => {
       console.error('[Hypora] 丢弃恢复副本失败', error)
@@ -1828,134 +1875,144 @@ export function useDocument(): UseDocument {
 
   const restoreRecovery = useCallback(
     async (entry: RecoveryEntry): Promise<void> => {
-      const content = await window.hypora.readRecovery(entry.id).catch((error: unknown) => {
-        console.error('[Hypora] 读取恢复副本失败', error)
-        return null
-      })
-      if (content === null) {
-        setRecoveries((list) => list.filter((item) => item.id !== entry.id))
-        return
-      }
-      // 恢复来源条目继续保留在磁盘上作为崩溃保护；标签记住它的 ID，
-      // 只有保存/关闭/另存为/重命名/加载磁盘版本时才按该 ID 精确清理。
-      const entryFilePath = entry.kind === 'file' ? entry.filePath : null
-      const existing = entryFilePath !== null ? tabForPath(stateRef.current, entryFilePath) : null
-      if (existing !== null && entryFilePath !== null) {
-        await switchToTab(existing.id)
-        let diskContent: string | null = null
-        let encoding = entry.encoding
-        let lineEnding = entry.lineEnding
-        try {
-          const disk = await window.hypora.readDocument(entryFilePath)
-          if (disk.ok) {
-            diskContent = disk.content
-            encoding = disk.encoding
-            lineEnding = disk.lineEnding
-          }
-        } catch (error) {
-          console.error('[Hypora] 读取磁盘文件失败', error)
+      if (restoringRecoveryIdsRef.current.has(entry.id)) return
+      restoringRecoveryIdsRef.current.add(entry.id)
+      setRestoringRecoveryIds(new Set(restoringRecoveryIdsRef.current))
+      try {
+        const content = await window.hypora.readRecovery(entry.id).catch((error: unknown) => {
+          console.error('[Hypora] 读取恢复副本失败', error)
+          return null
+        })
+        if (content === null) {
+          setRecoveries((list) => list.filter((item) => item.id !== entry.id))
+          return
         }
-        // 读取磁盘期间用户可能切走了；恢复内容必须挂到该文件自己的标签上，不能挂到当前标签。
-        if (activeTabOf(stateRef.current)?.id !== existing.id) {
+        // 恢复来源条目继续保留在磁盘上作为崩溃保护；标签记住它的 ID，
+        // 只有保存/关闭/另存为/重命名/加载磁盘版本时才按该 ID 精确清理。
+        const entryFilePath = entry.kind === 'file' ? entry.filePath : null
+        const existing = entryFilePath !== null ? tabForPath(stateRef.current, entryFilePath) : null
+        if (existing !== null && entryFilePath !== null) {
           await switchToTab(existing.id)
+          let diskContent: string | null = null
+          let encoding = entry.encoding
+          let lineEnding = entry.lineEnding
+          try {
+            const disk = await window.hypora.readDocument(entryFilePath)
+            if (disk.ok) {
+              diskContent = disk.content
+              encoding = disk.encoding
+              lineEnding = disk.lineEnding
+            }
+          } catch (error) {
+            console.error('[Hypora] 读取磁盘文件失败', error)
+          }
+          // 读取磁盘期间用户可能切走了；恢复内容必须挂到该文件自己的标签上，不能挂到当前标签。
+          if (activeTabOf(stateRef.current)?.id !== existing.id) {
+            await switchToTab(existing.id)
+          }
+          const tab = tabOf(existing.id)
+          if (tab === null || activeTabOf(stateRef.current)?.id !== tab.id) return
+          const key = nextEditorKeyRef.current
+          nextEditorKeyRef.current += 1
+          apply({
+            type: 'replaceContent',
+            id: tab.id,
+            markdown: content.markdown,
+            encoding,
+            lineEnding,
+            dirty: true,
+            editorKey: key,
+            savedMarkdown: diskContent ?? '',
+            diskBaseline: diskContent ?? '',
+            fileRecoverySourceId: entry.id,
+          })
+          mountTab(content.markdown, key)
+          // 恢复来源条目仍在磁盘上时先把它当作已写入快照，避免静置时立刻再生成同内容副本；
+          // 若恢复期间来源条目被并发清理，则立刻为该标签补写当前窗口自己的快照。
+          trackRestoredFileSnapshot(tab.id, entryFilePath, encoding, lineEnding, content.markdown, entry.id)
+          schedulePersistSession()
+          setOpenError(null)
+          setNotice(null)
+          setTableDialogOpen(false)
+          recordRecentDocument(entryFilePath)
+          return
         }
-        const tab = tabOf(existing.id)
-        if (tab === null || activeTabOf(stateRef.current)?.id !== tab.id) return
-        // 恢复来源条目仍在磁盘上，先把它当作已写入快照，避免静置时立刻再生成同内容副本。
-        recoveryTrackerRef.current.markAttempt(tab.id, {
-          target: entryFilePath,
-          encoding,
-          lineEnding,
-          markdown: content.markdown,
-        })
-        const key = nextEditorKeyRef.current
-        nextEditorKeyRef.current += 1
-        apply({
-          type: 'replaceContent',
-          id: tab.id,
-          markdown: content.markdown,
-          encoding,
-          lineEnding,
-          dirty: true,
-          editorKey: key,
-          savedMarkdown: diskContent ?? '',
-          diskBaseline: diskContent ?? '',
-          fileRecoverySourceId: entry.id,
-        })
-        mountTab(content.markdown, key)
-        schedulePersistSession()
+        const requestId = ++openRequestRef.current
+        await leaveActiveTab()
+        if (requestId !== openRequestRef.current) return
         setOpenError(null)
         setNotice(null)
         setTableDialogOpen(false)
-        recordRecentDocument(entryFilePath)
-        return
-      }
-      const requestId = ++openRequestRef.current
-      await leaveActiveTab()
-      if (requestId !== openRequestRef.current) return
-      setOpenError(null)
-      setNotice(null)
-      setTableDialogOpen(false)
-      if (entryFilePath !== null) {
-        let diskContent: string | null = null
-        let encoding = entry.encoding
-        let lineEnding = entry.lineEnding
-        try {
-          const disk = await window.hypora.readDocument(entryFilePath)
-          if (disk.ok) {
-            diskContent = disk.content
-            encoding = disk.encoding
-            lineEnding = disk.lineEnding
+        if (entryFilePath !== null) {
+          let diskContent: string | null = null
+          let encoding = entry.encoding
+          let lineEnding = entry.lineEnding
+          try {
+            const disk = await window.hypora.readDocument(entryFilePath)
+            if (disk.ok) {
+              diskContent = disk.content
+              encoding = disk.encoding
+              lineEnding = disk.lineEnding
+            }
+          } catch (error) {
+            console.error('[Hypora] 读取磁盘文件失败', error)
           }
-        } catch (error) {
-          console.error('[Hypora] 读取磁盘文件失败', error)
+          if (requestId !== openRequestRef.current) return
+          snapshotActive()
+          const tab = buildTab({
+            filePath: entryFilePath,
+            markdown: content.markdown,
+            savedMarkdown: diskContent ?? '',
+            diskBaseline: diskContent ?? '',
+            encoding,
+            lineEnding,
+            dirty: true,
+            fileRecoverySourceId: entry.id,
+          })
+          apply({ type: 'open', tab })
+          mountTab(tab.markdown, tab.editorKey)
+          trackRestoredFileSnapshot(tab.id, entryFilePath, encoding, lineEnding, content.markdown, entry.id)
+          schedulePersistSession()
+          recordRecentDocument(entryFilePath)
+          void window.hypora.activateDocument(entryFilePath).catch((error: unknown) => {
+            console.error('[Hypora] 切换当前文档目录失败', error)
+          })
+        } else {
+          snapshotActive()
+          const tab = buildTab({
+            filePath: null,
+            markdown: content.markdown,
+            savedMarkdown: '',
+            diskBaseline: '',
+            encoding: entry.encoding,
+            lineEnding: entry.lineEnding,
+            dirty: true,
+            untitledRecoveryId: entry.id,
+          })
+          apply({ type: 'open', tab })
+          mountTab(tab.markdown, tab.editorKey)
+          schedulePersistSession()
+          void window.hypora.activateDocument(null).catch((error: unknown) => {
+            console.error('[Hypora] 重置图片保存位置失败', error)
+          })
         }
-        if (requestId !== openRequestRef.current) return
-        snapshotActive()
-        const tab = buildTab({
-          filePath: entryFilePath,
-          markdown: content.markdown,
-          savedMarkdown: diskContent ?? '',
-          diskBaseline: diskContent ?? '',
-          encoding,
-          lineEnding,
-          dirty: true,
-          fileRecoverySourceId: entry.id,
-        })
-        apply({ type: 'open', tab })
-        recoveryTrackerRef.current.markAttempt(tab.id, {
-          target: entryFilePath,
-          encoding,
-          lineEnding,
-          markdown: content.markdown,
-        })
-        mountTab(tab.markdown, tab.editorKey)
-        schedulePersistSession()
-        recordRecentDocument(entryFilePath)
-        void window.hypora.activateDocument(entryFilePath).catch((error: unknown) => {
-          console.error('[Hypora] 切换当前文档目录失败', error)
-        })
-      } else {
-        snapshotActive()
-        const tab = buildTab({
-          filePath: null,
-          markdown: content.markdown,
-          savedMarkdown: '',
-          diskBaseline: '',
-          encoding: entry.encoding,
-          lineEnding: entry.lineEnding,
-          dirty: true,
-          untitledRecoveryId: entry.id,
-        })
-        apply({ type: 'open', tab })
-        mountTab(tab.markdown, tab.editorKey)
-        schedulePersistSession()
-        void window.hypora.activateDocument(null).catch((error: unknown) => {
-          console.error('[Hypora] 重置图片保存位置失败', error)
-        })
+      } finally {
+        restoringRecoveryIdsRef.current.delete(entry.id)
+        setRestoringRecoveryIds(new Set(restoringRecoveryIdsRef.current))
       }
     },
-    [apply, buildTab, leaveActiveTab, mountTab, recordRecentDocument, schedulePersistSession, snapshotActive, switchToTab, tabOf],
+    [
+      apply,
+      buildTab,
+      leaveActiveTab,
+      mountTab,
+      recordRecentDocument,
+      schedulePersistSession,
+      snapshotActive,
+      switchToTab,
+      tabOf,
+      trackRestoredFileSnapshot,
+    ],
   )
 
   const toggleAutoSave = useCallback((): void => {
@@ -2378,8 +2435,9 @@ export function useDocument(): UseDocument {
     }
   }, [persistSessionNow])
 
-  // 已载入标签的恢复条目在标签打开期间不再横幅提示（条目本身仍在磁盘上，直到保存/关闭等显式清理）。
-  const heldRecoveryIds = new Set<string>()
+  // 已载入标签的恢复条目在标签打开期间不再横幅提示（条目本身仍在磁盘上，直到保存/关闭等显式清理）；
+  // 正在恢复中的条目暂时隐藏，避免恢复尚未完成时被同一条目上的丢弃操作删除。
+  const heldRecoveryIds = new Set<string>(restoringRecoveryIds)
   if (state.kind === 'tabs') {
     for (const tab of state.tabs) {
       if (tab.untitledRecoveryId !== null) heldRecoveryIds.add(tab.untitledRecoveryId)
