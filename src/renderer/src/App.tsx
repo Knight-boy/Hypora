@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from '../../shared/settings'
+import { AboutDialog } from './about/AboutDialog'
 import { InsertTableDialog } from './editor/InsertTableDialog'
 import { retainEditorInstances } from './editor/editorInstances'
 import { EMPTY_FIND_STATUS, type FindStatus } from './editor/find/plugin'
@@ -714,6 +715,7 @@ function App(): React.JSX.Element {
           onClose={doc.closePreferences}
         />
       )}
+      {doc.aboutOpen && <AboutDialog onClose={doc.closeAbout} />}
     </div>
   )
 }

@@ -233,6 +233,16 @@ export function installApplicationMenu(): void {
         },
       ],
     },
+    {
+      label: '帮助',
+      submenu: [
+        {
+          label: '关于 Hypora',
+          id: 'about',
+          click: () => sendMenuAction('about'),
+        },
+      ],
+    },
   ]
 
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))

@@ -1,4 +1,5 @@
 import { app } from 'electron'
+import { registerAppInfoIpc } from './appInfo'
 import { registerDialogIpc } from './dialogs'
 import { registerDocumentIpc } from './documents'
 import { registerExportIpc } from './export'
@@ -22,6 +23,7 @@ function initialFileFromArgv(argv: string[]): string | null {
 
 app.whenReady().then(() => {
   registerDocumentIpc()
+  registerAppInfoIpc()
   registerDialogIpc()
   registerImageIpc()
   registerSettingsIpc()

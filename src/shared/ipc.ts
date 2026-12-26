@@ -52,6 +52,7 @@ export type MenuAction =
   | 'printDocument'
   | 'quickOpen'
   | 'searchVault'
+  | 'about'
 
 export type ExportFormat = 'html' | 'pdf'
 export type ExportResult =
@@ -132,6 +133,7 @@ export const IPC = {
   moveVaultEntry: 'vault:move-entry',
   menu: 'app:menu',
   newWindow: 'window:new',
+  getAppVersion: 'app:get-version',
   getSettings: 'settings:get',
   updateSettings: 'settings:update',
   settingsChanged: 'settings:changed',

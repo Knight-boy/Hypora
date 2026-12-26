@@ -70,6 +70,8 @@ export type UseDocument = {
   preferencesOpen: boolean
   closePreferences: () => void
   updatePreferences: (patch: Partial<Settings>) => void
+  aboutOpen: boolean
+  closeAbout: () => void
   autoSaveEnabled: boolean
   autoSaveDelayMs: number
   editorContentWidth: number
@@ -192,6 +194,7 @@ export function useDocument(): UseDocument {
   const [restoringRecoveryIds, setRestoringRecoveryIds] = useState<ReadonlySet<string>>(new Set())
   const [tableDialogOpen, setTableDialogOpen] = useState(false)
   const [preferencesOpen, setPreferencesOpen] = useState(false)
+  const [aboutOpen, setAboutOpen] = useState(false)
   const [findRequest, setFindRequest] = useState<{ replace: boolean; seq: number } | null>(null)
   const [navigationDialog, setNavigationDialog] = useState<'quick-open' | 'search' | null>(null)
   const [versionDialog, setVersionDialog] = useState<{ tabId: string; filePath: string } | null>(null)
@@ -2216,6 +2219,10 @@ export function useDocument(): UseDocument {
     setPreferencesOpen(false)
   }, [])
 
+  const closeAbout = useCallback((): void => {
+    setAboutOpen(false)
+  }, [])
+
   const confirmInsertTable = useCallback((row: number, col: number): void => {
     setTableDialogOpen(false)
     editorRef.current?.insertTable(row, col)
@@ -2257,6 +2264,7 @@ export function useDocument(): UseDocument {
       else if (action === 'prevTab') prevTab()
       else if (action === 'toggleAutoSave') toggleAutoSave()
       else if (action === 'preferences') setPreferencesOpen(true)
+      else if (action === 'about') setAboutOpen(true)
       else if (action === 'insertTable') {
         if (activeTabOf(stateRef.current) !== null && !sourceModeRef.current) setTableDialogOpen(true)
       } else if (action === 'themeLight') changeTheme('light')
@@ -2478,6 +2486,8 @@ export function useDocument(): UseDocument {
     preferencesOpen,
     closePreferences,
     updatePreferences,
+    aboutOpen,
+    closeAbout,
     autoSaveEnabled,
     autoSaveDelayMs,
     editorContentWidth,

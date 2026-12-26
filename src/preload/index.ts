@@ -143,6 +143,7 @@ contextBridge.exposeInMainWorld('hypora', {
   pendingAssetsDir: readPendingAssetsDir(),
   isPrimaryWindow: parseWindowRole(process.argv) === 'primary',
   newWindow: (): Promise<void> => ipcRenderer.invoke(IPC.newWindow),
+  getAppVersion: (): Promise<string> => ipcRenderer.invoke(IPC.getAppVersion),
   readDocument: (filePath: string): Promise<ReadDocumentResult> =>
     ipcRenderer.invoke(IPC.readDocument, filePath),
   writeDocument: (

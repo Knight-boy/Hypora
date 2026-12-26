@@ -37,6 +37,7 @@ declare global {
       pendingAssetsDir: string | null
       isPrimaryWindow: boolean
       newWindow(): Promise<void>
+      getAppVersion(): Promise<string>
       readDocument(filePath: string): Promise<ReadDocumentResult>
       writeDocument(
         filePath: string,
