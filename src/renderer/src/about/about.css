@@ -35,12 +35,6 @@
   letter-spacing: 0.2px;
 }
 
-.about-tagline {
-  margin-top: 4px;
-  color: var(--hypora-muted);
-  font-size: 13px;
-}
-
 .about-close {
   flex: none;
   width: 24px;
