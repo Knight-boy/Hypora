@@ -11,6 +11,24 @@ test('应用启动后显示主窗口', async () => {
   await app.close()
 })
 
+test('主题是独立顶层菜单，不再嵌套在视图菜单中', async () => {
+  const app = await launchApp()
+  const menu = await app.evaluate(({ Menu }) => {
+    const appMenu = Menu.getApplicationMenu()
+    const theme = appMenu?.items.find((item) => item.label === '主题')
+    const view = appMenu?.items.find((item) => item.label === '视图')
+    return {
+      labels: appMenu?.items.map((item) => item.label) ?? [],
+      themeItems: theme?.submenu?.items.map((item) => item.label) ?? [],
+      viewItems: view?.submenu?.items.map((item) => item.label) ?? [],
+    }
+  })
+  expect(menu.labels).toContain('主题')
+  expect(menu.themeItems).toEqual(['浅色', '深色', '跟随系统'])
+  expect(menu.viewItems).not.toContain('主题')
+  await app.close()
+})
+
 test('帮助菜单打开关于窗口，显示版本号与软件介绍', async () => {
   const app = await launchApp()
   const page = await app.firstWindow()

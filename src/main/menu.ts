@@ -189,29 +189,6 @@ export function installApplicationMenu(): void {
         },
         { type: 'separator' },
         {
-          label: '主题',
-          submenu: [
-            {
-              label: '浅色',
-              type: 'radio',
-              id: 'theme-light',
-              click: () => sendMenuAction('themeLight'),
-            },
-            {
-              label: '深色',
-              type: 'radio',
-              id: 'theme-dark',
-              click: () => sendMenuAction('themeDark'),
-            },
-            {
-              label: '跟随系统',
-              type: 'radio',
-              id: 'theme-system',
-              click: () => sendMenuAction('themeSystem'),
-            },
-          ],
-        },
-        {
           label: '字号',
           submenu: [
             {
@@ -230,6 +207,29 @@ export function installApplicationMenu(): void {
               click: () => sendMenuAction('fontSizeReset'),
             },
           ],
+        },
+      ],
+    },
+    {
+      label: '主题',
+      submenu: [
+        {
+          label: '浅色',
+          type: 'radio',
+          id: 'theme-light',
+          click: () => sendMenuAction('themeLight'),
+        },
+        {
+          label: '深色',
+          type: 'radio',
+          id: 'theme-dark',
+          click: () => sendMenuAction('themeDark'),
+        },
+        {
+          label: '跟随系统',
+          type: 'radio',
+          id: 'theme-system',
+          click: () => sendMenuAction('themeSystem'),
         },
       ],
     },
