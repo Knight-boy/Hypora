@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
 
@@ -33,6 +33,33 @@ test('打包配置：第三方许可声明与许可证文件进入安装包资�
     expect.arrayContaining([
       expect.objectContaining({ from: 'resources/licenses', to: 'licenses' }),
       expect.objectContaining({ from: 'THIRD_PARTY_NOTICES.md', to: 'THIRD_PARTY_NOTICES.md' }),
+      expect.objectContaining({ from: 'resources/icon.png', to: 'icon.png' }),
     ]),
   )
+})
+
+test('打包配置：应用、快捷方式与安装包使用 H 图标', () => {
+  const build = pkg.build!
+  expect(build.win?.icon).toBe('build/icon.ico')
+  expect(build.nsis?.installerIcon).toBe('build/icon.ico')
+  expect(build.nsis?.uninstallerIcon).toBe('build/icon.ico')
+  expect(build.nsis?.installerHeaderIcon).toBe('build/icon.ico')
+
+  const icoPath = join(__dirname, '../../build/icon.ico')
+  const pngPath = join(__dirname, '../../resources/icon.png')
+  expect(existsSync(icoPath)).toBe(true)
+  expect(existsSync(pngPath)).toBe(true)
+  const ico = readFileSync(icoPath)
+  expect(ico.readUInt16LE(0)).toBe(0)
+  expect(ico.readUInt16LE(2)).toBe(1)
+  const count = ico.readUInt16LE(4)
+  expect(count).toBeGreaterThanOrEqual(4)
+  const sizes: number[] = []
+  for (let index = 0; index < count; index += 1) {
+    const width = ico.readUInt8(6 + index * 16)
+    sizes.push(width === 0 ? 256 : width)
+  }
+  expect(sizes).toEqual(expect.arrayContaining([16, 32, 48, 256]))
+  const png = readFileSync(pngPath)
+  expect(png.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
 })

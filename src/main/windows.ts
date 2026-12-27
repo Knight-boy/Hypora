@@ -1,4 +1,4 @@
-import { BrowserWindow, dialog, ipcMain, screen } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, screen } from 'electron'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { IPC } from '../shared/ipc'
@@ -52,9 +52,13 @@ export function createAppWindow(options: CreateWindowOptions = {}): BrowserWindo
       : { width: DEFAULT_WINDOW_WIDTH, height: DEFAULT_WINDOW_HEIGHT }
     : secondaryWindowBounds(options.cascadeFrom)
 
+  const iconPath = app.isPackaged
+    ? join(process.resourcesPath, 'icon.png')
+    : join(__dirname, '../../resources/icon.png')
   const win = new BrowserWindow({
     ...placement,
     title: 'Hypora',
+    icon: iconPath,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
