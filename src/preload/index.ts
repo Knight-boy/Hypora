@@ -13,6 +13,7 @@ import type {
   MenuAction,
   PickDocumentResult,
   PickFolderResult,
+  PickImagesResult,
   PickSavePathResult,
   PlantUmlRenderResult,
   PrintResult,
@@ -65,6 +66,7 @@ interface PreloadKeyboardEvent {
   isComposing: boolean
   keyCode: number
   preventDefault(): void
+  stopPropagation(): void
 }
 
 interface PreloadWindow {
@@ -81,6 +83,9 @@ function menuActionForKey(event: PreloadKeyboardEvent): MenuAction | null {
     if (key === 'tab') return 'prevTab'
     if (key === 'f') return 'searchVault'
     if (key === 'p') return 'printDocument'
+    if (key === 'x') return 'formatStrikethrough'
+    if (key === 'h') return 'formatHighlight'
+    if (key === 's') return 'saveAs'
     return null
   }
   if (key === 'n') return 'new'
@@ -93,6 +98,10 @@ function menuActionForKey(event: PreloadKeyboardEvent): MenuAction | null {
   if (key === 'tab') return 'nextTab'
   if (key === '/') return 'toggleSourceMode'
   if (key === ',') return 'preferences'
+  if (key === 'b') return 'formatBold'
+  if (key === 'i') return 'formatItalic'
+  if (key === 'e') return 'formatInlineCode'
+  if (key === 'k') return 'formatLink'
   return null
 }
 
@@ -133,6 +142,8 @@ preloadWindow.addEventListener(
     const action = menuActionForKey(event)
     if (action === null) return
     event.preventDefault()
+    // 阻止编辑器内置的同名快捷键再次切换（原生菜单加速器与键盘监听只会触发一次）。
+    event.stopPropagation()
     dispatchMenuAction(action, 'key')
   },
   true,
@@ -165,6 +176,7 @@ contextBridge.exposeInMainWorld('hypora', {
   importImage: (filePath: string): Promise<ImageSaveResult> => ipcRenderer.invoke(IPC.importImage, { filePath }),
   getPathForFile: (file: File): string => webUtils.getPathForFile(file),
   pickDocument: (): Promise<PickDocumentResult> => ipcRenderer.invoke(IPC.pickDocument),
+  pickImages: (): Promise<PickImagesResult> => ipcRenderer.invoke(IPC.pickImages),
   pickSavePath: (defaultName: string, directory?: string): Promise<PickSavePathResult> =>
     ipcRenderer.invoke(IPC.pickSavePath, defaultName, directory),
   pickFolder: (): Promise<PickFolderResult> => ipcRenderer.invoke(IPC.pickFolder),
@@ -198,6 +210,13 @@ contextBridge.exposeInMainWorld('hypora', {
     for (const action of queued) callback(action)
     return () => {
       if (menuCallback === callback) menuCallback = null
+    }
+  },
+  onOpenRecent: (callback: (filePath: string) => void): (() => void) => {
+    const listener = (_event: IpcRendererEvent, filePath: string): void => callback(filePath)
+    ipcRenderer.on(IPC.openRecent, listener)
+    return () => {
+      ipcRenderer.removeListener(IPC.openRecent, listener)
     }
   },
   getSettings: (): Promise<Settings> => ipcRenderer.invoke(IPC.getSettings),

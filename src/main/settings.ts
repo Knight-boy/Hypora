@@ -2,12 +2,11 @@ import { app, BrowserWindow, ipcMain, Menu, nativeTheme } from 'electron'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { IPC } from '../shared/ipc'
-import { DEFAULT_SETTINGS, mergeSettings, type Settings, type ThemeSetting } from '../shared/settings'
+import { DEFAULT_SETTINGS, mergeSettings, type Settings } from '../shared/settings'
 import { writeFileAtomic } from './lib/atomicWrite'
 import { createSettingsStore } from './lib/settingsStore'
+import { setMenuTheme, syncFullscreenMenuItem, updateRecentDocumentsMenu } from './menu'
 import { getWindowContextByWindow } from './windowState'
-
-const THEMES: readonly ThemeSetting[] = ['light', 'dark', 'system']
 
 function syncAutoSaveMenuItem(enabled: boolean): void {
   const item = Menu.getApplicationMenu?.()?.getMenuItemById('toggle-autosave')
@@ -21,10 +20,7 @@ function syncSidebarMenuItem(visible: boolean): void {
 
 function syncAppearance(settings: Settings): void {
   nativeTheme.themeSource = settings.theme
-  for (const theme of THEMES) {
-    const item = Menu.getApplicationMenu?.()?.getMenuItemById(`theme-${theme}`)
-    if (item) item.checked = settings.theme === theme
-  }
+  setMenuTheme(settings.theme)
 }
 
 function settingsFilePath(): string {
@@ -56,6 +52,7 @@ const settingsStore = createSettingsStore<Settings>({
     syncAutoSaveMenuItem(settings.autoSave)
     syncSidebarMenuItem(settings.sidebarVisible)
     syncAppearance(settings)
+    updateRecentDocumentsMenu(settings.recentDocuments)
   },
 })
 
@@ -64,6 +61,7 @@ function syncFocusedWindowMenu(win: BrowserWindow): void {
     if (win.isDestroyed() || win.webContents.isDestroyed()) return
     syncAutoSaveMenuItem(settings.autoSave)
     syncAppearance(settings)
+    syncFullscreenMenuItem(win)
     // 次级窗口的侧边栏显隐是窗口本地状态，不能被全局设置覆盖菜单勾选。
     if (getWindowContextByWindow(win)?.isPrimary !== false) {
       syncSidebarMenuItem(settings.sidebarVisible)

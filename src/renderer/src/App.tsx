@@ -3,6 +3,7 @@ import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent a
 import { SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from '../../shared/settings'
 import { AboutDialog } from './about/AboutDialog'
 import { InsertTableDialog } from './editor/InsertTableDialog'
+import { LinkDialog } from './editor/LinkDialog'
 import { retainEditorInstances } from './editor/editorInstances'
 import { EMPTY_FIND_STATUS, type FindStatus } from './editor/find/plugin'
 import { MarkdownEditor, type MarkdownEditorHandle } from './editor/MarkdownEditor'
@@ -428,7 +429,7 @@ function App(): React.JSX.Element {
   }
 
   return (
-    <div id="app" style={appStyle}>
+    <div id="app" className={doc.focusMode ? 'hypora-focus-mode' : undefined} style={appStyle}>
       {showStatusBar && activeTab !== null && (
         <div className="status-bar" style={statusBarStyle}>
           {doc.sourceMode && (
@@ -635,6 +636,7 @@ function App(): React.JSX.Element {
                   initialScrollTop={activeTab.scrollTop}
                   initialSelection={doc.editorSession.selection}
                   initialFocus={doc.editorSession.focus}
+                  typewriterMode={doc.typewriterMode}
                   onChange={doc.onEditorChange}
                   onOpenLink={doc.openLink}
                   onFindStatusChange={handleFindStatusChange}
@@ -696,6 +698,7 @@ function App(): React.JSX.Element {
       {doc.tableDialogOpen && (
         <InsertTableDialog onCancel={doc.closeTableDialog} onConfirm={doc.confirmInsertTable} />
       )}
+      {doc.linkDialogOpen && <LinkDialog onCancel={doc.closeLinkDialog} onConfirm={doc.confirmLink} />}
       {doc.preferencesOpen && (
         <PreferencesDialog
           values={{

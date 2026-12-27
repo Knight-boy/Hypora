@@ -595,3 +595,12 @@ html[data-theme='dark'] .markdown-editor .ProseMirror input.milkdown-task-checkb
   font-size: 0.9em;
   text-align: center;
 }
+
+.hypora-focus-mode .markdown-editor .ProseMirror > :not(.hypora-focus-active) {
+  opacity: 0.3;
+  transition: opacity 120ms ease;
+}
+
+.hypora-focus-mode .markdown-editor .ProseMirror > .hypora-focus-active {
+  opacity: 1;
+}

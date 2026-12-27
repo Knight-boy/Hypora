@@ -1,15 +1,92 @@
-import { BrowserWindow, Menu } from 'electron'
+import { app, BrowserWindow, Menu } from 'electron'
 import type { MenuItemConstructorOptions } from 'electron'
+import { basename, dirname } from 'node:path'
 import { IPC } from '../shared/ipc'
 import type { MenuAction } from '../shared/ipc'
+import type { ThemeSetting } from '../shared/settings'
+
+function focusedTargetWindow(): BrowserWindow | null {
+  const target = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+  return target && !target.isDestroyed() ? target : null
+}
 
 function sendMenuAction(action: MenuAction): void {
-  const target = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-  if (!target || target.isDestroyed()) return
+  const target = focusedTargetWindow()
+  if (!target) return
   target.webContents.send(IPC.menu, action)
 }
 
-export function installApplicationMenu(): void {
+function sendOpenRecent(filePath: string): void {
+  const target = focusedTargetWindow()
+  if (!target) return
+  target.webContents.send(IPC.openRecent, filePath)
+}
+
+export function recentDocumentsSubmenuTemplate(
+  recentDocuments: readonly string[],
+): MenuItemConstructorOptions[] {
+  if (recentDocuments.length === 0) {
+    return [{ label: '暂无最近文件', enabled: false }]
+  }
+  return recentDocuments.map((filePath) => ({
+    label: basename(filePath),
+    sublabel: dirname(filePath),
+    click: () => sendOpenRecent(filePath),
+  }))
+}
+
+let currentRecentDocuments: readonly string[] = []
+let currentTheme: ThemeSetting = 'light'
+
+const CHECKABLE_ITEM_IDS = [
+  'toggle-autosave',
+  'toggle-source-mode',
+  'toggle-sidebar',
+  'toggle-focus-mode',
+  'toggle-typewriter-mode',
+  'toggle-fullscreen',
+] as const
+
+function currentCheckedOverrides(): Map<string, boolean> {
+  const checkedOverrides = new Map<string, boolean>()
+  const appMenu = Menu.getApplicationMenu?.()
+  if (!appMenu) return checkedOverrides
+  for (const id of CHECKABLE_ITEM_IDS) {
+    const item = appMenu.getMenuItemById(id)
+    if (item) checkedOverrides.set(id, item.checked)
+  }
+  return checkedOverrides
+}
+
+// Electron 在 setApplicationMenu 之后替换 MenuItem.submenu、修改单选菜单项的勾选状态都不会可靠生效，
+// 只能重建整个应用菜单；重建前记录复选状态，避免最近文件或主题变化时把其它勾选重置。
+export function setMenuTheme(theme: ThemeSetting): void {
+  if (theme === currentTheme) return
+  currentTheme = theme
+  if (!Menu.getApplicationMenu?.()) return
+  installApplicationMenu(currentCheckedOverrides())
+}
+
+export function updateRecentDocumentsMenu(recentDocuments: readonly string[]): void {
+  if (
+    recentDocuments.length === currentRecentDocuments.length &&
+    recentDocuments.every((item, index) => item === currentRecentDocuments[index])
+  ) {
+    return
+  }
+  currentRecentDocuments = [...recentDocuments]
+  if (!Menu.getApplicationMenu?.()) return
+  installApplicationMenu(currentCheckedOverrides())
+}
+
+export function syncFullscreenMenuItem(win: BrowserWindow): void {
+  if (win.isDestroyed()) return
+  const item = Menu.getApplicationMenu?.()?.getMenuItemById('toggle-fullscreen')
+  if (item) item.checked = win.isFullScreen()
+}
+
+export function installApplicationMenu(checkedOverrides?: ReadonlyMap<string, boolean>): void {
+  const checked = (id: string, fallback: boolean): boolean => checkedOverrides?.get(id) ?? fallback
   const template: MenuItemConstructorOptions[] = [
     {
       label: '文件',
@@ -36,6 +113,11 @@ export function installApplicationMenu(): void {
           click: () => sendMenuAction('openFolder'),
         },
         {
+          label: '最近打开',
+          id: 'recent-documents',
+          submenu: recentDocumentsSubmenuTemplate(currentRecentDocuments),
+        },
+        {
           label: '快速打开…',
           accelerator: 'CommandOrControl+P',
           click: () => sendMenuAction('quickOpen'),
@@ -44,6 +126,12 @@ export function installApplicationMenu(): void {
           label: '保存',
           accelerator: 'CommandOrControl+S',
           click: () => sendMenuAction('save'),
+        },
+        {
+          label: '另存为…',
+          id: 'save-as',
+          accelerator: 'CommandOrControl+Shift+S',
+          click: () => sendMenuAction('saveAs'),
         },
         {
           label: '关闭标签页',
@@ -77,7 +165,7 @@ export function installApplicationMenu(): void {
           label: '自动保存',
           id: 'toggle-autosave',
           type: 'checkbox',
-          checked: true,
+          checked: checked('toggle-autosave', true),
           click: () => sendMenuAction('toggleAutoSave'),
         },
         { type: 'separator' },
@@ -86,6 +174,12 @@ export function installApplicationMenu(): void {
           id: 'preferences',
           accelerator: 'CommandOrControl+,',
           click: () => sendMenuAction('preferences'),
+        },
+        { type: 'separator' },
+        {
+          label: '退出',
+          id: 'app-quit',
+          click: () => app.quit(),
         },
       ],
     },
@@ -186,15 +280,83 @@ export function installApplicationMenu(): void {
           click: () => sendMenuAction('insertMathBlock'),
         },
         {
+          label: '行内公式',
+          id: 'insert-inline-math',
+          click: () => sendMenuAction('insertInlineMath'),
+        },
+        {
+          label: '脚注',
+          id: 'insert-footnote',
+          click: () => sendMenuAction('insertFootnote'),
+        },
+        {
+          label: '详情折叠',
+          id: 'insert-details',
+          click: () => sendMenuAction('insertDetails'),
+        },
+        {
           label: '分隔线',
           id: 'insert-hr',
           click: () => sendMenuAction('insertHr'),
         },
         { type: 'separator' },
         {
+          label: '图片…',
+          id: 'insert-image',
+          click: () => sendMenuAction('insertImage'),
+        },
+        {
           label: '表格…',
           id: 'insert-table',
           click: () => sendMenuAction('insertTable'),
+        },
+      ],
+    },
+    {
+      label: '格式',
+      submenu: [
+        {
+          label: '加粗',
+          id: 'format-bold',
+          accelerator: 'CommandOrControl+B',
+          click: () => sendMenuAction('formatBold'),
+        },
+        {
+          label: '斜体',
+          id: 'format-italic',
+          accelerator: 'CommandOrControl+I',
+          click: () => sendMenuAction('formatItalic'),
+        },
+        {
+          label: '删除线',
+          id: 'format-strikethrough',
+          accelerator: 'CommandOrControl+Shift+X',
+          click: () => sendMenuAction('formatStrikethrough'),
+        },
+        {
+          label: '行内代码',
+          id: 'format-inline-code',
+          accelerator: 'CommandOrControl+E',
+          click: () => sendMenuAction('formatInlineCode'),
+        },
+        {
+          label: '高亮',
+          id: 'format-highlight',
+          accelerator: 'CommandOrControl+Shift+H',
+          click: () => sendMenuAction('formatHighlight'),
+        },
+        { type: 'separator' },
+        {
+          label: '链接…',
+          id: 'format-link',
+          accelerator: 'CommandOrControl+K',
+          click: () => sendMenuAction('formatLink'),
+        },
+        { type: 'separator' },
+        {
+          label: '清除格式',
+          id: 'format-clear',
+          click: () => sendMenuAction('clearFormat'),
         },
       ],
     },
@@ -205,7 +367,7 @@ export function installApplicationMenu(): void {
           label: '源码模式',
           id: 'toggle-source-mode',
           type: 'checkbox',
-          checked: false,
+          checked: checked('toggle-source-mode', false),
           accelerator: 'CommandOrControl+/',
           click: () => sendMenuAction('toggleSourceMode'),
         },
@@ -213,9 +375,40 @@ export function installApplicationMenu(): void {
           label: '显示侧边栏',
           id: 'toggle-sidebar',
           type: 'checkbox',
-          checked: true,
+          checked: checked('toggle-sidebar', true),
           accelerator: 'CommandOrControl+Shift+L',
           click: () => sendMenuAction('toggleSidebar'),
+        },
+        { type: 'separator' },
+        {
+          label: '专注模式',
+          id: 'toggle-focus-mode',
+          type: 'checkbox',
+          checked: checked('toggle-focus-mode', false),
+          accelerator: 'F8',
+          click: () => sendMenuAction('toggleFocusMode'),
+        },
+        {
+          label: '打字机模式',
+          id: 'toggle-typewriter-mode',
+          type: 'checkbox',
+          checked: checked('toggle-typewriter-mode', false),
+          accelerator: 'F9',
+          click: () => sendMenuAction('toggleTypewriterMode'),
+        },
+        {
+          label: '全屏',
+          id: 'toggle-fullscreen',
+          type: 'checkbox',
+          checked: checked('toggle-fullscreen', false),
+          accelerator: 'F11',
+          click: (item) => {
+            const target = focusedTargetWindow()
+            if (!target) return
+            const next = !target.isFullScreen()
+            target.setFullScreen(next)
+            item.checked = next
+          },
         },
         { type: 'separator' },
         {
@@ -247,18 +440,21 @@ export function installApplicationMenu(): void {
           label: '浅色',
           type: 'radio',
           id: 'theme-light',
+          checked: currentTheme === 'light',
           click: () => sendMenuAction('themeLight'),
         },
         {
           label: '深色',
           type: 'radio',
           id: 'theme-dark',
+          checked: currentTheme === 'dark',
           click: () => sendMenuAction('themeDark'),
         },
         {
           label: '跟随系统',
           type: 'radio',
           id: 'theme-system',
+          checked: currentTheme === 'system',
           click: () => sendMenuAction('themeSystem'),
         },
       ],

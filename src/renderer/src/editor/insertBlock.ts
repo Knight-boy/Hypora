@@ -16,6 +16,7 @@ export type InsertBlockKind =
   | 'orderedList'
   | 'taskList'
   | 'mathBlock'
+  | 'details'
   | 'hr'
 
 // 在光标所在顶层块之后插入一个新块，并把光标放到新块里。
@@ -92,6 +93,23 @@ export const insertBlockCommand =
         const tr = insertAfterBlock(state, () => schema.nodes.math_block.create({ value: '' }))
         if (tr && dispatch) dispatch(tr)
         return tr !== null
+      }
+      case 'details': {
+        const summaryType = schema.nodes.html_summary
+        const detailsType = schema.nodes.html_details
+        const paragraphType = schema.nodes.paragraph
+        if (!summaryType || !detailsType || !paragraphType) return false
+        const summary = summaryType.create(null, schema.text('折叠标题'))
+        const body = paragraphType.create()
+        const node = detailsType.create(null, [summary, body])
+        const { $from } = state.selection
+        const insertPos = $from.after(1)
+        const tr = state.tr.insert(insertPos, node)
+        const bodyTextPos = insertPos + 1 + summary.nodeSize + 1
+        tr.setSelection(TextSelection.create(tr.doc, bodyTextPos))
+        tr.scrollIntoView()
+        if (dispatch) dispatch(tr)
+        return true
       }
       case 'hr': {
         const tr = insertAfterBlock(state, () => schema.nodes.hr.create())

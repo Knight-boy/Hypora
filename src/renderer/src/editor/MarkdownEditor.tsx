@@ -56,6 +56,13 @@ import { htmlBrSchema, htmlTagMarks, remarkInlineHtmlPlugin } from './plugins/ht
 import { imageInputRule } from './plugins/image'
 import { pasteTablePlugin } from './plugins/pasteTables'
 import { insertBlockCommand, type InsertBlockKind } from './insertBlock'
+import { insertFootnoteCommand, insertInlineMathCommand } from './insertInline'
+import {
+  clearFormatCommand,
+  setLinkCommand,
+  toggleFormatCommand,
+  type FormatKind,
+} from './format'
 import {
   clearFind,
   createFindPlugin,
@@ -75,6 +82,8 @@ import {
 import { documentEdgeKeymapPlugin, tableResizePlugin } from './plugins/tableResize'
 import { tableToolbarPlugin } from './plugins/tableToolbar'
 import { sourceAtCursorPlugin } from './plugins/sourceAtCursor'
+import { focusBlockPlugin } from './plugins/focusMode'
+import { centerCaretInScrollContainer, createTypewriterPlugin } from './plugins/typewriter'
 import '@milkdown/kit/prose/view/style/prosemirror.css'
 import '@milkdown/kit/prose/tables/style/tables.css'
 import '@milkdown/kit/prose/gapcursor/style/gapcursor.css'
@@ -98,6 +107,11 @@ export type MarkdownEditorHandle = {
   getMarkdown(): string
   insertTable(row?: number, col?: number): void
   insertBlock(kind: InsertBlockKind): void
+  insertInlineMath(): void
+  insertFootnote(): void
+  toggleFormat(kind: FormatKind): void
+  clearFormat(): void
+  applyLink(href: string, text?: string): void
   insertImage(relativePath: string, alt?: string): void
   rewritePendingImageRefs(fileNames: ReadonlySet<string>): void
   scrollToHeading(level: number, text: string, index: number): void
@@ -118,6 +132,7 @@ export type MarkdownEditorProps = {
   initialScrollTop?: number // 重新挂载时恢复的滚动位置
   initialSelection?: EditorSelection | null // 重新挂载时恢复的正文选区
   initialFocus?: boolean // 切换/关闭/退出源码模式后把焦点放回编辑器
+  typewriterMode?: boolean // 打字机模式：输入或移动光标时把光标行滚动到视口中部
   onChange: () => void // 用户的编辑导致内容变化时调用
   onOpenLink: (target: LinkTarget) => void
   onFindStatusChange?: (status: FindStatus) => void
@@ -375,6 +390,8 @@ function buildEditor(root: HTMLDivElement, runtime: EditorRuntime, initialBody: 
     .use(documentEdgeKeymapPlugin)
     .use(tableToolbarPlugin)
     .use(sourceAtCursorPlugin)
+    .use(focusBlockPlugin)
+    .use(createTypewriterPlugin(() => runtime.typewriterMode))
     .use(createImageViewPlugin(mediaContext))
 }
 
@@ -388,6 +405,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       initialScrollTop = 0,
       initialSelection = null,
       initialFocus = false,
+      typewriterMode = false,
       onChange,
       onOpenLink,
       onFindStatusChange,
@@ -412,6 +430,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       activeRuntime.callbacks.onFindStatusChange = onFindStatusChange
       activeRuntime.callbacks.onSelectionStatsChange = onSelectionStatsChange
       activeRuntime.documentPathRef.current = documentPath
+      activeRuntime.typewriterMode = typewriterMode
     }
     const editorRef = useRef<Editor | null>(null)
     const documentPathRef = useRef(documentPath)
@@ -472,6 +491,46 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
           editor.action((ctx) => {
             const view = ctx.get(editorViewCtx)
             if (insertBlockCommand(kind)(view.state, view.dispatch)) view.focus()
+          })
+        },
+        insertInlineMath: () => {
+          const editor = editorRef.current
+          if (!editor || editor.status !== EditorStatus.Created) return
+          editor.action((ctx) => {
+            const view = ctx.get(editorViewCtx)
+            if (insertInlineMathCommand()(view.state, view.dispatch)) view.focus()
+          })
+        },
+        insertFootnote: () => {
+          const editor = editorRef.current
+          if (!editor || editor.status !== EditorStatus.Created) return
+          editor.action((ctx) => {
+            const view = ctx.get(editorViewCtx)
+            if (insertFootnoteCommand()(view.state, view.dispatch)) view.focus()
+          })
+        },
+        toggleFormat: (kind: FormatKind) => {
+          const editor = editorRef.current
+          if (!editor || editor.status !== EditorStatus.Created) return
+          editor.action((ctx) => {
+            const view = ctx.get(editorViewCtx)
+            if (toggleFormatCommand(kind)(view.state, view.dispatch)) view.focus()
+          })
+        },
+        clearFormat: () => {
+          const editor = editorRef.current
+          if (!editor || editor.status !== EditorStatus.Created) return
+          editor.action((ctx) => {
+            const view = ctx.get(editorViewCtx)
+            if (clearFormatCommand()(view.state, view.dispatch)) view.focus()
+          })
+        },
+        applyLink: (href: string, text?: string) => {
+          const editor = editorRef.current
+          if (!editor || editor.status !== EditorStatus.Created) return
+          editor.action((ctx) => {
+            const view = ctx.get(editorViewCtx)
+            if (setLinkCommand(href, text)(view.state, view.dispatch)) view.focus()
           })
         },
         insertImage: (relativePath: string, alt = '') => insertImageAtCaret(relativePath, alt),
@@ -786,6 +845,18 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         stashEditorInstance(tabId, { editor, nodes, runtime, editorKey, bodyMarkdown })
       }
     }, [insertImageAtCaret])
+
+    useEffect(() => {
+      const runtime = runtimeRef.current
+      if (runtime === null) return
+      runtime.typewriterMode = typewriterMode
+      if (!typewriterMode) return
+      const editor = editorRef.current
+      if (!editor || editor.status !== EditorStatus.Created) return
+      editor.action((ctx) => {
+        centerCaretInScrollContainer(ctx.get(editorViewCtx))
+      })
+    }, [typewriterMode])
 
     return (
       <div ref={scrollRef} className="hypora-editor-scroll">

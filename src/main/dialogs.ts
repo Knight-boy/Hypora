@@ -1,8 +1,8 @@
 import { BrowserWindow, dialog, ipcMain } from 'electron'
 import type { OpenDialogOptions, WebContents } from 'electron'
 import { IPC } from '../shared/ipc'
-import type { PickDocumentResult, PickSavePathResult } from '../shared/ipc'
-import { saveDialogOptions } from './lib/dialogs'
+import type { PickDocumentResult, PickImagesResult, PickSavePathResult } from '../shared/ipc'
+import { imageOpenDialogOptions, saveDialogOptions } from './lib/dialogs'
 
 function dialogParent(sender: WebContents): BrowserWindow | undefined {
   return BrowserWindow.getFocusedWindow() ?? BrowserWindow.fromWebContents(sender) ?? BrowserWindow.getAllWindows()[0]
@@ -20,6 +20,14 @@ export function registerDialogIpc(): void {
     const filePath = result.filePaths[0]
     if (result.canceled || !filePath) return { canceled: true }
     return { canceled: false, filePath }
+  })
+
+  ipcMain.handle(IPC.pickImages, async (event): Promise<PickImagesResult> => {
+    const parent = dialogParent(event.sender)
+    const options = imageOpenDialogOptions()
+    const result = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
+    if (result.canceled || result.filePaths.length === 0) return { canceled: true }
+    return { canceled: false, filePaths: [...result.filePaths] }
   })
 
   ipcMain.handle(

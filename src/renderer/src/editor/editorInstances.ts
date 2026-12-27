@@ -6,6 +6,7 @@ import { createEditorPool } from './editorPool'
 // 与编辑器实例同寿命的运行状态：插件闭包持有一份，组件挂载时只更新字段。
 export type EditorRuntime = {
   documentPathRef: { current: string | null }
+  typewriterMode: boolean
   callbacks: {
     onChange: () => void
     onFindStatusChange?: (status: FindStatus) => void
@@ -28,6 +29,7 @@ export type StashedEditor = {
 export function createEditorRuntime(documentPath: string | null): EditorRuntime {
   return {
     documentPathRef: { current: documentPath },
+    typewriterMode: false,
     callbacks: { onChange: () => undefined },
     imageRefreshers: new Set(),
     footnoteRefreshers: new Set(),

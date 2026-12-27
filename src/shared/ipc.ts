@@ -22,6 +22,7 @@ export type MenuAction =
   | 'open'
   | 'openFolder'
   | 'save'
+  | 'saveAs'
   | 'closeTab'
   | 'find'
   | 'replace'
@@ -29,6 +30,13 @@ export type MenuAction =
   | 'prevTab'
   | 'toggleAutoSave'
   | 'preferences'
+  | 'formatBold'
+  | 'formatItalic'
+  | 'formatStrikethrough'
+  | 'formatInlineCode'
+  | 'formatHighlight'
+  | 'formatLink'
+  | 'clearFormat'
   | 'insertTable'
   | 'insertParagraph'
   | 'insertHeading1'
@@ -43,6 +51,10 @@ export type MenuAction =
   | 'insertOrderedList'
   | 'insertTaskList'
   | 'insertMathBlock'
+  | 'insertInlineMath'
+  | 'insertFootnote'
+  | 'insertDetails'
+  | 'insertImage'
   | 'insertHr'
   | 'themeLight'
   | 'themeDark'
@@ -52,6 +64,8 @@ export type MenuAction =
   | 'fontSizeReset'
   | 'toggleSourceMode'
   | 'toggleSidebar'
+  | 'toggleFocusMode'
+  | 'toggleTypewriterMode'
   | 'exportHtml'
   | 'exportPdf'
   | 'exportWord'
@@ -93,6 +107,7 @@ export type RecoveryWritePayload = {
 }
 export type RecoveryDeletePayload = { kind: RecoveryKind; filePath?: string | null; untitledId?: string }
 export type PickDocumentResult = { canceled: true } | { canceled: false; filePath: string }
+export type PickImagesResult = { canceled: true } | { canceled: false; filePaths: string[] }
 export type PickSavePathResult = { canceled: true } | { canceled: false; filePath: string }
 export type PickFolderResult =
   | { canceled: true }
@@ -128,6 +143,7 @@ export const IPC = {
   saveImage: 'image:save',
   importImage: 'image:import',
   pickDocument: 'dialog:pick-document',
+  pickImages: 'dialog:pick-images',
   pickSavePath: 'dialog:pick-save-path',
   pickFolder: 'dialog:pick-folder',
   listVault: 'vault:list',
@@ -138,6 +154,7 @@ export const IPC = {
   deleteVaultEntry: 'vault:delete-entry',
   moveVaultEntry: 'vault:move-entry',
   menu: 'app:menu',
+  openRecent: 'app:open-recent',
   newWindow: 'window:new',
   getAppVersion: 'app:get-version',
   getSettings: 'settings:get',

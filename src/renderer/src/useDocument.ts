@@ -28,6 +28,7 @@ import {
 import { isPathInside, sameVaultPath } from '../../shared/vaultOperations'
 import type { MarkdownEditorHandle } from './editor/MarkdownEditor'
 import type { InsertBlockKind } from './editor/insertBlock'
+import type { FormatKind } from './editor/format'
 import { dropEditorInstance, setEditorInstanceLimit } from './editor/editorInstances'
 import { sameEditorSelection, type EditorSelection } from './editor/selection'
 import { extractHeadings, type Heading } from './outline/extractHeadings'
@@ -67,6 +68,9 @@ export type UseDocument = {
   tableDialogOpen: boolean
   closeTableDialog: () => void
   confirmInsertTable: (row: number, col: number) => void
+  linkDialogOpen: boolean
+  closeLinkDialog: () => void
+  confirmLink: (href: string, text?: string) => void
   preferencesOpen: boolean
   closePreferences: () => void
   updatePreferences: (patch: Partial<Settings>) => void
@@ -82,6 +86,8 @@ export type UseDocument = {
   backgroundTabLimit: number
   sourceStatsMarkdown: string
   sourceMode: boolean
+  focusMode: boolean
+  typewriterMode: boolean
   sidebarVisible: boolean
   sidebarWidth: number
   sourceSession: EditorSession
@@ -153,6 +159,7 @@ const INSERT_BLOCK_ACTIONS: Partial<Record<MenuAction, InsertBlockKind>> = {
   insertOrderedList: 'orderedList',
   insertTaskList: 'taskList',
   insertMathBlock: 'mathBlock',
+  insertDetails: 'details',
   insertHr: 'hr',
 }
 
@@ -199,12 +206,15 @@ export function useDocument(): UseDocument {
   const [recoveries, setRecoveries] = useState<RecoveryEntry[]>([])
   const [restoringRecoveryIds, setRestoringRecoveryIds] = useState<ReadonlySet<string>>(new Set())
   const [tableDialogOpen, setTableDialogOpen] = useState(false)
+  const [linkDialogOpen, setLinkDialogOpen] = useState(false)
   const [preferencesOpen, setPreferencesOpen] = useState(false)
   const [aboutOpen, setAboutOpen] = useState(false)
   const [findRequest, setFindRequest] = useState<{ replace: boolean; seq: number } | null>(null)
   const [navigationDialog, setNavigationDialog] = useState<'quick-open' | 'search' | null>(null)
   const [versionDialog, setVersionDialog] = useState<{ tabId: string; filePath: string } | null>(null)
   const [sourceMode, setSourceMode] = useState(false)
+  const [focusMode, setFocusMode] = useState(false)
+  const [typewriterMode, setTypewriterMode] = useState(false)
   const [sidebarVisible, setSidebarVisible] = useState(DEFAULT_SETTINGS.sidebarVisible)
   const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SETTINGS.sidebarWidth)
   const [autoSaveEnabled, setAutoSaveEnabled] = useState(DEFAULT_SETTINGS.autoSave)
@@ -1017,6 +1027,7 @@ export function useDocument(): UseDocument {
     setSourceMode(true)
     setHeadings(extractHeadings(markdown))
     setTableDialogOpen(false)
+    setLinkDialogOpen(false)
   }, [attachTab, snapshotActive])
 
   const toggleSidebar = useCallback((): void => {
@@ -2229,10 +2240,68 @@ export function useDocument(): UseDocument {
     setAboutOpen(false)
   }, [])
 
+  const closeLinkDialog = useCallback((): void => {
+    setLinkDialogOpen(false)
+  }, [])
+
   const confirmInsertTable = useCallback((row: number, col: number): void => {
     setTableDialogOpen(false)
     editorRef.current?.insertTable(row, col)
   }, [])
+
+  const confirmLink = useCallback((href: string, text?: string): void => {
+    setLinkDialogOpen(false)
+    if (activeTabOf(stateRef.current) === null || sourceModeRef.current) return
+    editorRef.current?.applyLink(href, text)
+  }, [])
+
+  const toggleFormat = useCallback((kind: FormatKind): void => {
+    if (activeTabOf(stateRef.current) === null || sourceModeRef.current) return
+    editorRef.current?.toggleFormat(kind)
+  }, [])
+
+  const clearFormat = useCallback((): void => {
+    if (activeTabOf(stateRef.current) === null || sourceModeRef.current) return
+    editorRef.current?.clearFormat()
+  }, [])
+
+  const insertInlineMath = useCallback((): void => {
+    if (activeTabOf(stateRef.current) === null || sourceModeRef.current) return
+    editorRef.current?.insertInlineMath()
+  }, [])
+
+  const insertFootnote = useCallback((): void => {
+    if (activeTabOf(stateRef.current) === null || sourceModeRef.current) return
+    editorRef.current?.insertFootnote()
+  }, [])
+
+  const insertImageFromDialog = useCallback((): void => {
+    if (activeTabOf(stateRef.current) === null || sourceModeRef.current) return
+    void window.hypora
+      .pickImages()
+      .then(async (result) => {
+        if (result.canceled) return
+        for (const filePath of result.filePaths) {
+          try {
+            const imported = await window.hypora.importImage(filePath)
+            if (!imported.ok) {
+              showNotice(`插入图片失败：${imported.message}`)
+              continue
+            }
+            if (activeTabOf(stateRef.current) === null || sourceModeRef.current) break
+            const alt = baseNameOf(filePath).replace(/\.[^.]+$/, '')
+            editorRef.current?.insertImage(imported.relativePath, alt)
+          } catch (error) {
+            console.error('[Hypora] 插入图片失败', error)
+            showNotice('插入图片失败')
+          }
+        }
+      })
+      .catch((error: unknown) => {
+        console.error('[Hypora] 选择图片失败', error)
+        showNotice('无法选择图片')
+      })
+  }, [showNotice])
 
   const requestFind = useCallback((replace: boolean): void => {
     if (sourceModeRef.current || activeTabOf(stateRef.current) === null) return
@@ -2263,6 +2332,7 @@ export function useDocument(): UseDocument {
       } else if (action === 'open') openDialog()
       else if (action === 'openFolder') openFolder()
       else if (action === 'save') void save()
+      else if (action === 'saveAs') void saveAs()
       else if (action === 'closeTab') closeDocument()
       else if (action === 'find') requestFind(false)
       else if (action === 'replace') requestFind(true)
@@ -2271,7 +2341,18 @@ export function useDocument(): UseDocument {
       else if (action === 'toggleAutoSave') toggleAutoSave()
       else if (action === 'preferences') setPreferencesOpen(true)
       else if (action === 'about') setAboutOpen(true)
-      else if (action === 'insertTable') {
+      else if (action === 'formatBold') toggleFormat('bold')
+      else if (action === 'formatItalic') toggleFormat('italic')
+      else if (action === 'formatStrikethrough') toggleFormat('strikethrough')
+      else if (action === 'formatInlineCode') toggleFormat('inlineCode')
+      else if (action === 'formatHighlight') toggleFormat('highlight')
+      else if (action === 'clearFormat') clearFormat()
+      else if (action === 'insertInlineMath') insertInlineMath()
+      else if (action === 'insertFootnote') insertFootnote()
+      else if (action === 'insertImage') insertImageFromDialog()
+      else if (action === 'formatLink') {
+        if (activeTabOf(stateRef.current) !== null && !sourceModeRef.current) setLinkDialogOpen(true)
+      } else if (action === 'insertTable') {
         if (activeTabOf(stateRef.current) !== null && !sourceModeRef.current) setTableDialogOpen(true)
       } else if (action === 'themeLight') changeTheme('light')
       else if (action === 'themeDark') changeTheme('dark')
@@ -2281,6 +2362,8 @@ export function useDocument(): UseDocument {
       else if (action === 'fontSizeReset') changeFontSize('reset')
       else if (action === 'toggleSourceMode') toggleSourceMode()
       else if (action === 'toggleSidebar') toggleSidebar()
+      else if (action === 'toggleFocusMode') setFocusMode((enabled) => !enabled)
+      else if (action === 'toggleTypewriterMode') setTypewriterMode((enabled) => !enabled)
       else if (action === 'exportHtml') void exportDocument('html')
       else if (action === 'exportPdf') void exportDocument('pdf')
       else if (action === 'exportWord') void exportWord()
@@ -2291,10 +2374,14 @@ export function useDocument(): UseDocument {
     [
       changeFontSize,
       changeTheme,
+      clearFormat,
       closeDocument,
       createNew,
       exportDocument,
       exportWord,
+      insertFootnote,
+      insertImageFromDialog,
+      insertInlineMath,
       nextTab,
       openDialog,
       openFolder,
@@ -2302,8 +2389,10 @@ export function useDocument(): UseDocument {
       printDocument,
       requestFind,
       save,
+      saveAs,
       showNotice,
       toggleAutoSave,
+      toggleFormat,
       toggleSidebar,
       toggleSourceMode,
     ],
@@ -2341,6 +2430,10 @@ export function useDocument(): UseDocument {
   useEffect(() => {
     return window.hypora.onMenu(runMenuAction)
   }, [runMenuAction])
+
+  useEffect(() => {
+    return window.hypora.onOpenRecent((filePath) => openPath(filePath))
+  }, [openPath])
 
   useEffect(() => {
     return window.hypora.onSettingsChanged((settings) => {
@@ -2489,6 +2582,9 @@ export function useDocument(): UseDocument {
     tableDialogOpen,
     closeTableDialog,
     confirmInsertTable,
+    linkDialogOpen,
+    closeLinkDialog,
+    confirmLink,
     preferencesOpen,
     closePreferences,
     updatePreferences,
@@ -2504,6 +2600,8 @@ export function useDocument(): UseDocument {
     backgroundTabLimit,
     sourceStatsMarkdown,
     sourceMode,
+    focusMode,
+    typewriterMode,
     sidebarVisible,
     sidebarWidth,
     sourceSession,

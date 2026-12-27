@@ -11,6 +11,7 @@ import type {
   MenuAction,
   PickDocumentResult,
   PickFolderResult,
+  PickImagesResult,
   PickSavePathResult,
   PlantUmlRenderResult,
   PrintResult,
@@ -54,6 +55,7 @@ declare global {
       importImage(filePath: string): Promise<ImageSaveResult>
       getPathForFile(file: File): string
       pickDocument(): Promise<PickDocumentResult>
+      pickImages(): Promise<PickImagesResult>
       pickSavePath(defaultName: string, directory?: string): Promise<PickSavePathResult>
       pickFolder(): Promise<PickFolderResult>
       listVault(): Promise<VaultListing | null>
@@ -65,6 +67,7 @@ declare global {
       onVaultChanged(callback: (folderPath: string) => void): () => void
       onExternalChanged(callback: (change: ExternalChange) => void): () => void
       onMenu(callback: (action: MenuAction) => void): () => void
+      onOpenRecent(callback: (filePath: string) => void): () => void
       getSettings(): Promise<Settings>
       updateSettings(patch: Partial<Settings>): Promise<Settings>
       onSettingsChanged(callback: (settings: Settings) => void): () => void

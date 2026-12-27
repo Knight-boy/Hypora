@@ -5,6 +5,7 @@ import { IPC } from '../shared/ipc'
 import { windowRoleArg } from '../shared/window'
 import { getPendingAssetsDir } from './images'
 import { hardenWindowNavigation } from './links'
+import { syncFullscreenMenuItem } from './menu'
 import { cascadeWindowBounds } from './lib/windowPlacement'
 import { ensureVaultInitialized } from './vault'
 import { initialWindowBounds, trackWindowBounds } from './windowBounds'
@@ -66,6 +67,8 @@ export function createAppWindow(options: CreateWindowOptions = {}): BrowserWindo
 
   registerWindowContext(win, { isPrimary, initialFolder })
   trackWindowBounds(win, { persist: isPrimary })
+  win.on('enter-full-screen', () => syncFullscreenMenuItem(win))
+  win.on('leave-full-screen', () => syncFullscreenMenuItem(win))
 
   win.webContents.on('will-prevent-unload', (event) => {
     const choice = dialog.showMessageBoxSync(win, {
